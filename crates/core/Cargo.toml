@@ -28,7 +28,7 @@ sha2 = "0.11.1"
 sha3 = "0.12.0"
 shake = "0.1.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["time", "macros"] }
+tokio = { version = "1.54.1", features = ["time", "macros", "io-util", "net", "rt"] }
 unicode-normalization = "0.1.26"
 webpki-roots = "1.0.11"
 x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }

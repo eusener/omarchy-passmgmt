@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod autolock;
 pub mod clipboard;
 pub mod harden;
+pub mod lan;
 pub mod omarchy_lock;
 pub mod prompts;
 pub mod quick;

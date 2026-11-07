@@ -98,6 +98,19 @@ O fork congela o cofre e guarda as duas cabeças assinadas como prova, que o ser
 - Uma conta com um único dispositivo não consegue comparar, e a tela "Integridade" mostra isso.
 - Membros de outras contas num cofre compartilhado não comparam entre si na v1.
 
+### Comparação na rede local (`core::lan`, `daemon::lan`)
+
+**Descoberta.** O daemon anuncia `_omapasswd._tcp` na porta 47630 pelo avahi. O registro TXT leva só `tag=HMAC(chave de descoberta, janela de 10 min)[..8]`. A chave de descoberta é derivada da chave de conta, então só os dispositivos da conta reconhecem o tag, e ele muda a cada janela.
+
+**Canal.** Handshake X-Wing efêmero, com o transcript assinado pela chave de cada dispositivo. Cada assinatura é conferida contra o certificado emitido pela conta e contra as revogações sincronizadas. Depois disso, as mensagens são cifradas (propósito `lan-compare`) e numeradas, o que impede reenvio e reordenação.
+
+**Comparação.** Os dois lados trocam as cabeças assinadas. Quem está atrás pede as entradas intermediárias e decide. A comparação roda:
+- ao descobrir um par;
+- depois de cada sync, no máximo a cada 15 minutos por par;
+- sob demanda (`lan.compare`).
+
+**Firewall.** O daemon não altera o firewall. Se um par anuncia mas não é alcançável, a tela "Integridade" mostra a regra do ufw. Endereços IPv6 link-local anunciados sem a interface são ignorados.
+
 O código curto mostrado em "Integridade" (`sync::integrity_code`) resume as duas cabeças, para a conferência manual.
 
 ## Testes que sustentam este documento

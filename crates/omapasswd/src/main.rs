@@ -55,6 +55,14 @@ async fn main() -> ExitCode {
                     tracing::warn!("Hyprland ausente: travar junto com a tela do Omarchy está inativo");
                 }
             });
+            let lan_daemon = daemon.clone();
+            tokio::spawn(async move {
+                if let Err(e) = omapasswd::daemon::lan::listen(lan_daemon.clone(), omapasswd_core::lan::PORT).await {
+                    tracing::warn!(%e, "comparação na rede local sem escuta");
+                    lan_daemon.session.lock().await.lan.last_error = Some(e.to_string());
+                }
+            });
+            tokio::spawn(omapasswd::daemon::lan::discover(daemon.clone(), omapasswd_core::lan::PORT));
             let logind = daemon.clone();
             tokio::spawn(async move {
                 if let Err(e) = omapasswd::daemon::autolock::watch_logind(logind).await {

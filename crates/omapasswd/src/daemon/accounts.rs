@@ -45,6 +45,12 @@ pub struct DeviceFile {
     /// Quando a senha mestra foi usada pela última vez (regra dos 14 dias).
     #[serde(default)]
     pub password_used_at: i64,
+    /// Chave de assinatura deste dispositivo, cifrada com a chave de conta (base64url).
+    #[serde(default)]
+    pub device_key: String,
+    /// Certificado da chave do dispositivo, emitido pela conta.
+    #[serde(default)]
+    pub device_certificate: Option<omapasswd_core::crypto::device::DeviceCertificate>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -143,6 +149,35 @@ impl DeviceFile {
     }
 }
 
+fn seal_device_key(
+    unlocked: &UnlockedAccount,
+    key: &omapasswd_core::crypto::sign::SigningSecretKey,
+) -> Result<String, AccountError> {
+    let env = Envelope::seal(
+        &unlocked.account_key,
+        Purpose::DeviceKey,
+        &[unlocked.account_id.as_bytes(), b"device-key"],
+        key.expose(),
+        Padding::None,
+    )
+    .map_err(|e| AccountError::Invalid(e.to_string()))?;
+    Ok(b64::encode(env.as_bytes()))
+}
+
+impl DeviceFile {
+    /// A chave deste dispositivo, decifrada com a conta destravada.
+    pub fn device_signing_key(
+        &self,
+        unlocked: &UnlockedAccount,
+    ) -> Option<omapasswd_core::crypto::sign::SigningSecretKey> {
+        let bytes = b64::decode(&self.device_key).ok()?;
+        let plain = Envelope::from_bytes(bytes)
+            .open(&unlocked.account_key, Purpose::DeviceKey, &[self.account_id.as_bytes(), b"device-key"])
+            .ok()?;
+        Some(omapasswd_core::crypto::sign::SigningSecretKey::from_bytes(plain.as_slice().try_into().ok()?))
+    }
+}
+
 fn seal_token(unlocked: &UnlockedAccount, token: &str) -> Result<String, AccountError> {
     let env = Envelope::seal(
         &unlocked.account_key,
@@ -235,7 +270,32 @@ pub async fn first_access(
         key_record: record,
         session_token: seal_token(&unlocked, &session.session_token)?,
         password_used_at: now_ms(),
+        device_key: String::new(),
+        device_certificate: None,
     };
+    let mut device = device;
+    // Chave do dispositivo, certificada pela conta e publicada no servidor
+    // (os outros dispositivos a usam para autenticar a comparação na rede local).
+    let device_key =
+        omapasswd_core::crypto::sign::SigningSecretKey::generate().map_err(|e| AccountError::Invalid(e.to_string()))?;
+    let cert = omapasswd_core::crypto::device::DeviceCertificate::issue(
+        &unlocked.private.sign,
+        &device.account_id,
+        &device.device_id,
+        &device_key.public_key(),
+        now_ms(),
+    )
+    .map_err(|e| AccountError::Invalid(e.to_string()))?;
+    http.put(client.url(&format!("/v1/devices/{}/certificate", device.device_id)))
+        .bearer_auth(&session.session_token)
+        .json(&omapasswd_proto::api::DeviceCertificateBody {
+            certificate: serde_json::to_vec(&cert).expect("serializa"),
+        })
+        .send()
+        .await?
+        .error_for_status()?;
+    device.device_key = seal_device_key(&unlocked, &device_key)?;
+    device.device_certificate = Some(cert);
     save(data_dir, &device)?;
     Ok((device, unlocked, client))
 }

@@ -70,7 +70,21 @@ impl OpenAccount {
             self.unlocked.private.kem.clone(),
         );
         syncer.pin_server_key(verified.current);
-        syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| e.to_string())
+        let report = syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| e.to_string())?;
+        // Revogações de dispositivos e quantos dispositivos a conta tem (para a
+        // comparação na rede local e o aviso de dispositivo único).
+        if let Ok(r) = client.http().get(client.url("/v1/devices/revocations")).bearer_auth(&token).send().await
+            && let Ok(list) = r.json::<omapasswd_proto::api::RevocationList>().await
+        {
+            let _ =
+                self.store.cache().set_meta("revocations", &serde_json::to_vec(&list.revocations).expect("serializa"));
+        }
+        if let Ok(r) = client.http().get(client.url("/v1/devices")).bearer_auth(&token).send().await
+            && let Ok(list) = r.json::<Vec<omapasswd_proto::api::DeviceSummary>>().await
+        {
+            let _ = self.store.cache().set_meta("device_count", &(list.len() as u64).to_be_bytes());
+        }
+        Ok(report)
     }
 
     /// Valor de um campo de item, para copiar.
@@ -106,6 +120,9 @@ pub struct Session {
     pub screen_lock_integration: bool,
     /// Tempo até limpar a área de transferência.
     pub clipboard_clear: Duration,
+    /// Comparação na rede local.
+    pub lan: super::lan::LanStatus,
+    pub lan_port: u16,
     /// Desbloqueio rápido ligado nas configurações.
     pub quick_enabled: bool,
     /// Chaves embrulhadas na memória para o desbloqueio rápido.
@@ -196,6 +213,8 @@ impl Daemon {
                 auto_lock: super::autolock::DEFAULT_AUTO_LOCK,
                 screen_lock_integration: false,
                 clipboard_clear: super::clipboard::DEFAULT_CLEAR_AFTER,
+                lan: super::lan::LanStatus { enabled: true, ..Default::default() },
+                lan_port: omapasswd_core::lan::PORT,
                 quick_enabled: false,
                 quick: None,
                 quick_ttl: super::quick::QUICK_TTL,
@@ -264,6 +283,26 @@ impl Daemon {
             }
             "account.add" => self.add_account(params(p)?).await,
             "unlock.quick" => self.unlock_quick().await,
+            "lan.compare" => {
+                let addr: std::net::SocketAddr = p
+                    .get("addr")
+                    .and_then(Value::as_str)
+                    .and_then(|a| a.parse().ok())
+                    .ok_or_else(|| MethodError::new(codes::INVALID_PARAMS, "addr deve ser IP:porta"))?;
+                let n = super::lan::compare_with(self, addr).await.map_err(|e| MethodError::new(codes::INTERNAL, e))?;
+                Ok(json!({ "compared": n }))
+            }
+            "lan.set" => {
+                let enabled = p.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+                self.session.lock().await.lan.enabled = enabled;
+                Ok(json!({ "enabled": enabled }))
+            }
+            "integrity" => {
+                let s = self.session.lock().await;
+                let list: Vec<Value> =
+                    s.accounts.values().map(|a| super::lan::integrity(a, &s.lan, s.lan_port)).collect();
+                Ok(Value::Array(list))
+            }
             "prompt.get" => {
                 let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
                 let prompt = self
@@ -301,6 +340,10 @@ impl Daemon {
                     }
                 }
                 let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });
+                drop(s);
+                // Compara com os pares conhecidos sem segurar o sync de quem chamou.
+                let daemon = self.clone();
+                tokio::spawn(async move { super::lan::compare_after_sync(&daemon).await });
                 Ok(Value::Array(out))
             }
             "copy" => {

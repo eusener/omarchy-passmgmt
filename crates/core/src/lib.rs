@@ -4,6 +4,7 @@
 //! reaproveitado pelo daemon, pelo servidor e, depois, pelos apps mobile.
 
 pub mod crypto;
+pub mod lan;
 pub mod net;
 pub mod sync;
 pub mod vault;

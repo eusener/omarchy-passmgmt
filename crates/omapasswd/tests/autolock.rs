@@ -112,6 +112,8 @@ async fn inactivity_locks_after_the_timeout_and_activity_postpones_it() {
             key_record: new.record.clone(),
             session_token: String::new(),
             password_used_at: 0,
+            device_key: String::new(),
+            device_certificate: None,
         };
         s.accounts.insert(
             new.record.account_id.clone(),
