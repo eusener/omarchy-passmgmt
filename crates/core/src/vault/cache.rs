@@ -183,9 +183,7 @@ impl Cache {
     }
 
     fn migrate(&mut self, migrations: &[&str]) -> Result<()> {
-        let version: u32 = self
-            .conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let version: u32 = self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version as usize > migrations.len() {
             return Err(CacheError::TooNew(version));
         }
@@ -199,9 +197,7 @@ impl Cache {
     }
 
     pub fn schema_version(&self) -> Result<u32> {
-        Ok(self
-            .conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))?)
+        Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
     }
 
     // ---- meta ----
@@ -215,10 +211,7 @@ impl Cache {
     }
 
     pub fn meta(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self
-            .conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+        Ok(self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
     // ---- cofres ----
@@ -253,23 +246,12 @@ impl Cache {
     }
 
     pub fn delete_vault(&self, vault_id: &str) -> Result<()> {
-        for table in [
-            "items",
-            "item_revisions",
-            "item_bases",
-            "attachments",
-            "logs",
-            "cursors",
-            "server_heads",
-            "outbox",
-        ] {
-            self.conn.execute(
-                &format!("DELETE FROM {table} WHERE vault_id = ?1"),
-                [vault_id],
-            )?;
+        for table in
+            ["items", "item_revisions", "item_bases", "attachments", "logs", "cursors", "server_heads", "outbox"]
+        {
+            self.conn.execute(&format!("DELETE FROM {table} WHERE vault_id = ?1"), [vault_id])?;
         }
-        self.conn
-            .execute("DELETE FROM vaults WHERE vault_id = ?1", [vault_id])?;
+        self.conn.execute("DELETE FROM vaults WHERE vault_id = ?1", [vault_id])?;
         Ok(())
     }
 
@@ -373,14 +355,7 @@ impl Cache {
     }
 
     /// Base do merge em três vias: a última versão do item confirmada pelo servidor.
-    pub fn set_base(
-        &self,
-        vault_id: &str,
-        item_id: &str,
-        rev: u64,
-        epoch: u32,
-        envelope: &[u8],
-    ) -> Result<()> {
+    pub fn set_base(&self, vault_id: &str, item_id: &str, rev: u64, epoch: u32, envelope: &[u8]) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO item_bases (vault_id, item_id, rev, epoch, envelope) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![vault_id, item_id, rev, epoch, envelope],
@@ -401,12 +376,7 @@ impl Cache {
 
     // ---- anexos ----
 
-    pub fn put_attachment(
-        &self,
-        attachment_id: &str,
-        vault_id: &str,
-        envelope: &[u8],
-    ) -> Result<()> {
+    pub fn put_attachment(&self, attachment_id: &str, vault_id: &str, envelope: &[u8]) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO attachments (attachment_id, vault_id, envelope) VALUES (?1, ?2, ?3)",
             params![attachment_id, vault_id, envelope],
@@ -416,20 +386,15 @@ impl Cache {
 
     pub fn attachment(&self, attachment_id: &str) -> Result<(String, Vec<u8>)> {
         self.conn
-            .query_row(
-                "SELECT vault_id, envelope FROM attachments WHERE attachment_id = ?1",
-                [attachment_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+            .query_row("SELECT vault_id, envelope FROM attachments WHERE attachment_id = ?1", [attachment_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?
             .ok_or(CacheError::NotFound)
     }
 
     pub fn delete_attachment(&self, attachment_id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM attachments WHERE attachment_id = ?1",
-            [attachment_id],
-        )?;
+        self.conn.execute("DELETE FROM attachments WHERE attachment_id = ?1", [attachment_id])?;
         Ok(())
     }
 
@@ -443,30 +408,19 @@ impl Cache {
         Ok(())
     }
 
-    pub fn log_entries(
-        &self,
-        vault_id: &str,
-        log: &str,
-        after: u64,
-    ) -> Result<Vec<(u64, Vec<u8>)>> {
-        let mut stmt =
-            self.conn.prepare("SELECT seq, entry FROM logs WHERE vault_id = ?1 AND log = ?2 AND seq > ?3 ORDER BY seq")?;
-        let rows = stmt.query_map(params![vault_id, log, after], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+    pub fn log_entries(&self, vault_id: &str, log: &str, after: u64) -> Result<Vec<(u64, Vec<u8>)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT seq, entry FROM logs WHERE vault_id = ?1 AND log = ?2 AND seq > ?3 ORDER BY seq")?;
+        let rows = stmt.query_map(params![vault_id, log, after], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Entradas com `seq >= from`, em ordem.
-    pub fn log_entries_from(
-        &self,
-        vault_id: &str,
-        log: &str,
-        from: u64,
-    ) -> Result<Vec<(u64, Vec<u8>)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT seq, entry FROM logs WHERE vault_id = ?1 AND log = ?2 AND seq >= ?3 ORDER BY seq",
-        )?;
+    pub fn log_entries_from(&self, vault_id: &str, log: &str, from: u64) -> Result<Vec<(u64, Vec<u8>)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT seq, entry FROM logs WHERE vault_id = ?1 AND log = ?2 AND seq >= ?3 ORDER BY seq")?;
         let rows = stmt.query_map(params![vault_id, log, from], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -482,27 +436,13 @@ impl Cache {
     pub fn cursor(&self, vault_id: &str, log: &str) -> Result<Option<Cursor>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT seq, hash FROM cursors WHERE vault_id = ?1 AND log = ?2",
-                params![vault_id, log],
-                |r| {
-                    Ok(Cursor {
-                        seq: r.get(0)?,
-                        hash: r.get(1)?,
-                    })
-                },
-            )
+            .query_row("SELECT seq, hash FROM cursors WHERE vault_id = ?1 AND log = ?2", params![vault_id, log], |r| {
+                Ok(Cursor { seq: r.get(0)?, hash: r.get(1)? })
+            })
             .optional()?)
     }
 
-    pub fn put_server_head(
-        &self,
-        vault_id: &str,
-        log: &str,
-        seq: u64,
-        signed: &[u8],
-        received_at: i64,
-    ) -> Result<()> {
+    pub fn put_server_head(&self, vault_id: &str, log: &str, seq: u64, signed: &[u8], received_at: i64) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO server_heads (vault_id, log, seq, signed, received_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![vault_id, log, seq, signed, received_at],
@@ -511,11 +451,7 @@ impl Cache {
     }
 
     /// A cabeça assinada mais recente recebida para um log.
-    pub fn latest_server_head(
-        &self,
-        vault_id: &str,
-        log: &str,
-    ) -> Result<Option<(u64, Vec<u8>, i64)>> {
+    pub fn latest_server_head(&self, vault_id: &str, log: &str) -> Result<Option<(u64, Vec<u8>, i64)>> {
         Ok(self
             .conn
             .query_row(
@@ -533,15 +469,7 @@ impl Cache {
         self.conn.execute(
             "INSERT INTO outbox (vault_id, item_id, base_rev, epoch, envelope, deleted, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                e.vault_id,
-                e.item_id,
-                e.base_rev,
-                e.epoch,
-                e.envelope,
-                e.deleted,
-                e.created_at
-            ],
+            params![e.vault_id, e.item_id, e.base_rev, e.epoch, e.envelope, e.deleted, e.created_at],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -567,16 +495,12 @@ impl Cache {
 
     /// Remove da fila todas as alterações pendentes de um item.
     pub fn dequeue_item(&self, vault_id: &str, item_id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM outbox WHERE vault_id = ?1 AND item_id = ?2",
-            params![vault_id, item_id],
-        )?;
+        self.conn.execute("DELETE FROM outbox WHERE vault_id = ?1 AND item_id = ?2", params![vault_id, item_id])?;
         Ok(())
     }
 
     pub fn dequeue(&self, id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+        self.conn.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         Ok(())
     }
 }
@@ -637,10 +561,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cache.db");
         drop(Cache::open(&path).unwrap());
-        Connection::open(&path)
-            .unwrap()
-            .pragma_update(None, "user_version", 999)
-            .unwrap();
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 999).unwrap();
         assert!(matches!(Cache::open(&path), Err(CacheError::TooNew(999))));
     }
 
@@ -661,12 +582,7 @@ mod tests {
         c.put_item(&item("i1", 3, b"v3"), 30, true).unwrap();
         assert_eq!(c.item("v1", "i1").unwrap().envelope, b"v3");
         let revs = c.revisions("v1", "i1").unwrap();
-        assert_eq!(
-            revs.iter()
-                .map(|r| r.envelope.as_slice())
-                .collect::<Vec<_>>(),
-            [b"v2".as_slice(), b"v1"]
-        );
+        assert_eq!(revs.iter().map(|r| r.envelope.as_slice()).collect::<Vec<_>>(), [b"v2".as_slice(), b"v1"]);
         assert!(revs[0].conflict && !revs[1].conflict);
     }
 
@@ -674,22 +590,12 @@ mod tests {
     fn pruning_keeps_recent_and_conflict_revisions() {
         let mut c = Cache::in_memory().unwrap();
         for rev in 1..=10 {
-            c.put_item(
-                &item("i1", rev, format!("v{rev}").as_bytes()),
-                rev as i64 * 100,
-                rev == 3,
-            )
-            .unwrap();
+            c.put_item(&item("i1", rev, format!("v{rev}").as_bytes()), rev as i64 * 100, rev == 3).unwrap();
         }
         // 9 revisões antigas (v1..v9). Manter 3, mas a perdedora de um conflito
         // (rev 2, arquivada ao salvar a rev 3 em t=300) é recente o suficiente.
         let removed = c.prune_revisions(3, 250).unwrap();
-        let kept: Vec<_> = c
-            .revisions("v1", "i1")
-            .unwrap()
-            .into_iter()
-            .map(|r| r.rev)
-            .collect();
+        let kept: Vec<_> = c.revisions("v1", "i1").unwrap().into_iter().map(|r| r.rev).collect();
         assert_eq!(kept, [9, 8, 7, 2]);
         assert_eq!(removed, 5);
     }
@@ -709,14 +615,7 @@ mod tests {
         };
         let a = c.enqueue(&mk("a")).unwrap();
         c.enqueue(&mk("b")).unwrap();
-        assert_eq!(
-            c.outbox()
-                .unwrap()
-                .iter()
-                .map(|e| e.item_id.as_str())
-                .collect::<Vec<_>>(),
-            ["a", "b"]
-        );
+        assert_eq!(c.outbox().unwrap().iter().map(|e| e.item_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         c.dequeue(a).unwrap();
         assert_eq!(c.outbox().unwrap().len(), 1);
     }
@@ -733,25 +632,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(c.vault("v1").unwrap().epoch, 2);
-        c.set_cursor(
-            "v1",
-            "items",
-            &Cursor {
-                seq: 5,
-                hash: vec![9],
-            },
-        )
-        .unwrap();
+        c.set_cursor("v1", "items", &Cursor { seq: 5, hash: vec![9] }).unwrap();
         assert_eq!(c.cursor("v1", "items").unwrap().unwrap().seq, 5);
         c.put_server_head("v1", "items", 4, b"a", 1).unwrap();
         c.put_server_head("v1", "items", 5, b"b", 2).unwrap();
         assert_eq!(c.latest_server_head("v1", "items").unwrap().unwrap().0, 5);
         c.append_log("v1", "members", 1, b"e1").unwrap();
         c.append_log("v1", "members", 2, b"e2").unwrap();
-        assert_eq!(
-            c.log_entries("v1", "members", 1).unwrap(),
-            vec![(2, b"e2".to_vec())]
-        );
+        assert_eq!(c.log_entries("v1", "members", 1).unwrap(), vec![(2, b"e2".to_vec())]);
         c.delete_vault("v1").unwrap();
         assert!(matches!(c.vault("v1"), Err(CacheError::NotFound)));
         assert!(c.cursor("v1", "items").unwrap().is_none());

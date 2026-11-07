@@ -24,41 +24,21 @@ fn h(s: &str) -> Vec<u8> {
 
 #[test]
 fn draft_test_vectors() {
-    let vectors: Vec<Vector> =
-        serde_json::from_str(include_str!("data/xwing-draft-test-vectors.json")).unwrap();
+    let vectors: Vec<Vector> = serde_json::from_str(include_str!("data/xwing-draft-test-vectors.json")).unwrap();
     assert_eq!(vectors.len(), 3);
     for v in vectors {
-        assert_eq!(
-            v.seed, v.sk,
-            "nos vetores a semente é a própria chave secreta"
-        );
+        assert_eq!(v.seed, v.sk, "nos vetores a semente é a própria chave secreta");
         let sk = XWingSecretKey::from_bytes(h(&v.sk).try_into().unwrap());
         let pk = sk.public_key();
-        assert_eq!(
-            pk.as_bytes().as_slice(),
-            h(&v.pk).as_slice(),
-            "chave pública"
-        );
+        assert_eq!(pk.as_bytes().as_slice(), h(&v.pk).as_slice(), "chave pública");
 
         let eseed: [u8; 64] = h(&v.eseed).try_into().unwrap();
         let (ct, ss) = pk.encapsulate_deterministic(&eseed);
-        assert_eq!(
-            ct.as_bytes().as_slice(),
-            h(&v.ct).as_slice(),
-            "texto cifrado"
-        );
-        assert_eq!(
-            ss.expose().as_slice(),
-            h(&v.ss).as_slice(),
-            "segredo no encapsulamento"
-        );
+        assert_eq!(ct.as_bytes().as_slice(), h(&v.ct).as_slice(), "texto cifrado");
+        assert_eq!(ss.expose().as_slice(), h(&v.ss).as_slice(), "segredo no encapsulamento");
 
         let ct = XWingCiphertext::from_bytes(&h(&v.ct)).unwrap();
-        assert_eq!(
-            sk.decapsulate(&ct).expose().as_slice(),
-            h(&v.ss).as_slice(),
-            "segredo no decapsulamento"
-        );
+        assert_eq!(sk.decapsulate(&ct).expose().as_slice(), h(&v.ss).as_slice(), "segredo no decapsulamento");
 
         // A chave pública também passa pela validação de entrada.
         assert!(XWingPublicKey::from_bytes(&h(&v.pk)).is_ok());
@@ -77,10 +57,7 @@ fn matches_rustcrypto_reference() {
         let ours = XWingSecretKey::from_bytes(seed);
         let theirs = x_wing::DecapsulationKey::from(seed);
         let their_pk = theirs.encapsulation_key();
-        assert_eq!(
-            ours.public_key().as_bytes().as_slice(),
-            their_pk.to_bytes().as_slice()
-        );
+        assert_eq!(ours.public_key().as_bytes().as_slice(), their_pk.to_bytes().as_slice());
 
         let (ct, ss) = ours.public_key().encapsulate_deterministic(&eseed);
         let (their_ct, their_ss) = their_pk.encapsulate_deterministic(&eseed.into());

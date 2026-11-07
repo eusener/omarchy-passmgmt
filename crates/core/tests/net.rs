@@ -7,17 +7,12 @@ use axum::Router;
 use axum::routing::get;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
-use omapasswd_core::crypto::server_identity::{
-    IdentityDocument, IdentityError, ServerIdentity, cert_hash,
-};
+use omapasswd_core::crypto::server_identity::{IdentityDocument, IdentityError, ServerIdentity, cert_hash};
 use omapasswd_core::net::{self, NetError, SecureClient};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
 struct TestCert {
@@ -27,25 +22,20 @@ struct TestCert {
 
 fn cert() -> TestCert {
     let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
-    TestCert {
-        der: ck.cert.der().as_ref().to_vec(),
-        key: ck.signing_key.serialize_der(),
-    }
+    TestCert { der: ck.cert.der().as_ref().to_vec(), key: ck.signing_key.serialize_der() }
 }
 
 /// Sobe um servidor HTTPS em 127.0.0.1 com `cert`, servindo `doc` e uma rota protegida.
 async fn https(cert: &TestCert, doc: IdentityDocument) -> String {
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![cert.der.clone().into()],
-        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key.clone())),
-    )
-    .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.der.clone().into()],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key.clone())),
+        )
+        .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let app = Router::new()
         .route("/v1/identity", get(move || async move { axum::Json(doc) }))
@@ -62,9 +52,7 @@ async fn https(cert: &TestCert, doc: IdentityDocument) -> String {
                     return;
                 };
                 let svc = hyper_util::service::TowerToHyperService::new(app);
-                let _ = Builder::new(TokioExecutor::new())
-                    .serve_connection(TokioIo::new(tls), svc)
-                    .await;
+                let _ = Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(tls), svc).await;
             });
         }
     });
@@ -93,15 +81,7 @@ async fn first_contact_then_session_with_self_signed_certificate() {
     let (client, verified) = SecureClient::connect(&url, &pinned, now()).await.unwrap();
     assert!(!verified.rotated);
     assert_eq!(client.attested_count(), 1);
-    let body = client
-        .http()
-        .get(client.url("/v1/secret"))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let body = client.http().get(client.url("/v1/secret")).send().await.unwrap().text().await.unwrap();
     assert_eq!(body, "ok");
 }
 
@@ -113,26 +93,11 @@ async fn interceptor_relaying_the_real_document_is_refused() {
     // O intermediário tem o próprio certificado e repassa o documento verdadeiro.
     let mitm = cert();
     let url = https(&mitm, real_doc).await;
-    let err = SecureClient::connect(&url, &id.public_key(), now())
-        .await
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            err,
-            NetError::Identity(IdentityError::CertificateNotAttested)
-        ),
-        "{err:?}"
-    );
+    let err = SecureClient::connect(&url, &id.public_key(), now()).await.err().unwrap();
+    assert!(matches!(err, NetError::Identity(IdentityError::CertificateNotAttested)), "{err:?}");
     // No primeiro acesso também: não chega nem a pedir confirmação.
     let err = net::first_contact(&url, now()).await.err().unwrap();
-    assert!(
-        matches!(
-            err,
-            NetError::Identity(IdentityError::CertificateNotAttested)
-        ),
-        "{err:?}"
-    );
+    assert!(matches!(err, NetError::Identity(IdentityError::CertificateNotAttested)), "{err:?}");
 }
 
 #[tokio::test]
@@ -141,17 +106,11 @@ async fn session_client_rejects_a_certificate_swapped_mid_session() {
     let id = ServerIdentity::generate().unwrap();
     let c = cert();
     let url = https(&c, document(&id, &[&c])).await;
-    let (client, _) = SecureClient::connect(&url, &id.public_key(), now())
-        .await
-        .unwrap();
+    let (client, _) = SecureClient::connect(&url, &id.public_key(), now()).await.unwrap();
     let other = cert();
     let other_url = https(&other, document(&id, &[&other])).await;
     // O cliente da sessão, preso ao certificado atestado na conexão, recusa no handshake.
-    let r = client
-        .http()
-        .get(format!("{other_url}/v1/secret"))
-        .send()
-        .await;
+    let r = client.http().get(format!("{other_url}/v1/secret")).send().await;
     assert!(r.is_err(), "certificado não atestado deve falhar no TLS");
 }
 
@@ -161,12 +120,6 @@ async fn changed_identity_without_signed_rotation_is_refused() {
     let impostor = ServerIdentity::generate().unwrap();
     let c = cert();
     let url = https(&c, document(&impostor, &[&c])).await;
-    let err = SecureClient::connect(&url, &original.public_key(), now())
-        .await
-        .err()
-        .unwrap();
-    assert!(
-        matches!(err, NetError::Identity(IdentityError::Changed)),
-        "{err:?}"
-    );
+    let err = SecureClient::connect(&url, &original.public_key(), now()).await.err().unwrap();
+    assert!(matches!(err, NetError::Identity(IdentityError::Changed)), "{err:?}");
 }

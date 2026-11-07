@@ -90,10 +90,7 @@ pub fn cert_hash(cert_der: &[u8]) -> [u8; 32] {
 /// (128 bits), para conferir com `omapasswd-server admin identity show`.
 pub fn display_fingerprint(public_key: &SigningPublicKey) -> String {
     let fp = public_key.fingerprint();
-    let hex: Vec<String> = fp[..16]
-        .chunks(2)
-        .map(|c| format!("{:02x}{:02x}", c[0], c[1]))
-        .collect();
+    let hex: Vec<String> = fp[..16].chunks(2).map(|c| format!("{:02x}{:02x}", c[0], c[1])).collect();
     format!("SHA256:{}", hex.join(" "))
 }
 
@@ -104,15 +101,11 @@ pub struct ServerIdentity {
 
 impl ServerIdentity {
     pub fn generate() -> Result<Self> {
-        Ok(Self {
-            key: SigningSecretKey::generate()?,
-        })
+        Ok(Self { key: SigningSecretKey::generate()? })
     }
 
     pub fn from_bytes(bytes: [u8; 64]) -> Self {
-        Self {
-            key: SigningSecretKey::from_bytes(bytes),
-        }
+        Self { key: SigningSecretKey::from_bytes(bytes) }
     }
 
     pub fn secret_bytes(&self) -> &[u8; 64] {
@@ -125,15 +118,8 @@ impl ServerIdentity {
 
     pub fn attest(&self, cert_hashes: &[[u8; 32]], now: i64) -> Result<CertAttestation> {
         let hashes: Vec<Vec<u8>> = cert_hashes.iter().map(|h| h.to_vec()).collect();
-        let sig = self.key.sign(
-            Purpose::ServerTlsAttestation,
-            &attestation_message(&hashes, now),
-        )?;
-        Ok(CertAttestation {
-            cert_sha256: hashes,
-            issued_at: now,
-            signature: sig.as_bytes().to_vec(),
-        })
+        let sig = self.key.sign(Purpose::ServerTlsAttestation, &attestation_message(&hashes, now))?;
+        Ok(CertAttestation { cert_sha256: hashes, issued_at: now, signature: sig.as_bytes().to_vec() })
     }
 
     /// Gera a próxima chave e o registro de troca assinado pelas duas.
@@ -143,16 +129,8 @@ impl ServerIdentity {
         let new = next.public_key().as_bytes().to_vec();
         let m = rotation_message(&old, &new, now);
         let rotation = KeyRotation {
-            signed_by_old: self
-                .key
-                .sign(Purpose::ServerKeyRotation, &m)?
-                .as_bytes()
-                .to_vec(),
-            signed_by_new: next
-                .key
-                .sign(Purpose::ServerKeyRotation, &m)?
-                .as_bytes()
-                .to_vec(),
+            signed_by_old: self.key.sign(Purpose::ServerKeyRotation, &m)?.as_bytes().to_vec(),
+            signed_by_new: next.key.sign(Purpose::ServerKeyRotation, &m)?.as_bytes().to_vec(),
             old_public_key: old,
             new_public_key: new,
             rotated_at: now,
@@ -179,13 +157,7 @@ pub struct SignedHead {
 
 fn head_message(vault_id: &str, log: &str, seq: u64, hash: &[u8], timestamp: i64) -> Vec<u8> {
     let mut m = Vec::new();
-    for p in [
-        vault_id.as_bytes(),
-        log.as_bytes(),
-        &seq.to_be_bytes(),
-        hash,
-        &timestamp.to_be_bytes(),
-    ] {
+    for p in [vault_id.as_bytes(), log.as_bytes(), &seq.to_be_bytes(), hash, &timestamp.to_be_bytes()] {
         m.extend_from_slice(&(p.len() as u32).to_be_bytes());
         m.extend_from_slice(p);
     }
@@ -199,13 +171,7 @@ impl SignedHead {
         server_key
             .verify(
                 Purpose::ServerHead,
-                &head_message(
-                    &self.vault_id,
-                    &self.log,
-                    self.seq,
-                    &self.hash,
-                    self.timestamp,
-                ),
+                &head_message(&self.vault_id, &self.log, self.seq, &self.hash, self.timestamp),
                 &sig,
             )
             .map_err(|_| IdentityError::Invalid)
@@ -213,18 +179,8 @@ impl SignedHead {
 }
 
 impl ServerIdentity {
-    pub fn sign_head(
-        &self,
-        vault_id: &str,
-        log: &str,
-        seq: u64,
-        hash: &[u8],
-        now: i64,
-    ) -> Result<SignedHead> {
-        let sig = self.key.sign(
-            Purpose::ServerHead,
-            &head_message(vault_id, log, seq, hash, now),
-        )?;
+    pub fn sign_head(&self, vault_id: &str, log: &str, seq: u64, hash: &[u8], now: i64) -> Result<SignedHead> {
+        let sig = self.key.sign(Purpose::ServerHead, &head_message(vault_id, log, seq, hash, now))?;
         Ok(SignedHead {
             vault_id: vault_id.into(),
             log: log.into(),
@@ -270,20 +226,12 @@ fn check_attestation(
     now: i64,
 ) -> std::result::Result<(), IdentityError> {
     let sig = CompositeSignature::from_bytes(&att.signature)?;
-    key.verify(
-        Purpose::ServerTlsAttestation,
-        &attestation_message(&att.cert_sha256, att.issued_at),
-        &sig,
-    )
-    .map_err(|_| IdentityError::Invalid)?;
+    key.verify(Purpose::ServerTlsAttestation, &attestation_message(&att.cert_sha256, att.issued_at), &sig)
+        .map_err(|_| IdentityError::Invalid)?;
     if att.issued_at > now + CLOCK_SKEW_MS || now - att.issued_at > ATTESTATION_MAX_AGE_MS {
         return Err(IdentityError::StaleAttestation);
     }
-    if !att
-        .cert_sha256
-        .iter()
-        .any(|h| h.as_slice() == observed.as_slice())
-    {
+    if !att.cert_sha256.iter().any(|h| h.as_slice() == observed.as_slice()) {
         return Err(IdentityError::CertificateNotAttested);
     }
     Ok(())
@@ -327,12 +275,8 @@ pub fn verify(
             let m = rotation_message(&r.old_public_key, &r.new_public_key, r.rotated_at);
             let by_old = CompositeSignature::from_bytes(&r.signed_by_old)?;
             let by_new = CompositeSignature::from_bytes(&r.signed_by_new)?;
-            if current
-                .verify(Purpose::ServerKeyRotation, &m, &by_old)
-                .is_err()
-                || next
-                    .verify(Purpose::ServerKeyRotation, &m, &by_new)
-                    .is_err()
+            if current.verify(Purpose::ServerKeyRotation, &m, &by_old).is_err()
+                || next.verify(Purpose::ServerKeyRotation, &m, &by_new).is_err()
             {
                 return Err(IdentityError::Changed);
             }
@@ -357,9 +301,7 @@ mod b64 {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-        URL_SAFE_NO_PAD
-            .decode(String::deserialize(d)?)
-            .map_err(serde::de::Error::custom)
+        URL_SAFE_NO_PAD.decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
     }
 }
 
@@ -390,12 +332,7 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000_000;
 
-    fn doc(
-        id: &ServerIdentity,
-        certs: &[[u8; 32]],
-        at: i64,
-        rotations: Vec<KeyRotation>,
-    ) -> IdentityDocument {
+    fn doc(id: &ServerIdentity, certs: &[[u8; 32]], at: i64, rotations: Vec<KeyRotation>) -> IdentityDocument {
         IdentityDocument {
             public_key: id.public_key().as_bytes().to_vec(),
             rotations,
@@ -413,8 +350,7 @@ mod tests {
         let v = verify(&pinned, &d, &cert, NOW + 1000).unwrap();
         assert!(!v.rotated);
         // Ida e volta em JSON, como trafega.
-        let back: IdentityDocument =
-            serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        let back: IdentityDocument = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert_eq!(back, d);
     }
 
@@ -426,14 +362,8 @@ mod tests {
         let pinned = id.public_key();
         // O intermediário repassa o documento real, mas a conexão usa o certificado dele.
         let mitm = cert_hash(b"certificado do intermediario");
-        assert_eq!(
-            verify(&pinned, &d, &mitm, NOW),
-            Err(IdentityError::CertificateNotAttested)
-        );
-        assert_eq!(
-            first_contact(&d, &mitm, NOW).err(),
-            Some(IdentityError::CertificateNotAttested)
-        );
+        assert_eq!(verify(&pinned, &d, &mitm, NOW), Err(IdentityError::CertificateNotAttested));
+        assert_eq!(first_contact(&d, &mitm, NOW).err(), Some(IdentityError::CertificateNotAttested));
     }
 
     #[test]
@@ -442,18 +372,12 @@ mod tests {
         let impostor = ServerIdentity::generate().unwrap();
         let cert = cert_hash(b"c");
         let d = doc(&impostor, &[cert], NOW, vec![]);
-        assert_eq!(
-            verify(&id.public_key(), &d, &cert, NOW),
-            Err(IdentityError::Changed)
-        );
+        assert_eq!(verify(&id.public_key(), &d, &cert, NOW), Err(IdentityError::Changed));
         // Rotação forjada pelo impostor (sem a chave antiga) também.
         let (_, mut forged) = impostor.rotate(NOW).unwrap();
         forged.old_public_key = id.public_key().as_bytes().to_vec();
         let d = doc(&impostor, &[cert], NOW, vec![forged]);
-        assert_eq!(
-            verify(&id.public_key(), &d, &cert, NOW),
-            Err(IdentityError::Changed)
-        );
+        assert_eq!(verify(&id.public_key(), &d, &cert, NOW), Err(IdentityError::Changed));
     }
 
     #[test]
@@ -467,12 +391,7 @@ mod tests {
         assert!(out.rotated);
         assert_eq!(out.current, v3.public_key());
         // Quem já fixou a v2 também acompanha.
-        assert_eq!(
-            verify(&v2.public_key(), &d, &cert, NOW + 3)
-                .unwrap()
-                .current,
-            v3.public_key()
-        );
+        assert_eq!(verify(&v2.public_key(), &d, &cert, NOW + 3).unwrap().current, v3.public_key());
     }
 
     #[test]
@@ -480,15 +399,9 @@ mod tests {
         let id = ServerIdentity::generate().unwrap();
         let cert = cert_hash(b"c");
         let old = doc(&id, &[cert], NOW - ATTESTATION_MAX_AGE_MS - 1, vec![]);
-        assert_eq!(
-            verify(&id.public_key(), &old, &cert, NOW),
-            Err(IdentityError::StaleAttestation)
-        );
+        assert_eq!(verify(&id.public_key(), &old, &cert, NOW), Err(IdentityError::StaleAttestation));
         let future = doc(&id, &[cert], NOW + 60 * 60 * 1000, vec![]);
-        assert_eq!(
-            verify(&id.public_key(), &future, &cert, NOW),
-            Err(IdentityError::StaleAttestation)
-        );
+        assert_eq!(verify(&id.public_key(), &future, &cert, NOW), Err(IdentityError::StaleAttestation));
     }
 
     #[test]
@@ -510,9 +423,6 @@ mod tests {
         let mut d = doc(&id, &[cert], NOW, vec![]);
         let mitm = cert_hash(b"m");
         d.attestation.cert_sha256.push(mitm.to_vec());
-        assert_eq!(
-            verify(&id.public_key(), &d, &mitm, NOW),
-            Err(IdentityError::Invalid)
-        );
+        assert_eq!(verify(&id.public_key(), &d, &mitm, NOW), Err(IdentityError::Invalid));
     }
 }

@@ -6,21 +6,13 @@ use common::{PASSWORD, client, invite, register, register_request};
 use omapasswd_core::crypto::account::{AccountKeyRecord, unlock_with_password};
 use omapasswd_core::crypto::kdf;
 use omapasswd_proto::api::{
-    AccountResponse, DeviceInfo, DeviceSummary, ErrorBody, LoginRequest, PreloginRequest,
-    PreloginResponse, RevokeDeviceRequest, SessionResponse,
+    AccountResponse, DeviceInfo, DeviceSummary, ErrorBody, LoginRequest, PreloginRequest, PreloginResponse,
+    RevokeDeviceRequest, SessionResponse,
 };
 use secrecy::SecretString;
 
-async fn post_register(
-    s: &common::TestServer,
-    req: &omapasswd_proto::api::RegisterRequest,
-) -> reqwest::Response {
-    client()
-        .post(format!("{}/v1/accounts", s.base))
-        .json(req)
-        .send()
-        .await
-        .unwrap()
+async fn post_register(s: &common::TestServer, req: &omapasswd_proto::api::RegisterRequest) -> reqwest::Response {
+    client().post(format!("{}/v1/accounts", s.base)).json(req).send().await.unwrap()
 }
 
 #[tokio::test]
@@ -49,11 +41,7 @@ async fn expired_or_revoked_invites_are_refused() {
 
     let revoked = invite(&s, 3600).await;
     let db = s.pool.get().await.unwrap();
-    assert!(
-        omapasswd_server::invites::revoke(&db, &revoked)
-            .await
-            .unwrap()
-    );
+    assert!(omapasswd_server::invites::revoke(&db, &revoked).await.unwrap());
     let (req, _) = register_request(&revoked, "b@exemplo.com");
     assert_eq!(post_register(&s, &req).await.status(), 403);
 
@@ -85,9 +73,7 @@ async fn full_login_flow_derives_the_same_keys() {
     // Dispositivo novo: pré-login, derivação local, login.
     let pre: PreloginResponse = client()
         .post(format!("{}/v1/prelogin", s.base))
-        .json(&PreloginRequest {
-            email: "EU@exemplo.com".into(),
-        })
+        .json(&PreloginRequest { email: "EU@exemplo.com".into() })
         .send()
         .await
         .unwrap()
@@ -101,29 +87,15 @@ async fn full_login_flow_derives_the_same_keys() {
         parallelism: pre.kdf_params.parallelism,
     };
     let salt = kdf::KdfSalt(pre.kdf_salt.clone().try_into().unwrap());
-    let derived = kdf::derive(
-        &SecretString::from(PASSWORD),
-        &new.secret_key,
-        &salt,
-        &params,
-        pre.account_id.as_bytes(),
-    )
-    .unwrap();
+    let derived =
+        kdf::derive(&SecretString::from(PASSWORD), &new.secret_key, &salt, &params, pre.account_id.as_bytes()).unwrap();
 
     let login = LoginRequest {
         email: "eu@exemplo.com".into(),
         auth_secret: derived.auth.expose().to_vec(),
-        device: DeviceInfo {
-            name: "notebook".into(),
-            kind: "desktop".into(),
-        },
+        device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
     };
-    let r = client()
-        .post(format!("{}/v1/login", s.base))
-        .json(&login)
-        .send()
-        .await
-        .unwrap();
+    let r = client().post(format!("{}/v1/login", s.base)).json(&login).send().await.unwrap();
     assert_eq!(r.status(), 200);
     let session: SessionResponse = r.json().await.unwrap();
 
@@ -138,8 +110,7 @@ async fn full_login_flow_derives_the_same_keys() {
         .await
         .unwrap();
     let record: AccountKeyRecord = serde_json::from_slice(&me.key_record).unwrap();
-    let (unlocked, _) =
-        unlock_with_password(&record, &SecretString::from(PASSWORD), &new.secret_key).unwrap();
+    let (unlocked, _) = unlock_with_password(&record, &SecretString::from(PASSWORD), &new.secret_key).unwrap();
     assert_eq!(unlocked.public, new.unlocked.public);
 }
 
@@ -147,27 +118,16 @@ async fn full_login_flow_derives_the_same_keys() {
 async fn wrong_secret_and_unknown_email_look_the_same() {
     let s = common::start().await;
     register(&s, "eu@exemplo.com").await;
-    let device = DeviceInfo {
-        name: "x".into(),
-        kind: "cli".into(),
-    };
+    let device = DeviceInfo { name: "x".into(), kind: "cli".into() };
     let wrong = client()
         .post(format!("{}/v1/login", s.base))
-        .json(&LoginRequest {
-            email: "eu@exemplo.com".into(),
-            auth_secret: vec![0; 32],
-            device: device.clone(),
-        })
+        .json(&LoginRequest { email: "eu@exemplo.com".into(), auth_secret: vec![0; 32], device: device.clone() })
         .send()
         .await
         .unwrap();
     let unknown = client()
         .post(format!("{}/v1/login", s.base))
-        .json(&LoginRequest {
-            email: "ninguem@exemplo.com".into(),
-            auth_secret: vec![0; 32],
-            device,
-        })
+        .json(&LoginRequest { email: "ninguem@exemplo.com".into(), auth_secret: vec![0; 32], device })
         .send()
         .await
         .unwrap();
@@ -212,21 +172,14 @@ async fn database_stores_no_secret_material() {
     let s = common::start().await;
     let (session, new) = register(&s, "eu@exemplo.com").await;
     let db = s.pool.get().await.unwrap();
-    let verifier: String = db
-        .query_one("SELECT auth_verifier FROM accounts", &[])
-        .await
-        .unwrap()
-        .get(0);
+    let verifier: String = db.query_one("SELECT auth_verifier FROM accounts", &[]).await.unwrap().get(0);
     // O verificador não autentica: usá-lo como auth_secret falha.
     let r = client()
         .post(format!("{}/v1/login", s.base))
         .json(&LoginRequest {
             email: "eu@exemplo.com".into(),
             auth_secret: verifier.as_bytes().to_vec(),
-            device: DeviceInfo {
-                name: "x".into(),
-                kind: "cli".into(),
-            },
+            device: DeviceInfo { name: "x".into(), kind: "cli".into() },
         })
         .send()
         .await
@@ -234,23 +187,10 @@ async fn database_stores_no_secret_material() {
     assert_eq!(r.status(), 401);
     assert!(!verifier.contains(&omapasswd_proto::b64::encode(new.auth.expose())));
     // Tokens e convites só por hash.
-    let token_hash: Vec<u8> = db
-        .query_one("SELECT token_hash FROM sessions", &[])
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(
-        token_hash,
-        omapasswd_server::accounts::token_hash(&session.session_token)
-    );
-    let dump: String = db
-        .query_one(
-            "SELECT string_agg(encode(key_record, 'escape'), '') FROM accounts",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(0);
+    let token_hash: Vec<u8> = db.query_one("SELECT token_hash FROM sessions", &[]).await.unwrap().get(0);
+    assert_eq!(token_hash, omapasswd_server::accounts::token_hash(&session.session_token));
+    let dump: String =
+        db.query_one("SELECT string_agg(encode(key_record, 'escape'), '') FROM accounts", &[]).await.unwrap().get(0);
     assert!(!dump.contains(&*new.secret_key.to_display()));
 }
 
@@ -270,38 +210,13 @@ async fn session_rotation_and_logout() {
     assert_ne!(refreshed.session_token, session.session_token);
     let me = |t: String| {
         let url = format!("{}/v1/account", s.base);
-        async move {
-            client()
-                .get(url)
-                .bearer_auth(t)
-                .send()
-                .await
-                .unwrap()
-                .status()
-        }
+        async move { client().get(url).bearer_auth(t).send().await.unwrap().status() }
     };
-    assert_eq!(
-        me(session.session_token.clone()).await,
-        401,
-        "token antigo invalidado"
-    );
+    assert_eq!(me(session.session_token.clone()).await, 401, "token antigo invalidado");
     assert_eq!(me(refreshed.session_token.clone()).await, 200);
-    client()
-        .post(format!("{}/v1/session/logout", s.base))
-        .bearer_auth(&refreshed.session_token)
-        .send()
-        .await
-        .unwrap();
+    client().post(format!("{}/v1/session/logout", s.base)).bearer_auth(&refreshed.session_token).send().await.unwrap();
     assert_eq!(me(refreshed.session_token).await, 401);
-    assert_eq!(
-        client()
-            .get(format!("{}/v1/account", s.base))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        401
-    );
+    assert_eq!(client().get(format!("{}/v1/account", s.base)).send().await.unwrap().status(), 401);
 }
 
 #[tokio::test]
@@ -322,10 +237,7 @@ async fn revoked_device_loses_access_immediately() {
         .json(&LoginRequest {
             email: "eu@exemplo.com".into(),
             auth_secret: derived.auth.expose().to_vec(),
-            device: DeviceInfo {
-                name: "notebook-trabalho".into(),
-                kind: "desktop".into(),
-            },
+            device: DeviceInfo { name: "notebook-trabalho".into(), kind: "desktop".into() },
         })
         .send()
         .await
@@ -344,35 +256,19 @@ async fn revoked_device_loses_access_immediately() {
         .await
         .unwrap();
     assert_eq!(list.len(), 2);
-    assert!(
-        list.iter()
-            .any(|d| d.name == "notebook-trabalho" && !d.current)
-    );
+    assert!(list.iter().any(|d| d.name == "notebook-trabalho" && !d.current));
 
     let r = client()
         .post(format!("{}/v1/devices/{}/revoke", s.base, laptop.device_id))
         .bearer_auth(&home.session_token)
-        .json(&RevokeDeviceRequest {
-            lost_or_stolen: true,
-            revocation: None,
-        })
+        .json(&RevokeDeviceRequest { lost_or_stolen: true, revocation: None })
         .send()
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
-    let after = client()
-        .get(format!("{}/v1/account", s.base))
-        .bearer_auth(&laptop.session_token)
-        .send()
-        .await
-        .unwrap();
+    let after = client().get(format!("{}/v1/account", s.base)).bearer_auth(&laptop.session_token).send().await.unwrap();
     assert_eq!(after.status(), 401);
     // A casa continua.
-    let ok = client()
-        .get(format!("{}/v1/account", s.base))
-        .bearer_auth(&home.session_token)
-        .send()
-        .await
-        .unwrap();
+    let ok = client().get(format!("{}/v1/account", s.base)).bearer_auth(&home.session_token).send().await.unwrap();
     assert_eq!(ok.status(), 200);
 }

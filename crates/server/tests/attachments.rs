@@ -23,12 +23,7 @@ async fn upload_limit_is_about_50_mb() {
         .await
         .unwrap();
     assert_eq!(r.status(), 201);
-    let back = client()
-        .get(url(&s, vault, &"a".repeat(32)))
-        .bearer_auth(&session.session_token)
-        .send()
-        .await
-        .unwrap();
+    let back = client().get(url(&s, vault, &"a".repeat(32))).bearer_auth(&session.session_token).send().await.unwrap();
     assert_eq!(back.bytes().await.unwrap().len(), ok.len());
 
     let too_big = vec![7u8; 51 * 1024 * 1024];
@@ -64,21 +59,9 @@ async fn attachments_of_another_account_do_not_exist() {
     let (b, _) = register(&s, "b@exemplo.com").await;
     let vault = &a_new.personal_vault.vault_id;
     let att = "c".repeat(32);
-    client()
-        .put(url(&s, vault, &att))
-        .bearer_auth(&a.session_token)
-        .body(vec![1, 2, 3])
-        .send()
-        .await
-        .unwrap();
+    client().put(url(&s, vault, &att)).bearer_auth(&a.session_token).body(vec![1, 2, 3]).send().await.unwrap();
     for status in [
-        client()
-            .get(url(&s, vault, &att))
-            .bearer_auth(&b.session_token)
-            .send()
-            .await
-            .unwrap()
-            .status(),
+        client().get(url(&s, vault, &att)).bearer_auth(&b.session_token).send().await.unwrap().status(),
         client()
             .put(url(&s, vault, &"d".repeat(32)))
             .bearer_auth(&b.session_token)
@@ -87,22 +70,11 @@ async fn attachments_of_another_account_do_not_exist() {
             .await
             .unwrap()
             .status(),
-        client()
-            .delete(url(&s, vault, &att))
-            .bearer_auth(&b.session_token)
-            .send()
-            .await
-            .unwrap()
-            .status(),
+        client().delete(url(&s, vault, &att)).bearer_auth(&b.session_token).send().await.unwrap().status(),
     ] {
         assert_eq!(status, 404);
     }
     // O anexo da conta A continua lá.
-    let r = client()
-        .get(url(&s, vault, &att))
-        .bearer_auth(&a.session_token)
-        .send()
-        .await
-        .unwrap();
+    let r = client().get(url(&s, vault, &att)).bearer_auth(&a.session_token).send().await.unwrap();
     assert_eq!(r.bytes().await.unwrap().as_ref(), &[1, 2, 3]);
 }

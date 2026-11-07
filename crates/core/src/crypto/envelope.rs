@@ -52,8 +52,7 @@ impl Envelope {
         plaintext: &[u8],
         padding: Padding,
     ) -> Result<Self> {
-        let len =
-            u32::try_from(plaintext.len()).map_err(|_| CryptoError::Format("grande demais"))?;
+        let len = u32::try_from(plaintext.len()).map_err(|_| CryptoError::Format("grande demais"))?;
         let body_len = 4 + plaintext.len();
         let padded_len = match padding {
             Padding::None => body_len,
@@ -69,13 +68,7 @@ impl Envelope {
         let aad = associated_data(&header, purpose, context);
         let cipher = XChaCha20Poly1305::new(&(*key.expose()).into());
         let ciphertext = cipher
-            .encrypt(
-                &XNonce::from(nonce),
-                Payload {
-                    msg: &inner,
-                    aad: &aad,
-                },
-            )
+            .encrypt(&XNonce::from(nonce), Payload { msg: &inner, aad: &aad })
             .map_err(|_| CryptoError::Format("falha ao cifrar"))?;
 
         let mut out = Vec::with_capacity(HEADER + NONCE + ciphertext.len());
@@ -87,12 +80,7 @@ impl Envelope {
 
     /// Decifra e confere propósito e contexto. Devolve os dados sem o
     /// preenchimento, numa área que é zerada ao ser liberada.
-    pub fn open(
-        &self,
-        key: &SymmetricKey,
-        purpose: Purpose,
-        context: &[&[u8]],
-    ) -> Result<Zeroizing<Vec<u8>>> {
+    pub fn open(&self, key: &SymmetricKey, purpose: Purpose, context: &[&[u8]]) -> Result<Zeroizing<Vec<u8>>> {
         let bytes = &self.0;
         if bytes.len() < HEADER + NONCE + TAG + 4 {
             return Err(CryptoError::Format("envelope curto demais"));
@@ -104,20 +92,12 @@ impl Envelope {
             return Err(CryptoError::Decrypt);
         }
         let header = [bytes[0], bytes[1]];
-        let nonce: [u8; NONCE] = bytes[HEADER..HEADER + NONCE]
-            .try_into()
-            .expect("tamanho conferido");
+        let nonce: [u8; NONCE] = bytes[HEADER..HEADER + NONCE].try_into().expect("tamanho conferido");
         let aad = associated_data(&header, purpose, context);
         let cipher = XChaCha20Poly1305::new(&(*key.expose()).into());
         let inner = Zeroizing::new(
             cipher
-                .decrypt(
-                    &XNonce::from(nonce),
-                    Payload {
-                        msg: &bytes[HEADER + NONCE..],
-                        aad: &aad,
-                    },
-                )
+                .decrypt(&XNonce::from(nonce), Payload { msg: &bytes[HEADER + NONCE..], aad: &aad })
                 .map_err(|_| CryptoError::Decrypt)?,
         );
         let len = u32::from_be_bytes(inner[..4].try_into().expect("tamanho conferido")) as usize;
@@ -173,14 +153,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let e = Envelope::seal(
-            &key(),
-            Purpose::Item,
-            &[b"vault", b"item"],
-            b"segredo",
-            Padding::None,
-        )
-        .unwrap();
+        let e = Envelope::seal(&key(), Purpose::Item, &[b"vault", b"item"], b"segredo", Padding::None).unwrap();
         let p = e.open(&key(), Purpose::Item, &[b"vault", b"item"]).unwrap();
         assert_eq!(p.as_slice(), b"segredo");
     }
@@ -208,66 +181,35 @@ mod tests {
             let mut bytes = e.as_bytes().to_vec();
             bytes[i] ^= 0x01;
             let tampered = Envelope::from_bytes(bytes);
-            assert!(
-                tampered.open(&key(), Purpose::Item, &[b"v"]).is_err(),
-                "byte {i}"
-            );
+            assert!(tampered.open(&key(), Purpose::Item, &[b"v"]).is_err(), "byte {i}");
         }
     }
 
     #[test]
     fn swapped_context_fails() {
-        let e = Envelope::seal(
-            &key(),
-            Purpose::Item,
-            &[b"vault-a", b"item-1"],
-            b"x",
-            Padding::None,
-        )
-        .unwrap();
-        assert_eq!(
-            e.open(&key(), Purpose::Item, &[b"vault-b", b"item-1"]),
-            Err(CryptoError::Decrypt)
-        );
-        assert_eq!(
-            e.open(&key(), Purpose::Item, &[b"vault-a", b"item-2"]),
-            Err(CryptoError::Decrypt)
-        );
-        assert_eq!(
-            e.open(&key(), Purpose::Item, &[b"vault-a"]),
-            Err(CryptoError::Decrypt)
-        );
+        let e = Envelope::seal(&key(), Purpose::Item, &[b"vault-a", b"item-1"], b"x", Padding::None).unwrap();
+        assert_eq!(e.open(&key(), Purpose::Item, &[b"vault-b", b"item-1"]), Err(CryptoError::Decrypt));
+        assert_eq!(e.open(&key(), Purpose::Item, &[b"vault-a", b"item-2"]), Err(CryptoError::Decrypt));
+        assert_eq!(e.open(&key(), Purpose::Item, &[b"vault-a"]), Err(CryptoError::Decrypt));
         // Prefixos de tamanho: ("ab","c") e ("a","bc") não podem colidir.
         let f = Envelope::seal(&key(), Purpose::Item, &[b"ab", b"c"], b"x", Padding::None).unwrap();
-        assert_eq!(
-            f.open(&key(), Purpose::Item, &[b"a", b"bc"]),
-            Err(CryptoError::Decrypt)
-        );
+        assert_eq!(f.open(&key(), Purpose::Item, &[b"a", b"bc"]), Err(CryptoError::Decrypt));
     }
 
     #[test]
     fn swapped_purpose_fails() {
         let e = Envelope::seal(&key(), Purpose::VaultKeyGrant, &[], b"x", Padding::None).unwrap();
-        assert_eq!(
-            e.open(&key(), Purpose::PrivateKeys, &[]),
-            Err(CryptoError::Decrypt)
-        );
+        assert_eq!(e.open(&key(), Purpose::PrivateKeys, &[]), Err(CryptoError::Decrypt));
         // Reescrever o byte de propósito no cabeçalho também não engana o AAD.
         let mut bytes = e.as_bytes().to_vec();
         bytes[1] = Purpose::PrivateKeys as u8;
-        assert_eq!(
-            Envelope::from_bytes(bytes).open(&key(), Purpose::PrivateKeys, &[]),
-            Err(CryptoError::Decrypt)
-        );
+        assert_eq!(Envelope::from_bytes(bytes).open(&key(), Purpose::PrivateKeys, &[]), Err(CryptoError::Decrypt));
     }
 
     #[test]
     fn wrong_key_fails() {
         let e = Envelope::seal(&key(), Purpose::Item, &[], b"x", Padding::None).unwrap();
-        assert_eq!(
-            e.open(&SymmetricKey::from_bytes([8; 32]), Purpose::Item, &[]),
-            Err(CryptoError::Decrypt)
-        );
+        assert_eq!(e.open(&SymmetricKey::from_bytes([8; 32]), Purpose::Item, &[]), Err(CryptoError::Decrypt));
     }
 
     #[test]
@@ -275,10 +217,7 @@ mod tests {
         let e = Envelope::seal(&key(), Purpose::Item, &[], b"x", Padding::None).unwrap();
         let mut bytes = e.into_bytes();
         bytes[0] = 2;
-        assert!(matches!(
-            Envelope::from_bytes(bytes).open(&key(), Purpose::Item, &[]),
-            Err(CryptoError::Format(_))
-        ));
+        assert!(matches!(Envelope::from_bytes(bytes).open(&key(), Purpose::Item, &[]), Err(CryptoError::Format(_))));
     }
 
     #[test]

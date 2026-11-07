@@ -56,10 +56,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = self.parts();
         if let ApiError::HeadConflict(head) = self {
-            let body = omapasswd_proto::api::HeadConflict {
-                error: code.to_owned(),
-                head,
-            };
+            let body = omapasswd_proto::api::HeadConflict { error: code.to_owned(), head };
             return (status, Json(body)).into_response();
         }
         if let ApiError::Internal(detail) = &self {
@@ -70,14 +67,7 @@ impl IntoResponse for ApiError {
             ApiError::Internal(_) => "erro interno".to_owned(),
             other => other.to_string(),
         };
-        let mut response = (
-            status,
-            Json(ErrorBody {
-                error: code.to_owned(),
-                message,
-            }),
-        )
-            .into_response();
+        let mut response = (status, Json(ErrorBody { error: code.to_owned(), message })).into_response();
         if let ApiError::TooManyRequests { retry_after_secs } = self
             && let Ok(v) = retry_after_secs.to_string().parse()
         {

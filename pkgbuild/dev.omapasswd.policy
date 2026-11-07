@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>omapasswd</vendor>
+
+  <!-- Desbloqueio rápido: o próprio usuário confirma com a senha dele ou a digital. -->
+  <action id="dev.omapasswd.unlock">
+    <description>Unlock the omapasswd vault</description>
+    <description xml:lang="pt_BR">Destravar o cofre do omapasswd</description>
+    <message>Authenticate to unlock your passwords</message>
+    <message xml:lang="pt_BR">Autentique-se para destravar suas senhas</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+
+  <!-- Helper do iwd: lê e grava só perfis Wi-Fi em /var/lib/iwd. -->
+  <action id="dev.omapasswd.wifi-helper">
+    <description>Back up and restore Wi-Fi networks</description>
+    <description xml:lang="pt_BR">Fazer backup e restaurar redes Wi-Fi</description>
+    <message>Authenticate to access saved Wi-Fi networks</message>
+    <message xml:lang="pt_BR">Autentique-se para acessar as redes Wi-Fi salvas</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/omapasswd/omapasswd-wifi-helper</annotate>
+  </action>
+</policyconfig>

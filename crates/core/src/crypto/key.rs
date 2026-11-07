@@ -48,9 +48,6 @@ mod tests {
 
     #[test]
     fn generated_keys_differ() {
-        assert_ne!(
-            SymmetricKey::generate().unwrap(),
-            SymmetricKey::generate().unwrap()
-        );
+        assert_ne!(SymmetricKey::generate().unwrap(), SymmetricKey::generate().unwrap());
     }
 }

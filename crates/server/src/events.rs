@@ -28,11 +28,7 @@ pub struct VaultEvent {
 
 pub fn notify(state: &AppState, vault_id: &str, log: &'static str, seq: u64) {
     if let Some(tx) = &state.events {
-        let _ = tx.send(VaultEvent {
-            vault_id: vault_id.to_owned(),
-            log,
-            seq,
-        });
+        let _ = tx.send(VaultEvent { vault_id: vault_id.to_owned(), log, seq });
     }
 }
 
@@ -58,11 +54,7 @@ pub async fn stream(
                 .await
                 .ok()?
                 .is_some();
-            member.then(|| {
-                Ok(Event::default()
-                    .event("vault")
-                    .data(serde_json::to_string(&ev).unwrap_or_default()))
-            })
+            member.then(|| Ok(Event::default().event("vault").data(serde_json::to_string(&ev).unwrap_or_default())))
         }
     });
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(25))))

@@ -39,23 +39,15 @@ pub struct AccountPrivateKeys {
 
 impl AccountPrivateKeys {
     pub fn generate() -> Result<Self> {
-        Ok(Self {
-            kem: XWingSecretKey::generate()?,
-            sign: SigningSecretKey::generate()?,
-        })
+        Ok(Self { kem: XWingSecretKey::generate()?, sign: SigningSecretKey::generate()? })
     }
 
     pub fn public(&self) -> AccountPublicKeys {
-        AccountPublicKeys {
-            kem: self.kem.public_key(),
-            sign: self.sign.public_key(),
-        }
+        AccountPublicKeys { kem: self.kem.public_key(), sign: self.sign.public_key() }
     }
 
     fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
-        let mut out = Zeroizing::new(Vec::with_capacity(
-            kem::SECRET_KEY_SIZE + sign::SECRET_KEY_SIZE,
-        ));
+        let mut out = Zeroizing::new(Vec::with_capacity(kem::SECRET_KEY_SIZE + sign::SECRET_KEY_SIZE));
         out.extend_from_slice(self.kem.expose());
         out.extend_from_slice(self.sign.expose());
         out
@@ -65,16 +57,11 @@ impl AccountPrivateKeys {
         if bytes.len() != kem::SECRET_KEY_SIZE + sign::SECRET_KEY_SIZE {
             return Err(CryptoError::Format("chaves privadas com tamanho errado"));
         }
-        let kem_bytes: [u8; kem::SECRET_KEY_SIZE] = bytes[..kem::SECRET_KEY_SIZE]
-            .try_into()
-            .expect("tamanho conferido");
-        let sign_bytes: [u8; sign::SECRET_KEY_SIZE] = bytes[kem::SECRET_KEY_SIZE..]
-            .try_into()
-            .expect("tamanho conferido");
-        Ok(Self {
-            kem: XWingSecretKey::from_bytes(kem_bytes),
-            sign: SigningSecretKey::from_bytes(sign_bytes),
-        })
+        let kem_bytes: [u8; kem::SECRET_KEY_SIZE] =
+            bytes[..kem::SECRET_KEY_SIZE].try_into().expect("tamanho conferido");
+        let sign_bytes: [u8; sign::SECRET_KEY_SIZE] =
+            bytes[kem::SECRET_KEY_SIZE..].try_into().expect("tamanho conferido");
+        Ok(Self { kem: XWingSecretKey::from_bytes(kem_bytes), sign: SigningSecretKey::from_bytes(sign_bytes) })
     }
 }
 
@@ -87,11 +74,7 @@ pub struct AccountPublicKeys {
 
 impl AccountPublicKeys {
     pub fn to_bytes(&self) -> Vec<u8> {
-        [
-            self.kem.as_bytes().as_slice(),
-            self.sign.as_bytes().as_slice(),
-        ]
-        .concat()
+        [self.kem.as_bytes().as_slice(), self.sign.as_bytes().as_slice()].concat()
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
@@ -166,20 +149,11 @@ pub fn vault_grant_context<'a>(
     recipient: &'a str,
     granter: &'a str,
 ) -> [&'a [u8]; 4] {
-    [
-        vault_id.as_bytes(),
-        epoch.as_slice(),
-        recipient.as_bytes(),
-        granter.as_bytes(),
-    ]
+    [vault_id.as_bytes(), epoch.as_slice(), recipient.as_bytes(), granter.as_bytes()]
 }
 
 /// Cria uma conta nova: Secret Key, chaves híbridas, chave de conta e cofre Pessoal.
-pub fn create_account(
-    account_id: &str,
-    password: &SecretString,
-    params: KdfParams,
-) -> Result<NewAccount> {
+pub fn create_account(account_id: &str, password: &SecretString, params: KdfParams) -> Result<NewAccount> {
     let secret_key = SecretKey::generate()?;
     let salt = KdfSalt::generate()?;
     let derived = kdf::derive(password, &secret_key, &salt, &params, account_id.as_bytes())?;
@@ -203,10 +177,8 @@ pub fn create_account(
 
     let vault_id = new_id()?;
     let vault_key = SymmetricKey::generate()?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let genesis = MemberEntry::sign(
         &private.sign,
         &vault_id,
@@ -215,36 +187,16 @@ pub fn create_account(
         account_id,
         now,
         0,
-        MemberOp::Create {
-            sign_key: public.sign.as_bytes().to_vec(),
-            kem_key: public.kem.as_bytes().to_vec(),
-        },
+        MemberOp::Create { sign_key: public.sign.as_bytes().to_vec(), kem_key: public.kem.as_bytes().to_vec() },
     )?;
-    let grant = VaultGrant::issue(
-        &private.sign,
-        account_id,
-        account_id,
-        &public.kem,
-        &vault_id,
-        0,
-        &vault_key,
-    )?;
+    let grant = VaultGrant::issue(&private.sign, account_id, account_id, &public.kem, &vault_id, 0, &vault_key)?;
 
     Ok(NewAccount {
         record,
         secret_key,
         auth: derived.auth,
-        personal_vault: PersonalVault {
-            vault_id,
-            genesis,
-            grant,
-        },
-        unlocked: UnlockedAccount {
-            account_id: account_id.to_owned(),
-            account_key,
-            private,
-            public,
-        },
+        personal_vault: PersonalVault { vault_id, genesis, grant },
+        unlocked: UnlockedAccount { account_id: account_id.to_owned(), account_key, private, public },
     })
 }
 
@@ -255,42 +207,28 @@ pub fn unlock_with_password(
     password: &SecretString,
     secret_key: &SecretKey,
 ) -> Result<(UnlockedAccount, AuthSecret)> {
-    let derived = kdf::derive(
-        password,
-        secret_key,
-        &record.kdf_salt,
-        &record.kdf_params,
-        record.account_id.as_bytes(),
-    )?;
+    let derived =
+        kdf::derive(password, secret_key, &record.kdf_salt, &record.kdf_params, record.account_id.as_bytes())?;
     let unlocked = unlock_with_method(record, PASSWORD_METHOD, &derived.auk)?;
     Ok((unlocked, derived.auth))
 }
 
 /// Destrava com a KEK de um método (AUK, FIDO2 ou desbloqueio rápido).
-pub fn unlock_with_method(
-    record: &AccountKeyRecord,
-    method_id: &str,
-    kek: &SymmetricKey,
-) -> Result<UnlockedAccount> {
-    let wrapped = record
-        .wrapped_account_keys
-        .iter()
-        .find(|w| w.method_id == method_id)
-        .ok_or(CryptoError::Decrypt)?;
+pub fn unlock_with_method(record: &AccountKeyRecord, method_id: &str, kek: &SymmetricKey) -> Result<UnlockedAccount> {
+    let wrapped = record.wrapped_account_keys.iter().find(|w| w.method_id == method_id).ok_or(CryptoError::Decrypt)?;
     let account_key = unwrap_account_key(kek, &record.account_id, method_id, &wrapped.envelope)?;
+    unlock_with_account_key(record, account_key)
+}
+
+/// Destrava a partir da chave de conta já em mãos (desbloqueio rápido, que a
+/// guarda embrulhada só na memória do daemon).
+pub fn unlock_with_account_key(record: &AccountKeyRecord, account_key: SymmetricKey) -> Result<UnlockedAccount> {
     let private = decrypt_private_keys(&account_key, &record.account_id, &record.private_keys)?;
     let public = AccountPublicKeys::from_bytes(&record.public_keys)?;
     if private.public() != public {
-        return Err(CryptoError::Format(
-            "chaves privadas não correspondem às públicas",
-        ));
+        return Err(CryptoError::Format("chaves privadas não correspondem às públicas"));
     }
-    Ok(UnlockedAccount {
-        account_id: record.account_id.clone(),
-        account_key,
-        private,
-        public,
-    })
+    Ok(UnlockedAccount { account_id: record.account_id.clone(), account_key, private, public })
 }
 
 /// Troca a senha mestra: novo salt e nova AUK reembrulham a mesma chave de
@@ -303,28 +241,13 @@ pub fn change_password(
     params: KdfParams,
 ) -> Result<(AccountKeyRecord, AuthSecret)> {
     let salt = KdfSalt::generate()?;
-    let derived = kdf::derive(
-        new_password,
-        secret_key,
-        &salt,
-        &params,
-        record.account_id.as_bytes(),
-    )?;
+    let derived = kdf::derive(new_password, secret_key, &salt, &params, record.account_id.as_bytes())?;
     let mut next = record.clone();
     next.kdf_salt = salt;
     next.kdf_params = params;
-    let envelope = wrap_account_key(
-        &derived.auk,
-        &record.account_id,
-        PASSWORD_METHOD,
-        &unlocked.account_key,
-    )?;
-    next.wrapped_account_keys
-        .retain(|w| w.method_id != PASSWORD_METHOD);
-    next.wrapped_account_keys.push(WrappedAccountKey {
-        method_id: PASSWORD_METHOD.to_owned(),
-        envelope,
-    });
+    let envelope = wrap_account_key(&derived.auk, &record.account_id, PASSWORD_METHOD, &unlocked.account_key)?;
+    next.wrapped_account_keys.retain(|w| w.method_id != PASSWORD_METHOD);
+    next.wrapped_account_keys.push(WrappedAccountKey { method_id: PASSWORD_METHOD.to_owned(), envelope });
     Ok((next, derived.auth))
 }
 
@@ -337,12 +260,8 @@ pub fn add_unlock_method(
 ) -> Result<AccountKeyRecord> {
     let mut next = record.clone();
     let envelope = wrap_account_key(kek, &record.account_id, method_id, &unlocked.account_key)?;
-    next.wrapped_account_keys
-        .retain(|w| w.method_id != method_id);
-    next.wrapped_account_keys.push(WrappedAccountKey {
-        method_id: method_id.to_owned(),
-        envelope,
-    });
+    next.wrapped_account_keys.retain(|w| w.method_id != method_id);
+    next.wrapped_account_keys.push(WrappedAccountKey { method_id: method_id.to_owned(), envelope });
     Ok(next)
 }
 
@@ -357,9 +276,7 @@ pub fn rotate_account_key(
     remaining: &[(&str, &SymmetricKey)],
 ) -> Result<(AccountKeyRecord, UnlockedAccount)> {
     if remaining.is_empty() {
-        return Err(CryptoError::Input(
-            "é preciso manter pelo menos um método de desbloqueio",
-        ));
+        return Err(CryptoError::Input("é preciso manter pelo menos um método de desbloqueio"));
     }
     let account_key = SymmetricKey::generate()?;
     let mut next = record.clone();
@@ -400,49 +317,25 @@ fn wrap_account_key(
     .into_bytes())
 }
 
-fn unwrap_account_key(
-    kek: &SymmetricKey,
-    account_id: &str,
-    method_id: &str,
-    envelope: &[u8],
-) -> Result<SymmetricKey> {
+fn unwrap_account_key(kek: &SymmetricKey, account_id: &str, method_id: &str, envelope: &[u8]) -> Result<SymmetricKey> {
     let bytes = Envelope::from_bytes(envelope.to_vec()).open(
         kek,
         Purpose::AccountKey,
         &[account_id.as_bytes(), method_id.as_bytes()],
     )?;
-    let arr: [u8; 32] = bytes
-        .as_slice()
-        .try_into()
-        .map_err(|_| CryptoError::Format("chave de conta com tamanho errado"))?;
+    let arr: [u8; 32] =
+        bytes.as_slice().try_into().map_err(|_| CryptoError::Format("chave de conta com tamanho errado"))?;
     Ok(SymmetricKey::from_bytes(arr))
 }
 
-fn encrypt_private_keys(
-    account_key: &SymmetricKey,
-    account_id: &str,
-    private: &AccountPrivateKeys,
-) -> Result<Vec<u8>> {
-    Ok(Envelope::seal(
-        account_key,
-        Purpose::PrivateKeys,
-        &[account_id.as_bytes()],
-        &private.to_bytes(),
-        Padding::None,
-    )?
-    .into_bytes())
+fn encrypt_private_keys(account_key: &SymmetricKey, account_id: &str, private: &AccountPrivateKeys) -> Result<Vec<u8>> {
+    Ok(Envelope::seal(account_key, Purpose::PrivateKeys, &[account_id.as_bytes()], &private.to_bytes(), Padding::None)?
+        .into_bytes())
 }
 
-fn decrypt_private_keys(
-    account_key: &SymmetricKey,
-    account_id: &str,
-    bytes: &[u8],
-) -> Result<AccountPrivateKeys> {
-    let plain = Envelope::from_bytes(bytes.to_vec()).open(
-        account_key,
-        Purpose::PrivateKeys,
-        &[account_id.as_bytes()],
-    )?;
+fn decrypt_private_keys(account_key: &SymmetricKey, account_id: &str, bytes: &[u8]) -> Result<AccountPrivateKeys> {
+    let plain =
+        Envelope::from_bytes(bytes.to_vec()).open(account_key, Purpose::PrivateKeys, &[account_id.as_bytes()])?;
     AccountPrivateKeys::from_bytes(&plain)
 }
 
@@ -470,17 +363,13 @@ mod tests {
             (id == acct.account_id).then(|| known.clone())
         })
         .map_err(|_| CryptoError::Signature)?;
-        vault
-            .grant
-            .accept(&log, &acct.account_id, &acct.private.kem)
-            .map_err(|_| CryptoError::Decrypt)
+        vault.grant.accept(&log, &acct.account_id, &acct.private.kem).map_err(|_| CryptoError::Decrypt)
     }
 
     #[test]
     fn create_then_unlock_with_password() {
         let new = create_account("acct-1", &pw("senha forte"), P).unwrap();
-        let (unlocked, auth) =
-            unlock_with_password(&new.record, &pw("senha forte"), &new.secret_key).unwrap();
+        let (unlocked, auth) = unlock_with_password(&new.record, &pw("senha forte"), &new.secret_key).unwrap();
         assert_eq!(unlocked.account_key, new.unlocked.account_key);
         assert_eq!(unlocked.public, new.unlocked.public);
         assert_eq!(auth, new.auth);
@@ -491,12 +380,7 @@ mod tests {
     fn wrong_password_or_secret_key_fails_the_same_way() {
         let new = create_account("acct-1", &pw("senha forte"), P).unwrap();
         let wrong_pw = unlock_with_password(&new.record, &pw("senha fraca"), &new.secret_key).err();
-        let wrong_sk = unlock_with_password(
-            &new.record,
-            &pw("senha forte"),
-            &SecretKey::generate().unwrap(),
-        )
-        .err();
+        let wrong_sk = unlock_with_password(&new.record, &pw("senha forte"), &SecretKey::generate().unwrap()).err();
         assert_eq!(wrong_pw, Some(CryptoError::Decrypt));
         assert_eq!(wrong_sk, Some(CryptoError::Decrypt));
     }
@@ -505,17 +389,9 @@ mod tests {
     fn change_password_keeps_items_readable() {
         let new = create_account("acct-1", &pw("antiga"), P).unwrap();
         let vault_key = open_personal_vault(&new.unlocked, &new.personal_vault).unwrap();
-        let item = Envelope::seal(
-            &vault_key,
-            Purpose::Item,
-            &[b"v", b"i"],
-            b"segredo",
-            Padding::Bucket256,
-        )
-        .unwrap();
+        let item = Envelope::seal(&vault_key, Purpose::Item, &[b"v", b"i"], b"segredo", Padding::Bucket256).unwrap();
 
-        let (record, auth) =
-            change_password(&new.record, &new.unlocked, &new.secret_key, &pw("nova"), P).unwrap();
+        let (record, auth) = change_password(&new.record, &new.unlocked, &new.secret_key, &pw("nova"), P).unwrap();
         assert_ne!(auth, new.auth);
         assert_ne!(record.kdf_salt, new.record.kdf_salt);
         assert!(
@@ -525,12 +401,7 @@ mod tests {
 
         let (unlocked, _) = unlock_with_password(&record, &pw("nova"), &new.secret_key).unwrap();
         let vault_key = open_personal_vault(&unlocked, &new.personal_vault).unwrap();
-        assert_eq!(
-            item.open(&vault_key, Purpose::Item, &[b"v", b"i"])
-                .unwrap()
-                .as_slice(),
-            b"segredo"
-        );
+        assert_eq!(item.open(&vault_key, Purpose::Item, &[b"v", b"i"]).unwrap().as_slice(), b"segredo");
         // A chave de conta e as chaves privadas não mudaram.
         assert_eq!(record.private_keys, new.record.private_keys);
     }
@@ -544,17 +415,9 @@ mod tests {
         assert_eq!(unlocked.account_key, new.unlocked.account_key);
         // Um embrulho de um método não serve para o id de outro.
         let mut swapped = record.clone();
-        let fido_env = swapped
-            .wrapped_account_keys
-            .iter()
-            .find(|w| w.method_id == "fido2:abc")
-            .unwrap()
-            .envelope
-            .clone();
-        swapped.wrapped_account_keys.push(WrappedAccountKey {
-            method_id: "fido2:xyz".into(),
-            envelope: fido_env,
-        });
+        let fido_env =
+            swapped.wrapped_account_keys.iter().find(|w| w.method_id == "fido2:abc").unwrap().envelope.clone();
+        swapped.wrapped_account_keys.push(WrappedAccountKey { method_id: "fido2:xyz".into(), envelope: fido_env });
         assert!(unlock_with_method(&swapped, "fido2:xyz", &fido).is_err());
     }
 
@@ -564,41 +427,18 @@ mod tests {
         let lost = SymmetricKey::generate().unwrap();
         let record = add_unlock_method(&new.record, &new.unlocked, "fido2:perdida", &lost).unwrap();
         // O atacante guardou o embrulho antigo e tem a chave FIDO2 perdida (KEK).
-        let stolen = record
-            .wrapped_account_keys
-            .iter()
-            .find(|w| w.method_id == "fido2:perdida")
-            .unwrap()
-            .clone();
+        let stolen = record.wrapped_account_keys.iter().find(|w| w.method_id == "fido2:perdida").unwrap().clone();
 
-        let auk = kdf::derive(
-            &pw("pw"),
-            &new.secret_key,
-            &record.kdf_salt,
-            &record.kdf_params,
-            b"acct-1",
-        )
-        .unwrap()
-        .auk;
-        let (rotated, unlocked) =
-            rotate_account_key(&record, &new.unlocked, &[(PASSWORD_METHOD, &auk)]).unwrap();
+        let auk = kdf::derive(&pw("pw"), &new.secret_key, &record.kdf_salt, &record.kdf_params, b"acct-1").unwrap().auk;
+        let (rotated, unlocked) = rotate_account_key(&record, &new.unlocked, &[(PASSWORD_METHOD, &auk)]).unwrap();
         assert_eq!(rotated.account_key_generation, 1);
-        assert!(
-            rotated
-                .wrapped_account_keys
-                .iter()
-                .all(|w| w.method_id != "fido2:perdida")
-        );
+        assert!(rotated.wrapped_account_keys.iter().all(|w| w.method_id != "fido2:perdida"));
 
         // O embrulho roubado ainda abre a chave de conta ANTIGA...
-        let old_key =
-            unwrap_account_key(&lost, "acct-1", "fido2:perdida", &stolen.envelope).unwrap();
+        let old_key = unwrap_account_key(&lost, "acct-1", "fido2:perdida", &stolen.envelope).unwrap();
         assert_eq!(old_key, new.unlocked.account_key);
         // ...mas ela não decifra as chaves privadas atuais.
-        assert_eq!(
-            decrypt_private_keys(&old_key, "acct-1", &rotated.private_keys).err(),
-            Some(CryptoError::Decrypt)
-        );
+        assert_eq!(decrypt_private_keys(&old_key, "acct-1", &rotated.private_keys).err(), Some(CryptoError::Decrypt));
         // E reinserir o embrulho roubado no registro também não destrava.
         let mut forged = rotated.clone();
         forged.wrapped_account_keys.push(stolen);

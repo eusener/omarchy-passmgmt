@@ -1,0 +1,10 @@
+[Unit]
+Description=omapasswd: socket do daemon local
+
+[Socket]
+ListenStream=%t/omapasswd/daemon.sock
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

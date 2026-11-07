@@ -1,0 +1,116 @@
+//! Servidor de verdade para os testes do daemon: o mesmo `router` do
+//! `omapasswd-server`, servido por TLS com um certificado autoassinado
+//! atestado pela chave de identidade (como no homelab), mais uma porta HTTP
+//! sem TLS só para os ajudantes de cadastro.
+
+#![allow(dead_code)]
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::ConnectInfo;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder;
+use omapasswd_core::crypto::account::{NewAccount, create_account, new_id};
+use omapasswd_core::crypto::kdf::KdfParams;
+use omapasswd_proto::api::{DeviceInfo, KdfParamsDto, NewVault, RegisterRequest};
+use omapasswd_server::{AppState, db, identity::Identity, router};
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+pub const PASSWORD: &str = "senha mestra de teste";
+
+pub struct TestServer {
+    /// `https://localhost:<porta>`
+    pub url: String,
+    /// HTTP sem TLS, para cadastrar contas nos testes.
+    pub plain: String,
+    pub pool: deadpool_postgres::Pool,
+    pub identity: Identity,
+}
+
+async fn fresh_database() -> String {
+    let url = std::env::var("TEST_DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://omapasswd:omapasswd@127.0.0.1:55432/omapasswd".into());
+    let (client, conn) =
+        tokio_postgres::connect(&url, tokio_postgres::NoTls).await.expect("PostgreSQL de teste indisponível");
+    tokio::spawn(conn);
+    let name = format!("t_{}", new_id().unwrap());
+    client.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    format!("{}/{name}", url.rsplit_once('/').unwrap().0)
+}
+
+pub async fn start() -> TestServer {
+    omapasswd_core::net::install_crypto_provider();
+    let pool = db::pool(&fresh_database().await, 8).unwrap();
+    db::migrate(&pool).await.unwrap();
+    let identity = Identity::ephemeral();
+    let mut state = AppState::new(pool.clone());
+    state.identity = identity.clone();
+
+    let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let cert_der = ck.cert.der().clone();
+    identity.observe(cert_der.as_ref());
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert_der],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(ck.signing_key.serialize_der())),
+        )
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+
+    let tls_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tls_listener.local_addr().unwrap().port();
+    let app = router(state.clone());
+    tokio::spawn(async move {
+        loop {
+            let (tcp, addr) = tls_listener.accept().await.unwrap();
+            let acceptor = acceptor.clone();
+            let app = app.clone().layer(axum::Extension(ConnectInfo::<SocketAddr>(addr)));
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let svc = hyper_util::service::TowerToHyperService::new(app);
+                let _ = Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(tls), svc).await;
+            });
+        }
+    });
+
+    let plain_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain = format!("http://{}", plain_listener.local_addr().unwrap());
+    let app = router(state);
+    tokio::spawn(async move {
+        axum::serve(plain_listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
+    });
+    TestServer { url: format!("https://localhost:{port}"), plain, pool, identity }
+}
+
+/// Cadastra uma conta com convite novo, como o app fará.
+pub async fn register(s: &TestServer, email: &str) -> NewAccount {
+    let client = s.pool.get().await.unwrap();
+    let invite = omapasswd_server::invites::create(&client, 3600, "teste").await.unwrap();
+    let account_id = new_id().unwrap();
+    let new = create_account(&account_id, &secrecy::SecretString::from(PASSWORD), KdfParams::FLOOR).unwrap();
+    let p = new.record.kdf_params;
+    let req = RegisterRequest {
+        invite,
+        account_id,
+        email: email.to_owned(),
+        kdf_salt: new.record.kdf_salt.0.to_vec(),
+        kdf_params: KdfParamsDto { memory_kib: p.memory_kib, iterations: p.iterations, parallelism: p.parallelism },
+        auth_secret: new.auth.expose().to_vec(),
+        key_record: serde_json::to_vec(&new.record).unwrap(),
+        personal_vault: NewVault {
+            vault_id: new.personal_vault.vault_id.clone(),
+            genesis: serde_json::to_vec(&new.personal_vault.genesis).unwrap(),
+            grant: serde_json::to_vec(&new.personal_vault.grant).unwrap(),
+        },
+        device: DeviceInfo { name: "cadastro".into(), kind: "desktop".into() },
+    };
+    let r = reqwest::Client::new().post(format!("{}/v1/accounts", s.plain)).json(&req).send().await.unwrap();
+    assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
+    new
+}

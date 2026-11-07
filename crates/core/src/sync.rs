@@ -56,12 +56,7 @@ pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// `a < b` comparando versões `x.y.z` numericamente.
 pub fn version_lt(a: &str, b: &str) -> bool {
-    let parse = |v: &str| -> Vec<u64> {
-        v.split(['.', '-'])
-            .take(3)
-            .map(|p| p.parse().unwrap_or(0))
-            .collect()
-    };
+    let parse = |v: &str| -> Vec<u64> { v.split(['.', '-']).take(3).map(|p| p.parse().unwrap_or(0)).collect() };
     parse(a) < parse(b)
 }
 
@@ -71,16 +66,8 @@ pub fn integrity_code(member_head: &[u8; 32], item_head: &[u8; 32]) -> String {
     use sha2::{Digest, Sha256};
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let digest = Sha256::digest([member_head.as_slice(), item_head.as_slice()].concat());
-    let chars: Vec<char> = digest
-        .iter()
-        .take(16)
-        .map(|b| ALPHABET[(*b & 31) as usize] as char)
-        .collect();
-    chars
-        .chunks(4)
-        .map(|c| c.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("-")
+    let chars: Vec<char> = digest.iter().take(16).map(|b| ALPHABET[(*b & 31) as usize] as char).collect();
+    chars.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 
 impl From<crate::vault::cache::CacheError> for SyncError {
@@ -99,39 +86,16 @@ pub struct Api {
 
 impl Api {
     pub fn new(http: reqwest::Client, base: &str, token: &str) -> Self {
-        Self {
-            http,
-            base: base.trim_end_matches('/').to_owned(),
-            token: token.to_owned(),
-        }
+        Self { http, base: base.trim_end_matches('/').to_owned(), token: token.to_owned() }
     }
 
     async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, SyncError> {
-        let r = self
-            .http
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .send()
-            .await?;
-        check(r)
-            .await?
-            .json()
-            .await
-            .map_err(|e| SyncError::Invalid(e.to_string()))
+        let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await?;
+        check(r).await?.json().await.map_err(|e| SyncError::Invalid(e.to_string()))
     }
 
-    async fn post<B: serde::Serialize>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<reqwest::Response, SyncError> {
-        Ok(self
-            .http
-            .post(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .json(body)
-            .send()
-            .await?)
+    async fn post<B: serde::Serialize>(&self, path: &str, body: &B) -> Result<reqwest::Response, SyncError> {
+        Ok(self.http.post(format!("{}{path}", self.base)).bearer_auth(&self.token).json(body).send().await?)
     }
 }
 
@@ -140,10 +104,7 @@ async fn check(r: reqwest::Response) -> Result<reqwest::Response, SyncError> {
         Ok(r)
     } else {
         let status = r.status().as_u16();
-        Err(SyncError::Server {
-            status,
-            body: r.text().await.unwrap_or_default(),
-        })
+        Err(SyncError::Server { status, body: r.text().await.unwrap_or_default() })
     }
 }
 
@@ -177,6 +138,58 @@ pub struct Syncer {
 
 const MEMBERS_LOG: &str = "members";
 const ITEMS_LOG: &str = "items";
+const GRANTS_LOG: &str = "grants";
+
+/// Restaura, sem rede, as chaves dos cofres já sincronizados: verifica o log
+/// de membros guardado no cache e aceita as entregas guardadas. Usado logo
+/// depois do desbloqueio, antes de qualquer sync. Devolve os cofres abertos.
+pub fn restore_keys(
+    store: &mut VaultStore,
+    account_id: &str,
+    sign: &SigningPublicKey,
+    kem: &XWingSecretKey,
+    contacts: &HashMap<String, SigningPublicKey>,
+) -> Result<Vec<String>, SyncError> {
+    let mut opened = Vec::new();
+    for v in store.cache().vaults()? {
+        if v.frozen {
+            continue;
+        }
+        let entries: Vec<MemberEntry> = store
+            .cache()
+            .log_entries_from(&v.vault_id, MEMBERS_LOG, 0)?
+            .into_iter()
+            .filter_map(|(_, b)| serde_json::from_slice(&b).ok())
+            .collect();
+        if entries.is_empty() {
+            continue;
+        }
+        let known = |id: &str| {
+            if id == account_id { Some(sign.clone()) } else { contacts.get(id).cloned() }
+        };
+        let log = MemberLog::verify(&entries, known).map_err(|e| integrity(&v.vault_id, e))?;
+        let mut best: Option<(u32, crate::crypto::SymmetricKey)> = None;
+        for (_, bytes) in store.cache().log_entries_from(&v.vault_id, GRANTS_LOG, 0)? {
+            let Ok(grant) = serde_json::from_slice::<VaultGrant>(&bytes) else {
+                continue;
+            };
+            let Ok(key) = grant.accept(&log, account_id, kem) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(e, _)| grant.epoch > *e) {
+                best = Some((grant.epoch, key));
+            }
+        }
+        let Some((epoch, key)) = best else { continue };
+        let keys =
+            unwind_epochs(&v.vault_id, epoch, key, &log.epoch_chains()).map_err(|e| integrity(&v.vault_id, e))?;
+        for (e, k) in keys {
+            store.add_vault_key(&v.vault_id, e, k);
+        }
+        opened.push(v.vault_id.clone());
+    }
+    Ok(opened)
+}
 
 impl Syncer {
     pub fn new(api: Api, account_id: &str, sign: SigningSecretKey, kem: XWingSecretKey) -> Self {
@@ -208,12 +221,7 @@ impl Syncer {
         let mut out: Vec<_> = self
             .vaults
             .iter()
-            .map(|(id, v)| {
-                (
-                    id.clone(),
-                    integrity_code(&v.members.current().head_hash, &v.verifier.head_hash),
-                )
-            })
+            .map(|(id, v)| (id.clone(), integrity_code(&v.members.current().head_hash, &v.verifier.head_hash)))
             .collect();
         out.sort();
         out
@@ -228,16 +236,10 @@ impl Syncer {
     }
 
     /// Uma rodada completa: todos os cofres a que a conta tem acesso.
-    pub async fn sync(
-        &mut self,
-        store: &mut VaultStore,
-        now: Timestamp,
-    ) -> Result<SyncReport, SyncError> {
+    pub async fn sync(&mut self, store: &mut VaultStore, now: Timestamp) -> Result<SyncReport, SyncError> {
         let info: omapasswd_proto::api::InfoResponse = self.api.get("/v1/info").await?;
         if version_lt(CLIENT_VERSION, &info.min_client_version) {
-            return Err(SyncError::ClientOutdated {
-                required: info.min_client_version,
-            });
+            return Err(SyncError::ClientOutdated { required: info.min_client_version });
         }
         let summaries: Vec<VaultSummary> = self.api.get("/v1/vaults").await?;
         let mut report = SyncReport::default();
@@ -269,27 +271,18 @@ impl Syncer {
         let state = self.vaults.get(vault_id).expect("membros sincronizados");
         let head_hash = summary.items.as_ref().map(|h| h.hash.as_slice());
         let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
-        state
-            .verifier
-            .check_head(head_seq, head_hash)
-            .map_err(|e| integrity(vault_id, e))?;
+        state.verifier.check_head(head_seq, head_hash).map_err(|e| integrity(vault_id, e))?;
         report.pulled += self.pull_items(store, vault_id, now, report).await?;
         report.pushed += self.push(store, vault_id, now, report).await?;
         Ok(())
     }
 
-    async fn sync_members(
-        &mut self,
-        store: &mut VaultStore,
-        vault_id: &str,
-    ) -> Result<(), SyncError> {
+    async fn sync_members(&mut self, store: &mut VaultStore, vault_id: &str) -> Result<(), SyncError> {
         let mut all: Vec<MemberEntry> = store
             .cache()
             .log_entries_from(vault_id, MEMBERS_LOG, 0)?
             .into_iter()
-            .map(|(_, bytes)| {
-                serde_json::from_slice(&bytes).map_err(|e| SyncError::Invalid(e.to_string()))
-            })
+            .map(|(_, bytes)| serde_json::from_slice(&bytes).map_err(|e| SyncError::Invalid(e.to_string())))
             .collect::<Result<_, _>>()?;
         let path = match all.last() {
             Some(e) => format!("/v1/vaults/{vault_id}/members?since={}", e.seq),
@@ -303,8 +296,7 @@ impl Syncer {
             .map(|b| serde_json::from_slice(&b.0).map_err(|e| SyncError::Invalid(e.to_string())))
             .collect::<Result<_, _>>()?;
         all.extend(fresh.iter().cloned());
-        let log = MemberLog::verify(&all, |id| self.known_key(id))
-            .map_err(|e: LogError| integrity(vault_id, e))?;
+        let log = MemberLog::verify(&all, |id| self.known_key(id)).map_err(|e: LogError| integrity(vault_id, e))?;
         if let Some(key) = &self.server_key {
             let head = check_server_head(
                 fresh_head.as_ref(),
@@ -324,61 +316,37 @@ impl Syncer {
             )?;
         }
         for e in &fresh {
-            store.cache().append_log(
-                vault_id,
-                MEMBERS_LOG,
-                e.seq,
-                &serde_json::to_vec(e).expect("serializa"),
-            )?;
+            store.cache().append_log(vault_id, MEMBERS_LOG, e.seq, &serde_json::to_vec(e).expect("serializa"))?;
         }
         let verifier = match self.vaults.remove(vault_id) {
             Some(v) => v.verifier,
             None => match store.cache().cursor(vault_id, ITEMS_LOG)? {
-                Some(c) => {
-                    ItemLogVerifier::resume(vault_id, c.seq, c.hash.try_into().unwrap_or([0; 32]))
-                }
+                Some(c) => ItemLogVerifier::resume(vault_id, c.seq, c.hash.try_into().unwrap_or([0; 32])),
                 None => ItemLogVerifier::new(vault_id),
             },
         };
-        self.vaults.insert(
-            vault_id.to_owned(),
-            VaultState {
-                members: log,
-                verifier,
-            },
-        );
+        self.vaults.insert(vault_id.to_owned(), VaultState { members: log, verifier });
         Ok(())
     }
 
-    async fn sync_keys(
-        &mut self,
-        store: &mut VaultStore,
-        vault_id: &str,
-        _now: Timestamp,
-    ) -> Result<(), SyncError> {
+    async fn sync_keys(&mut self, store: &mut VaultStore, vault_id: &str, _now: Timestamp) -> Result<(), SyncError> {
         let state = self.vaults.get(vault_id).expect("membros");
-        let grants: GrantList = self
-            .api
-            .get(&format!("/v1/vaults/{vault_id}/grants"))
-            .await?;
+        let grants: GrantList = self.api.get(&format!("/v1/vaults/{vault_id}/grants")).await?;
         let mut best: Option<(u32, crate::crypto::SymmetricKey)> = None;
         for g in &grants.grants {
-            let grant: VaultGrant =
-                serde_json::from_slice(&g.0).map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let key = grant
-                .accept(&state.members, &self.account_id, &self.kem)
-                .map_err(|e| integrity(vault_id, e))?;
+            let grant: VaultGrant = serde_json::from_slice(&g.0).map_err(|e| SyncError::Invalid(e.to_string()))?;
+            // Guarda a entrega para destravar offline depois.
+            store.cache().append_log(vault_id, GRANTS_LOG, grant.epoch as u64, &g.0)?;
+            let key = grant.accept(&state.members, &self.account_id, &self.kem).map_err(|e| integrity(vault_id, e))?;
             if best.as_ref().is_none_or(|(e, _)| grant.epoch > *e) {
                 best = Some((grant.epoch, key));
             }
         }
         let Some((epoch, key)) = best else {
-            return Err(SyncError::Invalid(format!(
-                "sem entrega de chave para o cofre {vault_id}"
-            )));
+            return Err(SyncError::Invalid(format!("sem entrega de chave para o cofre {vault_id}")));
         };
-        let keys = unwind_epochs(vault_id, epoch, key, &state.members.epoch_chains())
-            .map_err(|e| integrity(vault_id, e))?;
+        let keys =
+            unwind_epochs(vault_id, epoch, key, &state.members.epoch_chains()).map_err(|e| integrity(vault_id, e))?;
         if store.cache().vault(vault_id).is_err() {
             store.cache().put_vault(&crate::vault::cache::StoredVault {
                 vault_id: vault_id.to_owned(),
@@ -403,37 +371,26 @@ impl Syncer {
         report: &mut SyncReport,
     ) -> Result<usize, SyncError> {
         let since = self.vaults[vault_id].verifier.head_seq;
-        let records: ItemRecords = self
-            .api
-            .get(&format!("/v1/vaults/{vault_id}/items?since={since}"))
-            .await?;
+        let records: ItemRecords = self.api.get(&format!("/v1/vaults/{vault_id}/items?since={since}")).await?;
         let server_head = records.server_head.clone();
         let mut batch = Vec::with_capacity(records.records.len());
         for r in records.records {
-            let entry: ItemEntry =
-                serde_json::from_slice(&r.entry).map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let entry: ItemEntry = serde_json::from_slice(&r.entry).map_err(|e| SyncError::Invalid(e.to_string()))?;
             batch.push((entry, r.envelope));
         }
         let gap = since == 0 && batch.first().is_some_and(|(e, _)| e.seq > 1);
         if gap {
             // Dispositivo novo depois de uma limpeza: verifica pelo checkpoint.
-            let body: CheckpointBody = self
-                .api
-                .get(&format!("/v1/vaults/{vault_id}/checkpoint"))
-                .await?;
-            let cp: Checkpoint = serde_json::from_slice(&body.checkpoint)
-                .map_err(|e| SyncError::Invalid(e.to_string()))?;
-            let (retained, after): (Vec<_>, Vec<_>) =
-                batch.iter().cloned().partition(|(e, _)| e.seq <= cp.seq);
+            let body: CheckpointBody = self.api.get(&format!("/v1/vaults/{vault_id}/checkpoint")).await?;
+            let cp: Checkpoint =
+                serde_json::from_slice(&body.checkpoint).map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let (retained, after): (Vec<_>, Vec<_>) = batch.iter().cloned().partition(|(e, _)| e.seq <= cp.seq);
             let state = self.vaults.get_mut(vault_id).expect("membros");
-            state.verifier = verify_from_checkpoint(&cp, &retained, &after, &state.members)
-                .map_err(|e| integrity(vault_id, e))?;
+            state.verifier =
+                verify_from_checkpoint(&cp, &retained, &after, &state.members).map_err(|e| integrity(vault_id, e))?;
         } else {
             let state = self.vaults.get_mut(vault_id).expect("membros");
-            state
-                .verifier
-                .verify(&batch, &state.members)
-                .map_err(|e| integrity(vault_id, e))?;
+            state.verifier.verify(&batch, &state.members).map_err(|e| integrity(vault_id, e))?;
         }
         let state = &self.vaults[vault_id];
         if let Some(key) = &self.server_key {
@@ -457,18 +414,10 @@ impl Syncer {
         store.cache().set_cursor(
             vault_id,
             ITEMS_LOG,
-            &Cursor {
-                seq: state.verifier.head_seq,
-                hash: state.verifier.head_hash.to_vec(),
-            },
+            &Cursor { seq: state.verifier.head_seq, hash: state.verifier.head_hash.to_vec() },
         )?;
         for (entry, envelope) in &batch {
-            store.cache().append_log(
-                vault_id,
-                ITEMS_LOG,
-                entry.seq,
-                &serde_json::to_vec(entry).expect("serializa"),
-            )?;
+            store.cache().append_log(vault_id, ITEMS_LOG, entry.seq, &serde_json::to_vec(entry).expect("serializa"))?;
             if apply_remote(store, entry, envelope, now)? {
                 report.conflicts += 1;
             }
@@ -479,7 +428,7 @@ impl Syncer {
     /// Publica um checkpoint com as entradas guardadas até a cabeça.
     async fn publish_checkpoint(
         &self,
-        store: &VaultStore,
+        store: &mut VaultStore,
         vault_id: &str,
         now: Timestamp,
     ) -> Result<(), SyncError> {
@@ -495,9 +444,7 @@ impl Syncer {
             .api
             .post(
                 &format!("/v1/vaults/{vault_id}/checkpoints"),
-                &CheckpointBody {
-                    checkpoint: serde_json::to_vec(&cp).expect("serializa"),
-                },
+                &CheckpointBody { checkpoint: serde_json::to_vec(&cp).expect("serializa") },
             )
             .await?;
         check(r).await?;
@@ -515,23 +462,14 @@ impl Syncer {
         let mut pushed = 0;
         for _round in 0..8 {
             let mut latest: HashMap<String, crate::vault::cache::OutboxEntry> = HashMap::new();
-            for e in store
-                .cache()
-                .outbox()?
-                .into_iter()
-                .filter(|e| e.vault_id == vault_id)
-            {
+            for e in store.cache().outbox()?.into_iter().filter(|e| e.vault_id == vault_id) {
                 latest.insert(e.item_id.clone(), e);
             }
             let Some(entry) = latest.into_values().min_by_key(|e| e.id) else {
                 return Ok(pushed);
             };
             let state = self.vaults.get_mut(vault_id).expect("membros");
-            let base_rev = store
-                .cache()
-                .base(vault_id, &entry.item_id)?
-                .map(|b| b.0)
-                .unwrap_or(0);
+            let base_rev = store.cache().base(vault_id, &entry.item_id)?.map(|b| b.0).unwrap_or(0);
             let change = ItemChange {
                 vault_id: vault_id.to_owned(),
                 item_id: entry.item_id.clone(),
@@ -543,13 +481,8 @@ impl Syncer {
                 conflict: false,
                 envelope: entry.envelope.clone(),
             };
-            let signed = ItemEntry::sign(
-                &self.sign,
-                &change,
-                state.verifier.head_seq + 1,
-                state.verifier.head_hash,
-            )
-            .map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let signed = ItemEntry::sign(&self.sign, &change, state.verifier.head_seq + 1, state.verifier.head_hash)
+                .map_err(|e| SyncError::Invalid(e.to_string()))?;
             let r = self
                 .api
                 .post(
@@ -562,10 +495,8 @@ impl Syncer {
                 .await?;
             match r.status().as_u16() {
                 201 => {
-                    let appended: omapasswd_proto::api::AppendResponse = r
-                        .json()
-                        .await
-                        .map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    let appended: omapasswd_proto::api::AppendResponse =
+                        r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?;
                     state.verifier.record_own(&signed);
                     state
                         .verifier
@@ -592,10 +523,7 @@ impl Syncer {
                     store.cache().set_cursor(
                         vault_id,
                         ITEMS_LOG,
-                        &Cursor {
-                            seq: state.verifier.head_seq,
-                            hash: state.verifier.head_hash.to_vec(),
-                        },
+                        &Cursor { seq: state.verifier.head_seq, hash: state.verifier.head_hash.to_vec() },
                     )?;
                     store.cache().append_log(
                         vault_id,
@@ -604,13 +532,7 @@ impl Syncer {
                         &serde_json::to_vec(&signed).expect("serializa"),
                     )?;
                     store.cache().dequeue_item(vault_id, &entry.item_id)?;
-                    store.cache().set_base(
-                        vault_id,
-                        &entry.item_id,
-                        change.rev,
-                        change.epoch,
-                        &entry.envelope,
-                    )?;
+                    store.cache().set_base(vault_id, &entry.item_id, change.rev, change.epoch, &entry.envelope)?;
                     let head = state.verifier.head_seq;
                     let mut stored = store.cache().item(vault_id, &entry.item_id)?;
                     if stored.envelope == entry.envelope {
@@ -624,10 +546,7 @@ impl Syncer {
                     }
                 }
                 409 => {
-                    let _: HeadConflict = r
-                        .json()
-                        .await
-                        .map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    let _: HeadConflict = r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?;
                     self.pull_items(store, vault_id, now, report).await?;
                 }
                 _ => {
@@ -640,12 +559,7 @@ impl Syncer {
 }
 
 /// Aplica uma entrada remota verificada. Devolve `true` se houve conflito.
-fn apply_remote(
-    store: &mut VaultStore,
-    entry: &ItemEntry,
-    envelope: &[u8],
-    now: Timestamp,
-) -> Result<bool, SyncError> {
+fn apply_remote(store: &mut VaultStore, entry: &ItemEntry, envelope: &[u8], now: Timestamp) -> Result<bool, SyncError> {
     let vault_id = &entry.vault_id;
     let item_id = &entry.item_id;
     let deleted_at = entry.deleted.then_some(entry.timestamp);
@@ -658,37 +572,24 @@ fn apply_remote(
         deleted_at,
         pending: false,
     };
-    let pending = store
-        .cache()
-        .outbox()?
-        .into_iter()
-        .any(|o| &o.vault_id == vault_id && &o.item_id == item_id);
+    let pending = store.cache().outbox()?.into_iter().any(|o| &o.vault_id == vault_id && &o.item_id == item_id);
     let current = store.cache().item(vault_id, item_id).ok();
     // A própria alteração voltando do servidor: só atualiza a base.
     if current.as_ref().is_some_and(|c| c.envelope == envelope) {
-        store
-            .cache()
-            .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+        store.cache().set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
         return Ok(false);
     }
     if !pending || entry.deleted {
         if !pending {
             store.cache_mut().put_item(&remote, now, entry.conflict)?;
-            store
-                .cache()
-                .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+            store.cache().set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
         }
         return Ok(false);
     }
 
     // Edição local pendente: merge em três vias.
     let local_stored = current.expect("pendente implica item local");
-    let local = store.open_item(
-        vault_id,
-        item_id,
-        local_stored.epoch,
-        &local_stored.envelope,
-    )?;
+    let local = store.open_item(vault_id, item_id, local_stored.epoch, &local_stored.envelope)?;
     let remote_item = store.open_item(vault_id, item_id, entry.epoch, envelope)?;
     let base_item = match store.cache().base(vault_id, item_id)? {
         Some((_, e, env)) => store.open_item(vault_id, item_id, e, &env)?,
@@ -696,24 +597,14 @@ fn apply_remote(
     };
     let merged = merge::merge(&base_item, &local, &remote_item).map_err(StoreError::from)?;
     // A versão remota vira a atual (arquiva a local; marcada se a local perdeu).
-    store
-        .cache_mut()
-        .put_item(&remote, now, merged.conflict && !merged.local_won)?;
-    store
-        .cache()
-        .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+    store.cache_mut().put_item(&remote, now, merged.conflict && !merged.local_won)?;
+    store.cache().set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
     store.cache().dequeue_item(vault_id, item_id)?;
     if item::encode(&merged.item) != item::encode(&remote_item) {
         // O resultado do merge é uma edição local nova (arquiva a remota; marcada se ela perdeu).
         let (epoch, sealed) = store.seal_item(vault_id, &merged.item)?;
         store.cache_mut().put_item(
-            &StoredItem {
-                envelope: sealed.clone(),
-                epoch,
-                pending: true,
-                rev: entry.rev,
-                ..remote.clone()
-            },
+            &StoredItem { envelope: sealed.clone(), epoch, pending: true, rev: entry.rev, ..remote.clone() },
             now,
             merged.conflict && merged.local_won,
         )?;
@@ -745,14 +636,11 @@ pub fn check_server_head(
     let encoded = encoded.ok_or("resposta sem a cabeça assinada pelo servidor")?;
     let head: crate::crypto::server_identity::SignedHead =
         serde_json::from_slice(&encoded.0).map_err(|_| "cabeça assinada malformada".to_owned())?;
-    head.verify(key)
-        .map_err(|_| "cabeça com assinatura inválida".to_owned())?;
+    head.verify(key).map_err(|_| "cabeça com assinatura inválida".to_owned())?;
     if head.vault_id != vault_id || head.log != log {
         return Err("cabeça assinada de outro cofre ou log".into());
     }
-    if head.seq < verified_seq
-        || (head.seq == verified_seq && head.hash.as_slice() != verified_hash.as_slice())
-    {
+    if head.seq < verified_seq || (head.seq == verified_seq && head.hash.as_slice() != verified_hash.as_slice()) {
         return Err(format!(
             "a cabeça assinada (seq {}) não corresponde ao log verificado (seq {verified_seq})",
             head.seq
@@ -762,10 +650,7 @@ pub fn check_server_head(
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 fn freeze(store: &mut VaultStore, vault_id: &str) -> Result<(), SyncError> {
@@ -777,10 +662,7 @@ fn freeze(store: &mut VaultStore, vault_id: &str) -> Result<(), SyncError> {
 }
 
 fn integrity(vault: &str, e: impl std::fmt::Display) -> SyncError {
-    SyncError::Integrity {
-        vault: vault.to_owned(),
-        reason: e.to_string(),
-    }
+    SyncError::Integrity { vault: vault.to_owned(), reason: e.to_string() }
 }
 
 // ---------------------------------------------------------------------------
@@ -837,9 +719,7 @@ impl Api {
             }
             Wake::Unavailable
         };
-        tokio::time::timeout(timeout, fut)
-            .await
-            .unwrap_or(Wake::Poll)
+        tokio::time::timeout(timeout, fut).await.unwrap_or(Wake::Poll)
     }
 }
 
@@ -868,9 +748,7 @@ pub struct SyncLoop {
 
 impl Default for SyncLoop {
     fn default() -> Self {
-        Self {
-            poll_interval: POLL_INTERVAL,
-        }
+        Self { poll_interval: POLL_INTERVAL }
     }
 }
 
@@ -901,40 +779,19 @@ mod tests {
         use omapasswd_proto::api::EncodedBytes;
         let id = ServerIdentity::generate().unwrap();
         let key = id.public_key();
-        let enc = |h: &crate::crypto::server_identity::SignedHead| {
-            EncodedBytes(serde_json::to_vec(h).unwrap())
-        };
-        assert!(
-            check_server_head(None, &key, "v", "items", 0, &[0; 32]).is_err(),
-            "sem cabeça é recusado"
-        );
+        let enc = |h: &crate::crypto::server_identity::SignedHead| EncodedBytes(serde_json::to_vec(h).unwrap());
+        assert!(check_server_head(None, &key, "v", "items", 0, &[0; 32]).is_err(), "sem cabeça é recusado");
         let ok = id.sign_head("v", "items", 3, &[5; 32], 1).unwrap();
         assert!(check_server_head(Some(&enc(&ok)), &key, "v", "items", 3, &[5; 32]).is_ok());
-        assert!(
-            check_server_head(Some(&enc(&ok)), &key, "v", "items", 2, &[4; 32]).is_ok(),
-            "cabeça adiante é normal"
-        );
+        assert!(check_server_head(Some(&enc(&ok)), &key, "v", "items", 2, &[4; 32]).is_ok(), "cabeça adiante é normal");
         assert!(
             check_server_head(Some(&enc(&ok)), &key, "v", "items", 4, &[6; 32]).is_err(),
             "cabeça atrás é rollback"
         );
-        assert!(
-            check_server_head(Some(&enc(&ok)), &key, "v", "items", 3, &[9; 32]).is_err(),
-            "mesma seq, outro hash"
-        );
+        assert!(check_server_head(Some(&enc(&ok)), &key, "v", "items", 3, &[9; 32]).is_err(), "mesma seq, outro hash");
         assert!(check_server_head(Some(&enc(&ok)), &key, "outro", "items", 3, &[5; 32]).is_err());
         let other = ServerIdentity::generate().unwrap();
-        assert!(
-            check_server_head(
-                Some(&enc(&ok)),
-                &other.public_key(),
-                "v",
-                "items",
-                3,
-                &[5; 32]
-            )
-            .is_err()
-        );
+        assert!(check_server_head(Some(&enc(&ok)), &other.public_key(), "v", "items", 3, &[5; 32]).is_err());
     }
 
     #[test]

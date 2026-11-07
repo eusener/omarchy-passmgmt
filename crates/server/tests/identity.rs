@@ -13,14 +13,12 @@ async fn tls_server() -> (String, Vec<u8>) {
     let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
     let cert_der = ck.cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(ck.signing_key.serialize_der()));
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(vec![cert_der.clone()], key)
-    .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der.clone()], key)
+        .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -60,11 +58,7 @@ async fn attests_the_certificate_the_proxy_serves() {
 #[tokio::test]
 async fn identity_endpoint_serves_the_document_once_attested() {
     let s = common::start_with(|st| st).await;
-    let r = common::client()
-        .get(format!("{}/v1/identity", s.base))
-        .send()
-        .await
-        .unwrap();
+    let r = common::client().get(format!("{}/v1/identity", s.base)).send().await.unwrap();
     assert_eq!(r.status(), 503, "sem atestação ainda");
 
     let id = Identity::ephemeral();
@@ -77,14 +71,8 @@ async fn identity_endpoint_serves_the_document_once_attested() {
     })
     .await;
     id.observe(b"certificado");
-    let doc: IdentityDocument = common::client()
-        .get(format!("{}/v1/identity", s.base))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let doc: IdentityDocument =
+        common::client().get(format!("{}/v1/identity", s.base)).send().await.unwrap().json().await.unwrap();
     assert!(server_identity::first_contact(&doc, &cert_hash(b"certificado"), now_ms()).is_ok());
 }
 
@@ -95,15 +83,9 @@ async fn key_file_is_private_and_rotation_is_followed_by_clients() {
     let path = dir.path().join("identity.key");
     let (first, rotations) = load_or_create(&path).unwrap();
     assert!(rotations.is_empty());
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     // Ler de novo devolve a mesma chave.
-    assert_eq!(
-        load_or_create(&path).unwrap().0.public_key(),
-        first.public_key()
-    );
+    assert_eq!(load_or_create(&path).unwrap().0.public_key(), first.public_key());
 
     identity::rotate(&path).unwrap();
     let (second, rotations) = load_or_create(&path).unwrap();
@@ -113,23 +95,14 @@ async fn key_file_is_private_and_rotation_is_followed_by_clients() {
     let id = Identity::new(second, rotations, Some(path.clone()));
     id.observe(b"cert");
     let doc = id.document().unwrap();
-    let v =
-        server_identity::verify(&first.public_key(), &doc, &cert_hash(b"cert"), now_ms()).unwrap();
-    assert!(
-        v.rotated,
-        "cliente com a chave antiga fixada acompanha a rotação assinada"
-    );
+    let v = server_identity::verify(&first.public_key(), &doc, &cert_hash(b"cert"), now_ms()).unwrap();
+    assert!(v.rotated, "cliente com a chave antiga fixada acompanha a rotação assinada");
 
     // Sem o arquivo de rotações, a troca vira "identidade alterada".
     let mut no_chain = doc.clone();
     no_chain.rotations.clear();
     assert_eq!(
-        server_identity::verify(
-            &first.public_key(),
-            &no_chain,
-            &cert_hash(b"cert"),
-            now_ms()
-        ),
+        server_identity::verify(&first.public_key(), &no_chain, &cert_hash(b"cert"), now_ms()),
         Err(IdentityError::Changed)
     );
 }

@@ -24,15 +24,10 @@ pub async fn fresh_database() -> (String, String) {
     let url = admin_url();
     let (client, conn) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
         .await
-        .expect(
-            "PostgreSQL de teste indisponível: suba o contêiner omapasswd-test-pg (veja README)",
-        );
+        .expect("PostgreSQL de teste indisponível: suba o contêiner omapasswd-test-pg (veja README)");
     tokio::spawn(conn);
     let name = format!("t_{}", omapasswd_core::crypto::account::new_id().unwrap());
-    client
-        .batch_execute(&format!("CREATE DATABASE {name}"))
-        .await
-        .unwrap();
+    client.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
     let base = url.rsplit_once('/').unwrap().0;
     (format!("{base}/{name}"), name)
 }
@@ -49,18 +44,11 @@ pub async fn start_with(configure: impl FnOnce(AppState) -> AppState) -> TestSer
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        axum::serve(
-            listener,
-            router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .await
-        .unwrap();
+        axum::serve(listener, router(state).into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .await
+            .unwrap();
     });
-    TestServer {
-        base: format!("http://{addr}"),
-        pool,
-        db_name,
-    }
+    TestServer { base: format!("http://{addr}"), pool, db_name }
 }
 
 use omapasswd_core::crypto::account::{NewAccount, create_account};
@@ -72,31 +60,20 @@ pub const PASSWORD: &str = "senha mestra de teste";
 /// Gera um convite direto no banco.
 pub async fn invite(s: &TestServer, ttl_secs: u64) -> String {
     let client = s.pool.get().await.unwrap();
-    omapasswd_server::invites::create(&client, ttl_secs, "teste")
-        .await
-        .unwrap()
+    omapasswd_server::invites::create(&client, ttl_secs, "teste").await.unwrap()
 }
 
 /// Monta o pedido de cadastro como o cliente real: chaves geradas no núcleo.
 pub fn register_request(invite: &str, email: &str) -> (RegisterRequest, NewAccount) {
     let account_id = omapasswd_core::crypto::account::new_id().unwrap();
-    let new = create_account(
-        &account_id,
-        &secrecy::SecretString::from(PASSWORD),
-        KdfParams::FLOOR,
-    )
-    .unwrap();
+    let new = create_account(&account_id, &secrecy::SecretString::from(PASSWORD), KdfParams::FLOOR).unwrap();
     let p = new.record.kdf_params;
     let req = RegisterRequest {
         invite: invite.to_owned(),
         account_id,
         email: email.to_owned(),
         kdf_salt: new.record.kdf_salt.0.to_vec(),
-        kdf_params: KdfParamsDto {
-            memory_kib: p.memory_kib,
-            iterations: p.iterations,
-            parallelism: p.parallelism,
-        },
+        kdf_params: KdfParamsDto { memory_kib: p.memory_kib, iterations: p.iterations, parallelism: p.parallelism },
         auth_secret: new.auth.expose().to_vec(),
         key_record: serde_json::to_vec(&new.record).unwrap(),
         personal_vault: NewVault {
@@ -104,10 +81,7 @@ pub fn register_request(invite: &str, email: &str) -> (RegisterRequest, NewAccou
             genesis: serde_json::to_vec(&new.personal_vault.genesis).unwrap(),
             grant: serde_json::to_vec(&new.personal_vault.grant).unwrap(),
         },
-        device: DeviceInfo {
-            name: "desktop de teste".into(),
-            kind: "desktop".into(),
-        },
+        device: DeviceInfo { name: "desktop de teste".into(), kind: "desktop".into() },
     };
     (req, new)
 }
@@ -116,12 +90,7 @@ pub fn register_request(invite: &str, email: &str) -> (RegisterRequest, NewAccou
 pub async fn register(s: &TestServer, email: &str) -> (SessionResponse, NewAccount) {
     let code = invite(s, 3600).await;
     let (req, new) = register_request(&code, email);
-    let r = reqwest::Client::new()
-        .post(format!("{}/v1/accounts", s.base))
-        .json(&req)
-        .send()
-        .await
-        .unwrap();
+    let r = reqwest::Client::new().post(format!("{}/v1/accounts", s.base)).json(&req).send().await.unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
     (r.json().await.unwrap(), new)
 }

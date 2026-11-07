@@ -58,12 +58,8 @@ impl ServerCertVerifier for Verifier {
         *self.seen.lock().expect("mutex") = Some(hash);
         match &self.allowed {
             None => Ok(ServerCertVerified::assertion()),
-            Some(set) if set.read().expect("lock").contains(&hash) => {
-                Ok(ServerCertVerified::assertion())
-            }
-            Some(_) => Err(rustls::Error::General(
-                "certificado não atestado pela chave do servidor".into(),
-            )),
+            Some(set) if set.read().expect("lock").contains(&hash) => Ok(ServerCertVerified::assertion()),
+            Some(_) => Err(rustls::Error::General("certificado não atestado pela chave do servidor".into())),
         }
     }
 
@@ -73,12 +69,7 @@ impl ServerCertVerifier for Verifier {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            m,
-            c,
-            d,
-            &self.provider.signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
     }
 
     fn verify_tls13_signature(
@@ -87,18 +78,11 @@ impl ServerCertVerifier for Verifier {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            m,
-            c,
-            d,
-            &self.provider.signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
+        self.provider.signature_verification_algorithms.supported_schemes()
     }
 }
 
@@ -117,6 +101,12 @@ fn http_client(verifier: Verifier) -> Result<reqwest::Client, NetError> {
         .build()?)
 }
 
+/// Instala o provedor de criptografia (ring) como padrão do processo, para
+/// qualquer cliente HTTP criado sem configuração própria. Idempotente.
+pub fn install_crypto_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
@@ -124,32 +114,19 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 /// Sondagem: baixa o documento de identidade e o hash do certificado servido.
 pub async fn probe(base_url: &str) -> Result<(IdentityDocument, [u8; 32]), NetError> {
     let seen = Arc::new(Mutex::new(None));
-    let client = http_client(Verifier {
-        provider: provider(),
-        allowed: None,
-        seen: seen.clone(),
-    })?;
-    let response = client
-        .get(format!("{}/v1/identity", base_url.trim_end_matches('/')))
-        .send()
-        .await?;
+    let client = http_client(Verifier { provider: provider(), allowed: None, seen: seen.clone() })?;
+    let response = client.get(format!("{}/v1/identity", base_url.trim_end_matches('/'))).send().await?;
     if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
         return Err(NetError::NotReady);
     }
     let doc: IdentityDocument = response.error_for_status()?.json().await?;
-    let hash = seen
-        .lock()
-        .expect("mutex")
-        .ok_or_else(|| NetError::Tls("sem certificado".into()))?;
+    let hash = seen.lock().expect("mutex").ok_or_else(|| NetError::Tls("sem certificado".into()))?;
     Ok((doc, hash))
 }
 
 /// Primeiro acesso: devolve a chave e a impressão digital para o usuário
 /// conferir. Só depois da confirmação a chave deve ser fixada.
-pub async fn first_contact(
-    base_url: &str,
-    now: i64,
-) -> Result<(SigningPublicKey, String), NetError> {
+pub async fn first_contact(base_url: &str, now: i64) -> Result<(SigningPublicKey, String), NetError> {
     let (doc, hash) = probe(base_url).await?;
     Ok(server_identity::first_contact(&doc, &hash, now)?)
 }
@@ -172,26 +149,15 @@ impl SecureClient {
     ) -> Result<(SecureClient, Verified), NetError> {
         let (doc, hash) = probe(base_url).await?;
         let verified = server_identity::verify(pinned, &doc, &hash, now)?;
-        let allowed: HashSet<[u8; 32]> = doc
-            .attestation
-            .cert_sha256
-            .iter()
-            .filter_map(|h| <[u8; 32]>::try_from(h.as_slice()).ok())
-            .collect();
+        let allowed: HashSet<[u8; 32]> =
+            doc.attestation.cert_sha256.iter().filter_map(|h| <[u8; 32]>::try_from(h.as_slice()).ok()).collect();
         let allowed = Arc::new(RwLock::new(allowed));
         let http = http_client(Verifier {
             provider: provider(),
             allowed: Some(allowed.clone()),
             seen: Arc::new(Mutex::new(None)),
         })?;
-        Ok((
-            SecureClient {
-                http,
-                base: base_url.trim_end_matches('/').to_owned(),
-                allowed,
-            },
-            verified,
-        ))
+        Ok((SecureClient { http, base: base_url.trim_end_matches('/').to_owned(), allowed }, verified))
     }
 
     pub fn http(&self) -> &reqwest::Client {

@@ -101,10 +101,7 @@ impl ItemEntry {
             envelope_hash: envelope_hash(&change.envelope),
             signature: vec![],
         };
-        e.signature = key
-            .sign(Purpose::ItemLog, &e.message())?
-            .as_bytes()
-            .to_vec();
+        e.signature = key.sign(Purpose::ItemLog, &e.message())?.as_bytes().to_vec();
         Ok(e)
     }
 
@@ -162,22 +159,12 @@ pub struct ItemLogVerifier {
 impl ItemLogVerifier {
     /// Verificador para um cofre ainda sem itens vistos.
     pub fn new(vault_id: &str) -> Self {
-        Self {
-            vault_id: vault_id.into(),
-            head_seq: 0,
-            head_hash: [0; 32],
-            own: BTreeMap::new(),
-        }
+        Self { vault_id: vault_id.into(), head_seq: 0, head_hash: [0; 32], own: BTreeMap::new() }
     }
 
     /// Retoma a partir de um cursor guardado no cache.
     pub fn resume(vault_id: &str, head_seq: u64, head_hash: [u8; 32]) -> Self {
-        Self {
-            vault_id: vault_id.into(),
-            head_seq,
-            head_hash,
-            own: BTreeMap::new(),
-        }
+        Self { vault_id: vault_id.into(), head_seq, head_hash, own: BTreeMap::new() }
     }
 
     /// Registra uma entrada própria que o servidor aceitou.
@@ -186,16 +173,9 @@ impl ItemLogVerifier {
     }
 
     /// Confere a cabeça anunciada pelo servidor contra a já verificada.
-    pub fn check_head(
-        &self,
-        server_seq: u64,
-        server_hash: Option<&[u8]>,
-    ) -> Result<(), ItemLogError> {
+    pub fn check_head(&self, server_seq: u64, server_hash: Option<&[u8]>) -> Result<(), ItemLogError> {
         if server_seq < self.head_seq {
-            return Err(ItemLogError::Rollback {
-                server: server_seq,
-                known: self.head_seq,
-            });
+            return Err(ItemLogError::Rollback { server: server_seq, known: self.head_seq });
         }
         if server_seq == self.head_seq
             && self.head_seq > 0
@@ -208,11 +188,7 @@ impl ItemLogVerifier {
 
     /// Verifica, em ordem, entradas novas (com os envelopes) contra o log de
     /// membros. Só avança o cursor se todas passarem.
-    pub fn verify(
-        &mut self,
-        entries: &[(ItemEntry, Vec<u8>)],
-        members: &MemberLog,
-    ) -> Result<(), ItemLogError> {
+    pub fn verify(&mut self, entries: &[(ItemEntry, Vec<u8>)], members: &MemberLog) -> Result<(), ItemLogError> {
         let mut seq = self.head_seq;
         let mut hash = self.head_hash;
         for (e, envelope) in entries {
@@ -223,10 +199,7 @@ impl ItemLogVerifier {
                 return Err(ItemLogError::EnvelopeMismatch(e.seq));
             }
             let state = members.state_for_item(e.seq);
-            let author = state
-                .members
-                .get(&e.author)
-                .ok_or(ItemLogError::NotAllowed(e.seq))?;
+            let author = state.members.get(&e.author).ok_or(ItemLogError::NotAllowed(e.seq))?;
             if !e.check_signature(&author.sign_key) {
                 return Err(ItemLogError::BadSignature(e.seq));
             }
@@ -245,9 +218,11 @@ impl ItemLogVerifier {
             hash = e.hash();
         }
         // Entradas próprias confirmadas até a nova cabeça precisam ter aparecido.
-        if let Some((&missing, _)) = self.own.range(..=seq).find(|(s, h)| {
-            **s > self.head_seq && !entries.iter().any(|(e, _)| e.seq == **s && e.hash() == **h)
-        }) {
+        if let Some((&missing, _)) = self
+            .own
+            .range(..=seq)
+            .find(|(s, h)| **s > self.head_seq && !entries.iter().any(|(e, _)| e.seq == **s && e.hash() == **h))
+        {
             return Err(ItemLogError::OwnEntryMissing(missing));
         }
         self.head_seq = seq;
@@ -270,29 +245,14 @@ mod tests {
     }
 
     fn world() -> World {
-        World {
-            ana: Person::new("ana"),
-            bia: Person::new("bia"),
-            caio: Person::new("caio"),
-        }
+        World { ana: Person::new("ana"), bia: Person::new("bia"), caio: Person::new("caio") }
     }
 
     fn add(p: &Person, perm: Permission) -> MemberOp {
-        MemberOp::AddMember {
-            account_id: p.id.clone(),
-            permission: perm,
-            sign_key: p.pk(),
-            kem_key: vec![],
-        }
+        MemberOp::AddMember { account_id: p.id.clone(), permission: perm, sign_key: p.pk(), kem_key: vec![] }
     }
 
-    fn entry(
-        by: &Person,
-        seq: u64,
-        prev: [u8; 32],
-        item: &str,
-        epoch: u32,
-    ) -> (ItemEntry, Vec<u8>) {
+    fn entry(by: &Person, seq: u64, prev: [u8; 32], item: &str, epoch: u32) -> (ItemEntry, Vec<u8>) {
         let envelope = format!("env-{item}-{seq}").into_bytes();
         let change = ItemChange {
             vault_id: "v".into(),
@@ -305,10 +265,7 @@ mod tests {
             conflict: false,
             envelope: envelope.clone(),
         };
-        (
-            ItemEntry::sign(&by.key, &change, seq, prev).unwrap(),
-            envelope,
-        )
+        (ItemEntry::sign(&by.key, &change, seq, prev).unwrap(), envelope)
     }
 
     /// Log: Ana cria; Bia (escrita) entra; Caio (leitura) entra; depois da
@@ -318,19 +275,8 @@ mod tests {
         b.push(&w.ana, add(&w.bia, Permission::Write));
         b.push(&w.ana, add(&w.caio, Permission::Read));
         b.item_head = 3;
-        b.push(
-            &w.ana,
-            MemberOp::RemoveMember {
-                account_id: "bia".into(),
-            },
-        );
-        b.push(
-            &w.ana,
-            MemberOp::RotateEpoch {
-                epoch: 1,
-                chain: vec![],
-            },
-        );
+        b.push(&w.ana, MemberOp::RemoveMember { account_id: "bia".into() });
+        b.push(&w.ana, MemberOp::RotateEpoch { epoch: 1, chain: vec![] });
         MemberLog::verify(&b.entries, keys(&[&w.ana])).unwrap()
     }
 
@@ -357,17 +303,8 @@ mod tests {
         let m = members(&w);
         let mut v = ItemLogVerifier::new("v");
         v.verify(&chain(&w), &m).unwrap();
-        assert_eq!(
-            v.check_head(2, None),
-            Err(ItemLogError::Rollback {
-                server: 2,
-                known: 4
-            })
-        );
-        assert_eq!(
-            v.check_head(4, Some(&[9; 32])),
-            Err(ItemLogError::Diverged(4))
-        );
+        assert_eq!(v.check_head(2, None), Err(ItemLogError::Rollback { server: 2, known: 4 }));
+        assert_eq!(v.check_head(4, Some(&[9; 32])), Err(ItemLogError::Diverged(4)));
         assert!(v.check_head(4, Some(&v.head_hash.clone())).is_ok());
     }
 
@@ -377,16 +314,10 @@ mod tests {
         let m = members(&w);
         let mut c = chain(&w);
         c.swap(1, 2);
-        assert!(matches!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::Chain(_))
-        ));
+        assert!(matches!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::Chain(_))));
         let mut c = chain(&w);
         c.remove(1);
-        assert!(matches!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::Chain(_))
-        ));
+        assert!(matches!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::Chain(_))));
     }
 
     #[test]
@@ -397,19 +328,13 @@ mod tests {
         // A Bia, já removida (vale para itens > 3), escreve na entrada 5.
         let last = c.last().unwrap().0.hash();
         c.push(entry(&w.bia, 5, last, "x", 1));
-        assert_eq!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::NotAllowed(5))
-        );
+        assert_eq!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::NotAllowed(5)));
 
         // O Caio, só leitura, escreve.
         let mut c = chain(&w);
         let last = c.last().unwrap().0.hash();
         c.push(entry(&w.caio, 5, last, "x", 1));
-        assert_eq!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::NotAllowed(5))
-        );
+        assert_eq!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::NotAllowed(5)));
     }
 
     #[test]
@@ -419,10 +344,7 @@ mod tests {
         let mut c = chain(&w);
         let last = c.last().unwrap().0.hash();
         c.push(entry(&w.ana, 5, last, "x", 0));
-        assert_eq!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::WrongEpoch(5))
-        );
+        assert_eq!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::WrongEpoch(5)));
     }
 
     #[test]
@@ -435,10 +357,7 @@ mod tests {
         let mine = entry(&w.ana, 2, honest[0].0.hash(), "meu", 0);
         v.record_own(&mine.0);
         // O servidor serve uma cadeia em que a seq 2 é outra coisa.
-        assert_eq!(
-            v.clone().verify(&honest[..2], &m),
-            Err(ItemLogError::OwnEntryMissing(2))
-        );
+        assert_eq!(v.clone().verify(&honest[..2], &m), Err(ItemLogError::OwnEntryMissing(2)));
         // Com a própria entrada no lugar, passa.
         assert!(v.verify(&[honest[0].clone(), mine], &m).is_ok());
     }
@@ -449,15 +368,9 @@ mod tests {
         let m = members(&w);
         let mut c = chain(&w);
         c[0].1 = b"outro envelope".to_vec();
-        assert_eq!(
-            ItemLogVerifier::new("v").verify(&c, &m),
-            Err(ItemLogError::EnvelopeMismatch(1))
-        );
+        assert_eq!(ItemLogVerifier::new("v").verify(&c, &m), Err(ItemLogError::EnvelopeMismatch(1)));
         let mut c = chain(&w);
         c[0].0.timestamp = 999;
-        assert_eq!(
-            ItemLogVerifier::new("v").verify(&c[..1], &m),
-            Err(ItemLogError::BadSignature(1))
-        );
+        assert_eq!(ItemLogVerifier::new("v").verify(&c[..1], &m), Err(ItemLogError::BadSignature(1)));
     }
 }

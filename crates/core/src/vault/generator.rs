@@ -36,14 +36,7 @@ pub struct PasswordOptions {
 impl Default for PasswordOptions {
     /// 20 caracteres com todos os conjuntos, como sugerido ao criar um login.
     fn default() -> Self {
-        Self {
-            length: 20,
-            lowercase: true,
-            uppercase: true,
-            digits: true,
-            symbols: true,
-            avoid_ambiguous: false,
-        }
+        Self { length: 20, lowercase: true, uppercase: true, digits: true, symbols: true, avoid_ambiguous: false }
     }
 }
 
@@ -58,12 +51,7 @@ pub struct PassphraseOptions {
 
 impl Default for PassphraseOptions {
     fn default() -> Self {
-        Self {
-            words: 5,
-            separator: "-".into(),
-            capitalize: false,
-            include_digit: false,
-        }
+        Self { words: 5, separator: "-".into(), capitalize: false, include_digit: false }
     }
 }
 
@@ -85,9 +73,7 @@ fn uniform(n: u32) -> Result<u32, CryptoError> {
 /// escolhido (quando o comprimento permite), sorteando posições uniformes.
 pub fn password(opts: &PasswordOptions) -> Result<Zeroizing<String>, CryptoError> {
     let filter = |set: &str| -> Vec<char> {
-        set.chars()
-            .filter(|c| !(opts.avoid_ambiguous && AMBIGUOUS.contains(*c)))
-            .collect()
+        set.chars().filter(|c| !(opts.avoid_ambiguous && AMBIGUOUS.contains(*c))).collect()
     };
     let mut sets: Vec<Vec<char>> = Vec::new();
     if opts.lowercase {
@@ -103,9 +89,7 @@ pub fn password(opts: &PasswordOptions) -> Result<Zeroizing<String>, CryptoError
         sets.push(filter(SYMBOLS));
     }
     if sets.is_empty() {
-        return Err(CryptoError::Input(
-            "escolha pelo menos um conjunto de caracteres",
-        ));
+        return Err(CryptoError::Input("escolha pelo menos um conjunto de caracteres"));
     }
     if opts.length < 4 || opts.length > 256 {
         return Err(CryptoError::Input("comprimento deve ficar entre 4 e 256"));
@@ -118,8 +102,7 @@ pub fn password(opts: &PasswordOptions) -> Result<Zeroizing<String>, CryptoError
         }
         // Rejeita e sorteia de novo se faltar algum conjunto: mantém a
         // distribuição uniforme entre as senhas válidas.
-        if opts.length < sets.len() || sets.iter().all(|set| chars.iter().any(|c| set.contains(c)))
-        {
+        if opts.length < sets.len() || sets.iter().all(|set| chars.iter().any(|c| set.contains(c))) {
             return Ok(Zeroizing::new(chars.iter().collect()));
         }
     }
@@ -136,9 +119,7 @@ pub fn passphrase(opts: &PassphraseOptions) -> Result<Zeroizing<String>, CryptoE
         let w = list[uniform(list.len() as u32)? as usize];
         words.push(if opts.capitalize {
             let mut c = w.chars();
-            c.next()
-                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                .unwrap_or_default()
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
         } else {
             w.to_owned()
         });
@@ -194,11 +175,7 @@ pub fn strength(password: &str, context: &[&str]) -> Strength {
 /// pequena redução da exigência de um caractere por conjunto).
 pub fn password_entropy_bits(opts: &PasswordOptions) -> f64 {
     let mut n = 0usize;
-    let count = |set: &str| {
-        set.chars()
-            .filter(|c| !(opts.avoid_ambiguous && AMBIGUOUS.contains(*c)))
-            .count()
-    };
+    let count = |set: &str| set.chars().filter(|c| !(opts.avoid_ambiguous && AMBIGUOUS.contains(*c))).count();
     if opts.lowercase {
         n += count(LOWER);
     }
@@ -251,39 +228,20 @@ mod tests {
         };
         for _ in 0..50 {
             let p = password(&opts).unwrap();
-            assert!(
-                p.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            );
+            assert!(p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
             assert!(!p.chars().any(|c| AMBIGUOUS.contains(c)));
         }
-        let none = PasswordOptions {
-            lowercase: false,
-            uppercase: false,
-            digits: false,
-            symbols: false,
-            ..Default::default()
-        };
+        let none =
+            PasswordOptions { lowercase: false, uppercase: false, digits: false, symbols: false, ..Default::default() };
         assert!(password(&none).is_err());
-        assert!(
-            password(&PasswordOptions {
-                length: 2,
-                ..Default::default()
-            })
-            .is_err()
-        );
+        assert!(password(&PasswordOptions { length: 2, ..Default::default() }).is_err());
     }
 
     #[test]
     fn characters_are_roughly_uniform() {
         // 26 letras × 20.000 amostras: cada letra perto de 1/26.
-        let opts = PasswordOptions {
-            length: 200,
-            uppercase: false,
-            digits: false,
-            symbols: false,
-            ..Default::default()
-        };
+        let opts =
+            PasswordOptions { length: 200, uppercase: false, digits: false, symbols: false, ..Default::default() };
         let mut counts = [0u32; 26];
         for _ in 0..100 {
             for c in password(&opts).unwrap().chars() {
@@ -292,10 +250,7 @@ mod tests {
         }
         let expected = 20_000.0 / 26.0;
         for (i, &c) in counts.iter().enumerate() {
-            assert!(
-                (c as f64 - expected).abs() < expected * 0.15,
-                "letra {i}: {c}"
-            );
+            assert!((c as f64 - expected).abs() < expected * 0.15, "letra {i}: {c}");
         }
     }
 
@@ -307,28 +262,14 @@ mod tests {
         assert_eq!(words.len(), 5);
         assert!(words.iter().all(|w| list.contains(w)));
 
-        let p = passphrase(&PassphraseOptions {
-            words: 6,
-            separator: " ".into(),
-            capitalize: true,
-            include_digit: true,
-        })
-        .unwrap();
+        let p =
+            passphrase(&PassphraseOptions { words: 6, separator: " ".into(), capitalize: true, include_digit: true })
+                .unwrap();
         let words: Vec<_> = p.split(' ').collect();
         assert_eq!(words.len(), 6);
-        assert!(
-            words
-                .iter()
-                .all(|w| w.chars().next().unwrap().is_uppercase())
-        );
+        assert!(words.iter().all(|w| w.chars().next().unwrap().is_uppercase()));
         assert_eq!(p.chars().filter(|c| c.is_ascii_digit()).count(), 1);
-        assert!(
-            passphrase(&PassphraseOptions {
-                words: 2,
-                ..Default::default()
-            })
-            .is_err()
-        );
+        assert!(passphrase(&PassphraseOptions { words: 2, ..Default::default() }).is_err());
     }
 
     #[test]

@@ -279,9 +279,7 @@ impl Item {
 /// Erro ao ler um item serializado.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SchemaError {
-    #[error(
-        "item com esquema {0}, mais novo que o suportado ({SCHEMA_VERSION}); atualize o omapasswd"
-    )]
+    #[error("item com esquema {0}, mais novo que o suportado ({SCHEMA_VERSION}); atualize o omapasswd")]
     TooNew(u32),
     #[error("item sem versão de esquema")]
     Missing,
@@ -309,17 +307,14 @@ pub fn encode(item: &Item) -> Vec<u8> {
 fn decode_with(bytes: &[u8], migrations: &[Migration], current: u32) -> Result<Item, SchemaError> {
     let mut value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|e| SchemaError::Invalid(e.to_string()))?;
-    let mut version = value
-        .get("schema")
-        .and_then(|v| v.as_u64())
-        .ok_or(SchemaError::Missing)? as u32;
+    let mut version = value.get("schema").and_then(|v| v.as_u64()).ok_or(SchemaError::Missing)? as u32;
     if version > current {
         return Err(SchemaError::TooNew(version));
     }
     while version < current {
-        let step = migrations.get(version as usize - 1).ok_or_else(|| {
-            SchemaError::Invalid(format!("sem migração a partir da versão {version}"))
-        })?;
+        let step = migrations
+            .get(version as usize - 1)
+            .ok_or_else(|| SchemaError::Invalid(format!("sem migração a partir da versão {version}")))?;
         step(&mut value)?;
         version += 1;
         value["schema"] = serde_json::json!(version);
@@ -332,47 +327,21 @@ mod tests {
     use super::*;
 
     fn samples() -> Vec<Item> {
-        let mk = |title: &str, data| {
-            Item::new(
-                format!("id-{title}"),
-                title.to_owned(),
-                data,
-                1_700_000_000_000,
-            )
-        };
+        let mk = |title: &str, data| Item::new(format!("id-{title}"), title.to_owned(), data, 1_700_000_000_000);
         vec![
             mk(
                 "GitHub",
                 ItemData::Login(Login {
                     username: "eu".into(),
                     password: "s3nh@".into(),
-                    urls: vec![LoginUrl {
-                        url: "https://github.com".into(),
-                        exact_host: false,
-                        allow_http: false,
-                    }],
+                    urls: vec![LoginUrl { url: "https://github.com".into(), exact_host: false, allow_http: false }],
                     totp: Some("otpauth://totp/GitHub:eu?secret=JBSWY3DPEHPK3PXP".into()),
-                    recovery_codes: vec![RecoveryCode {
-                        code: "abcd-efgh".into(),
-                        used: false,
-                    }],
+                    recovery_codes: vec![RecoveryCode { code: "abcd-efgh".into(), used: false }],
                 }),
             ),
             mk("Nota", ItemData::SecureNote),
-            mk(
-                "Cartão",
-                ItemData::Card(Card {
-                    number: "4111111111111111".into(),
-                    ..Default::default()
-                }),
-            ),
-            mk(
-                "Eu",
-                ItemData::Identity(Identity {
-                    full_name: "Fulano".into(),
-                    ..Default::default()
-                }),
-            ),
+            mk("Cartão", ItemData::Card(Card { number: "4111111111111111".into(), ..Default::default() })),
+            mk("Eu", ItemData::Identity(Identity { full_name: "Fulano".into(), ..Default::default() })),
             mk("RG", ItemData::Document),
             mk(
                 "VPS",
@@ -445,20 +414,12 @@ mod tests {
     #[test]
     fn migration_chain_runs_from_old_versions() {
         fn v1_to_v2(v: &mut serde_json::Value) -> Result<(), SchemaError> {
-            let notes = v
-                .as_object_mut()
-                .unwrap()
-                .remove("notes")
-                .unwrap_or_default();
+            let notes = v.as_object_mut().unwrap().remove("notes").unwrap_or_default();
             v["memo"] = notes;
             Ok(())
         }
         fn v2_to_v3(v: &mut serde_json::Value) -> Result<(), SchemaError> {
-            let memo = v
-                .as_object_mut()
-                .unwrap()
-                .remove("memo")
-                .unwrap_or_default();
+            let memo = v.as_object_mut().unwrap().remove("memo").unwrap_or_default();
             v["notes"] = memo;
             Ok(())
         }
@@ -468,9 +429,6 @@ mod tests {
         assert_eq!(item.notes, "antiga");
         assert_eq!(item.schema, 3);
         // Faltando uma etapa, o erro diz de onde parou.
-        assert!(matches!(
-            decode_with(v1, &[v1_to_v2], 3),
-            Err(SchemaError::Invalid(_))
-        ));
+        assert!(matches!(decode_with(v1, &[v1_to_v2], 3), Err(SchemaError::Invalid(_))));
     }
 }

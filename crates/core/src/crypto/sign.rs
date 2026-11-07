@@ -77,13 +77,8 @@ impl SigningSecretKey {
         let ed_sig = self.ed().sign(&composed);
         let pair = self.mldsa();
         let rnd: [u8; 32] = random_array()?;
-        let ml_sig = ml_dsa_65::sign(
-            &pair.signing_key,
-            &composed,
-            purpose.label().as_bytes(),
-            rnd,
-        )
-        .map_err(|_| CryptoError::Signature)?;
+        let ml_sig = ml_dsa_65::sign(&pair.signing_key, &composed, purpose.label().as_bytes(), rnd)
+            .map_err(|_| CryptoError::Signature)?;
         let mut sig = Box::new([0u8; SIGNATURE_SIZE]);
         sig[..ED_SIG].copy_from_slice(&ed_sig.to_bytes());
         sig[ED_SIG..].copy_from_slice(ml_sig.as_slice());
@@ -99,9 +94,8 @@ impl std::fmt::Debug for SigningSecretKey {
 
 impl SigningPublicKey {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let arr: [u8; PUBLIC_KEY_SIZE] = bytes
-            .try_into()
-            .map_err(|_| CryptoError::Format("chave pública de assinatura com tamanho errado"))?;
+        let arr: [u8; PUBLIC_KEY_SIZE] =
+            bytes.try_into().map_err(|_| CryptoError::Format("chave pública de assinatura com tamanho errado"))?;
         VerifyingKey::from_bytes(arr[..ED_PK].try_into().expect("tamanho fixo"))
             .map_err(|_| CryptoError::Format("chave pública Ed25519 inválida"))?;
         Ok(Self(Box::new(arr)))
@@ -117,53 +111,32 @@ impl SigningPublicKey {
     }
 
     /// Verifica as duas metades. Qualquer uma inválida rejeita a assinatura.
-    pub fn verify(
-        &self,
-        purpose: Purpose,
-        message: &[u8],
-        signature: &CompositeSignature,
-    ) -> Result<()> {
+    pub fn verify(&self, purpose: Purpose, message: &[u8], signature: &CompositeSignature) -> Result<()> {
         let composed = composed_message(purpose, self, message);
         let ed_pk = VerifyingKey::from_bytes(self.0[..ED_PK].try_into().expect("tamanho fixo"))
             .map_err(|_| CryptoError::Signature)?;
-        let ed_sig = ed25519_dalek::Signature::from_bytes(
-            signature.0[..ED_SIG].try_into().expect("tamanho fixo"),
-        );
-        let ed_ok = ed_pk.verify_strict(&composed, &ed_sig).is_ok()
-            && ed_pk.verify(&composed, &ed_sig).is_ok();
+        let ed_sig = ed25519_dalek::Signature::from_bytes(signature.0[..ED_SIG].try_into().expect("tamanho fixo"));
+        let ed_ok = ed_pk.verify_strict(&composed, &ed_sig).is_ok() && ed_pk.verify(&composed, &ed_sig).is_ok();
 
-        let vk = ml_dsa_65::MLDSA65VerificationKey::new(
-            self.0[ED_PK..].try_into().expect("tamanho fixo"),
-        );
-        let ml_sig = ml_dsa_65::MLDSA65Signature::new(
-            signature.0[ED_SIG..].try_into().expect("tamanho fixo"),
-        );
+        let vk = ml_dsa_65::MLDSA65VerificationKey::new(self.0[ED_PK..].try_into().expect("tamanho fixo"));
+        let ml_sig = ml_dsa_65::MLDSA65Signature::new(signature.0[ED_SIG..].try_into().expect("tamanho fixo"));
         let ml_ok = ml_dsa_65::verify(&vk, &composed, purpose.label().as_bytes(), &ml_sig).is_ok();
 
-        if ed_ok && ml_ok {
-            Ok(())
-        } else {
-            Err(CryptoError::Signature)
-        }
+        if ed_ok && ml_ok { Ok(()) } else { Err(CryptoError::Signature) }
     }
 }
 
 impl std::fmt::Debug for SigningPublicKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let fp = self.fingerprint();
-        write!(
-            f,
-            "SigningPublicKey({:02x}{:02x}{:02x}{:02x}…)",
-            fp[0], fp[1], fp[2], fp[3]
-        )
+        write!(f, "SigningPublicKey({:02x}{:02x}{:02x}{:02x}…)", fp[0], fp[1], fp[2], fp[3])
     }
 }
 
 impl CompositeSignature {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let arr: [u8; SIGNATURE_SIZE] = bytes
-            .try_into()
-            .map_err(|_| CryptoError::Format("assinatura com tamanho errado"))?;
+        let arr: [u8; SIGNATURE_SIZE] =
+            bytes.try_into().map_err(|_| CryptoError::Format("assinatura com tamanho errado"))?;
         Ok(Self(Box::new(arr)))
     }
 
@@ -242,9 +215,6 @@ mod tests {
     #[test]
     fn public_key_is_deterministic_from_seed() {
         let sk = SigningSecretKey::from_bytes([9; 64]);
-        assert_eq!(
-            sk.public_key(),
-            SigningSecretKey::from_bytes([9; 64]).public_key()
-        );
+        assert_eq!(sk.public_key(), SigningSecretKey::from_bytes([9; 64]).public_key());
     }
 }

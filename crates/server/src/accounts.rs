@@ -5,9 +5,8 @@ use axum::extract::{Path, State};
 use omapasswd_core::crypto::account::AccountKeyRecord;
 use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::api::{
-    AccountResponse, DeviceCertificateBody, DeviceSummary, KdfParamsDto, LoginRequest,
-    PreloginRequest, PreloginResponse, RegisterRequest, RevocationList, RevokeDeviceRequest,
-    SessionResponse,
+    AccountResponse, DeviceCertificateBody, DeviceSummary, KdfParamsDto, LoginRequest, PreloginRequest,
+    PreloginResponse, RegisterRequest, RevocationList, RevokeDeviceRequest, SessionResponse,
 };
 
 use crate::AppState;
@@ -33,29 +32,16 @@ fn valid_email(email: &str) -> bool {
 }
 
 fn params_from(dto: &KdfParamsDto) -> KdfParams {
-    KdfParams {
-        memory_kib: dto.memory_kib,
-        iterations: dto.iterations,
-        parallelism: dto.parallelism,
-    }
+    KdfParams { memory_kib: dto.memory_kib, iterations: dto.iterations, parallelism: dto.parallelism }
 }
 
 /// Chave HMAC do servidor, criada na primeira vez que é pedida.
-async fn server_secret(
-    client: &impl deadpool_postgres::GenericClient,
-    name: &str,
-) -> ApiResult<Vec<u8>> {
+async fn server_secret(client: &impl deadpool_postgres::GenericClient, name: &str) -> ApiResult<Vec<u8>> {
     let fresh = auth::random::<32>()?.to_vec();
     client
-        .execute(
-            "INSERT INTO server_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING",
-            &[&name, &fresh],
-        )
+        .execute("INSERT INTO server_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING", &[&name, &fresh])
         .await?;
-    Ok(client
-        .query_one("SELECT value FROM server_meta WHERE key = $1", &[&name])
-        .await?
-        .get(0))
+    Ok(client.query_one("SELECT value FROM server_meta WHERE key = $1", &[&name]).await?.get(0))
 }
 
 /// `POST /v1/accounts`
@@ -64,28 +50,22 @@ pub async fn register(
     ClientIp(ip): ClientIp,
     Json(req): Json<RegisterRequest>,
 ) -> ApiResult<Json<SessionResponse>> {
-    state
-        .limiter
-        .hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
+    state.limiter.hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
     let email = normalize_email(&req.email);
     if !valid_email(&email) {
         return Err(ApiError::BadRequest("e-mail inválido".into()));
     }
     if req.account_id.len() != 32 || !req.account_id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError::BadRequest(
-            "account_id deve ter 32 dígitos hexadecimais".into(),
-        ));
+        return Err(ApiError::BadRequest("account_id deve ter 32 dígitos hexadecimais".into()));
     }
     params_from(&req.kdf_params)
         .check()
         .map_err(|_| ApiError::BadRequest("parâmetros de derivação fora do permitido".into()))?;
     if req.kdf_salt.len() != 16 || req.auth_secret.len() != 32 {
-        return Err(ApiError::BadRequest(
-            "salt ou auth_secret com tamanho errado".into(),
-        ));
+        return Err(ApiError::BadRequest("salt ou auth_secret com tamanho errado".into()));
     }
-    let record: AccountKeyRecord = serde_json::from_slice(&req.key_record)
-        .map_err(|_| ApiError::BadRequest("key_record inválido".into()))?;
+    let record: AccountKeyRecord =
+        serde_json::from_slice(&req.key_record).map_err(|_| ApiError::BadRequest("key_record inválido".into()))?;
     if record.account_id != req.account_id {
         return Err(ApiError::BadRequest("key_record de outra conta".into()));
     }
@@ -112,9 +92,7 @@ pub async fn register(
         )
         .await?;
     if inserted != 1 {
-        return Err(ApiError::Conflict(
-            "já existe uma conta com esse e-mail ou id".into(),
-        ));
+        return Err(ApiError::Conflict("já existe uma conta com esse e-mail ou id".into()));
     }
     crate::vaults::create_vault(&tx, &req.account_id, &record, &req.personal_vault).await?;
     let device_id = add_device(&tx, &req.account_id, &req.device.name, &req.device.kind).await?;
@@ -135,10 +113,7 @@ async fn add_device(
     name: &str,
     kind: &str,
 ) -> ApiResult<String> {
-    if name.is_empty()
-        || name.len() > 100
-        || !["desktop", "cli", "mobile", "browser"].contains(&kind)
-    {
+    if name.is_empty() || name.len() > 100 || !["desktop", "cli", "mobile", "browser"].contains(&kind) {
         return Err(ApiError::BadRequest("dispositivo inválido".into()));
     }
     let device_id = auth::new_id()?;
@@ -159,9 +134,7 @@ pub async fn prelogin(
     ClientIp(ip): ClientIp,
     Json(req): Json<PreloginRequest>,
 ) -> ApiResult<Json<PreloginResponse>> {
-    state
-        .limiter
-        .hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
+    state.limiter.hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
     let email = normalize_email(&req.email);
     let client = state.pool.get().await?;
     let row = client
@@ -238,34 +211,18 @@ pub async fn login(
         return Err(ApiError::Unauthorized);
     }
     let tx = client.transaction().await?;
-    tx.execute(
-        "UPDATE accounts SET failed_logins = 0 WHERE account_id = $1",
-        &[&account_id],
-    )
-    .await?;
+    tx.execute("UPDATE accounts SET failed_logins = 0 WHERE account_id = $1", &[&account_id]).await?;
     let device_id = add_device(&tx, &account_id, &req.device.name, &req.device.kind).await?;
     let token = auth::create_session(&tx, &account_id, &device_id).await?;
     tx.commit().await?;
-    Ok(Json(SessionResponse {
-        account_id,
-        device_id,
-        session_token: token,
-        expires_in: SESSION_TTL_SECS,
-    }))
+    Ok(Json(SessionResponse { account_id, device_id, session_token: token, expires_in: SESSION_TTL_SECS }))
 }
 
 /// `POST /v1/session/refresh`: troca o token por um novo e invalida o antigo.
-pub async fn refresh(
-    State(state): State<AppState>,
-    auth: Auth,
-) -> ApiResult<Json<SessionResponse>> {
+pub async fn refresh(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<SessionResponse>> {
     let mut client = state.pool.get().await?;
     let tx = client.transaction().await?;
-    tx.execute(
-        "DELETE FROM sessions WHERE token_hash = $1",
-        &[&auth.token_hash],
-    )
-    .await?;
+    tx.execute("DELETE FROM sessions WHERE token_hash = $1", &[&auth.token_hash]).await?;
     let token = auth::create_session(&tx, &auth.account_id, &auth.device_id).await?;
     tx.commit().await?;
     Ok(Json(SessionResponse {
@@ -279,12 +236,7 @@ pub async fn refresh(
 /// `POST /v1/session/logout`
 pub async fn logout(State(state): State<AppState>, auth: Auth) -> ApiResult<()> {
     let client = state.pool.get().await?;
-    client
-        .execute(
-            "DELETE FROM sessions WHERE token_hash = $1",
-            &[&auth.token_hash],
-        )
-        .await?;
+    client.execute("DELETE FROM sessions WHERE token_hash = $1", &[&auth.token_hash]).await?;
     Ok(())
 }
 
@@ -306,10 +258,7 @@ pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Acc
 }
 
 /// `GET /v1/devices`
-pub async fn devices(
-    State(state): State<AppState>,
-    auth: Auth,
-) -> ApiResult<Json<Vec<DeviceSummary>>> {
+pub async fn devices(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<DeviceSummary>>> {
     let client = state.pool.get().await?;
     let rows = client
         .query(
@@ -348,11 +297,7 @@ pub async fn revoke_device(
 ) -> ApiResult<()> {
     let mut client = state.pool.get().await?;
     let tx = client.transaction().await?;
-    let reason = if req.lost_or_stolen {
-        "lost_or_stolen"
-    } else {
-        "revoked"
-    };
+    let reason = if req.lost_or_stolen { "lost_or_stolen" } else { "revoked" };
     let n = tx
         .execute(
             "UPDATE devices SET revoked_at = now(), revoked_reason = $3
@@ -364,12 +309,10 @@ pub async fn revoke_device(
         return Err(ApiError::NotFound);
     }
     if let Some(rev) = &req.revocation {
-        let parsed: omapasswd_core::crypto::device::DeviceRevocation = serde_json::from_slice(rev)
-            .map_err(|_| ApiError::BadRequest("revogação inválida".into()))?;
+        let parsed: omapasswd_core::crypto::device::DeviceRevocation =
+            serde_json::from_slice(rev).map_err(|_| ApiError::BadRequest("revogação inválida".into()))?;
         if parsed.device_id != device_id || parsed.account_id != auth.account_id {
-            return Err(ApiError::BadRequest(
-                "revogação de outro dispositivo".into(),
-            ));
+            return Err(ApiError::BadRequest("revogação de outro dispositivo".into()));
         }
         tx.execute(
             "INSERT INTO device_revocations (account_id, device_id, revocation) VALUES ($1, $2, $3)
@@ -378,8 +321,7 @@ pub async fn revoke_device(
         )
         .await?;
     }
-    tx.execute("DELETE FROM sessions WHERE device_id = $1", &[&device_id])
-        .await?;
+    tx.execute("DELETE FROM sessions WHERE device_id = $1", &[&device_id]).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -395,12 +337,9 @@ pub async fn put_certificate(
         return Err(ApiError::Forbidden);
     }
     let cert: omapasswd_core::crypto::device::DeviceCertificate =
-        serde_json::from_slice(&body.certificate)
-            .map_err(|_| ApiError::BadRequest("certificado inválido".into()))?;
+        serde_json::from_slice(&body.certificate).map_err(|_| ApiError::BadRequest("certificado inválido".into()))?;
     if cert.device_id != device_id || cert.account_id != auth.account_id {
-        return Err(ApiError::BadRequest(
-            "certificado de outro dispositivo".into(),
-        ));
+        return Err(ApiError::BadRequest("certificado de outro dispositivo".into()));
     }
     let client = state.pool.get().await?;
     client
@@ -413,10 +352,7 @@ pub async fn put_certificate(
 }
 
 /// `GET /v1/devices/revocations`: revogações assinadas da conta.
-pub async fn revocations(
-    State(state): State<AppState>,
-    auth: Auth,
-) -> ApiResult<Json<RevocationList>> {
+pub async fn revocations(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<RevocationList>> {
     let client = state.pool.get().await?;
     let rows = client
         .query(
@@ -424,9 +360,7 @@ pub async fn revocations(
             &[&auth.account_id],
         )
         .await?;
-    Ok(Json(RevocationList {
-        revocations: rows.iter().map(|r| r.get(0)).collect(),
-    }))
+    Ok(Json(RevocationList { revocations: rows.iter().map(|r| r.get(0)).collect() }))
 }
 
 /// Hash de um token, exposto para testes de que o banco não guarda o token.

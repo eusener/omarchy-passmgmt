@@ -27,10 +27,7 @@ pub struct Hit {
 
 /// Normaliza para comparação: minúsculas, sem acentos.
 pub fn fold(s: &str) -> String {
-    s.nfd()
-        .filter(|c| !is_combining(*c))
-        .flat_map(char::to_lowercase)
-        .collect()
+    s.nfd().filter(|c| !is_combining(*c)).flat_map(char::to_lowercase).collect()
 }
 
 fn is_combining(c: char) -> bool {
@@ -39,11 +36,7 @@ fn is_combining(c: char) -> bool {
 
 /// Busca `query` em `items` (pares cofre, item). Consulta vazia lista tudo
 /// que passa nos filtros.
-pub fn search<'a>(
-    items: impl IntoIterator<Item = (&'a str, &'a Item)>,
-    query: &str,
-    filters: &Filters,
-) -> Vec<Hit> {
+pub fn search<'a>(items: impl IntoIterator<Item = (&'a str, &'a Item)>, query: &str, filters: &Filters) -> Vec<Hit> {
     let terms: Vec<String> = fold(query).split_whitespace().map(str::to_owned).collect();
     let tag = filters.tag.as_deref().map(fold);
     let mut hits: Vec<(Hit, bool, u32, i64)> = items
@@ -52,18 +45,12 @@ pub fn search<'a>(
             (filters.kinds.is_empty() || filters.kinds.contains(&item.kind()))
                 && (filters.vaults.is_empty() || filters.vaults.iter().any(|v| v == vault))
                 && (!filters.favorites_only || item.favorite)
-                && tag
-                    .as_ref()
-                    .is_none_or(|t| item.tags.iter().any(|it| fold(it) == *t))
+                && tag.as_ref().is_none_or(|t| item.tags.iter().any(|it| fold(it) == *t))
         })
         .filter_map(|(vault, item)| {
             let score = score(item, &terms)?;
             Some((
-                Hit {
-                    vault_id: vault.to_owned(),
-                    item_id: item.id.clone(),
-                    score,
-                },
+                Hit { vault_id: vault.to_owned(), item_id: item.id.clone(), score },
                 item.favorite,
                 item.use_count,
                 item.last_used_at.unwrap_or(0),
@@ -93,13 +80,7 @@ fn score(item: &Item, terms: &[String]) -> Option<u32> {
         let best = fields
             .iter()
             .filter(|(text, _)| text.contains(term.as_str()))
-            .map(|(text, weight)| {
-                if text.starts_with(term.as_str()) {
-                    weight + 1
-                } else {
-                    *weight
-                }
-            })
+            .map(|(text, weight)| if text.starts_with(term.as_str()) { weight + 1 } else { *weight })
             .max()?;
         total += best;
     }
@@ -152,11 +133,7 @@ mod tests {
             title.into(),
             ItemData::Login(Login {
                 username: user.into(),
-                urls: vec![LoginUrl {
-                    url: url.into(),
-                    exact_host: false,
-                    allow_http: false,
-                }],
+                urls: vec![LoginUrl { url: url.into(), exact_host: false, allow_http: false }],
                 ..Default::default()
             }),
             0,
@@ -168,19 +145,9 @@ mod tests {
         gh.favorite = true;
         let mut gist = login("gist", "Gist", "https://gist.github.com", "eu");
         gist.use_count = 50;
-        let mut work = login(
-            "work",
-            "Trabalho",
-            "https://git.empresa.com.br",
-            "eu@empresa",
-        );
+        let mut work = login("work", "Trabalho", "https://git.empresa.com.br", "eu@empresa");
         work.tags.push("Trabalho".into());
-        let mut card = Item::new(
-            "card".into(),
-            "Cartão Nubank".into(),
-            ItemData::Card(Default::default()),
-            0,
-        );
+        let mut card = Item::new("card".into(), "Cartão Nubank".into(), ItemData::Card(Default::default()), 0);
         card.notes = "limite alto".into();
         let mut secret = Item::new("note".into(), "Nota".into(), ItemData::SecureNote, 0);
         secret.fields.push(CustomField {
@@ -223,47 +190,14 @@ mod tests {
 
     #[test]
     fn empty_query_lists_favorites_then_most_used() {
-        let hits = run(
-            "",
-            &Filters {
-                kinds: vec![ItemKind::Login],
-                ..Default::default()
-            },
-        );
+        let hits = run("", &Filters { kinds: vec![ItemKind::Login], ..Default::default() });
         assert_eq!(ids(&hits), ["gh", "gist", "work"]);
     }
 
     #[test]
     fn filters_by_vault_tag_and_favorite() {
-        assert_eq!(
-            ids(&run(
-                "",
-                &Filters {
-                    vaults: vec!["trabalho".into()],
-                    ..Default::default()
-                }
-            )),
-            ["work"]
-        );
-        assert_eq!(
-            ids(&run(
-                "",
-                &Filters {
-                    tag: Some("trabalho".into()),
-                    ..Default::default()
-                }
-            )),
-            ["work"]
-        );
-        assert_eq!(
-            ids(&run(
-                "",
-                &Filters {
-                    favorites_only: true,
-                    ..Default::default()
-                }
-            )),
-            ["gh"]
-        );
+        assert_eq!(ids(&run("", &Filters { vaults: vec!["trabalho".into()], ..Default::default() })), ["work"]);
+        assert_eq!(ids(&run("", &Filters { tag: Some("trabalho".into()), ..Default::default() })), ["work"]);
+        assert_eq!(ids(&run("", &Filters { favorites_only: true, ..Default::default() })), ["gh"]);
     }
 }

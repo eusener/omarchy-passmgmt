@@ -32,41 +32,21 @@ pub struct KdfParams {
 
 impl KdfParams {
     /// Padrão para contas novas: 128 MiB, 3 passadas, 4 vias.
-    pub const DEFAULT: KdfParams = KdfParams {
-        memory_kib: 128 * 1024,
-        iterations: 3,
-        parallelism: 4,
-    };
+    pub const DEFAULT: KdfParams = KdfParams { memory_kib: 128 * 1024, iterations: 3, parallelism: 4 };
     /// Piso abaixo do qual o cliente recusa derivar (proteção contra rebaixamento).
-    pub const FLOOR: KdfParams = KdfParams {
-        memory_kib: 64 * 1024,
-        iterations: 2,
-        parallelism: 1,
-    };
+    pub const FLOOR: KdfParams = KdfParams { memory_kib: 64 * 1024, iterations: 2, parallelism: 1 };
     /// Teto, para que um servidor malicioso não trave o cliente com parâmetros absurdos.
-    pub const CEILING: KdfParams = KdfParams {
-        memory_kib: 4 * 1024 * 1024,
-        iterations: 64,
-        parallelism: 64,
-    };
+    pub const CEILING: KdfParams = KdfParams { memory_kib: 4 * 1024 * 1024, iterations: 64, parallelism: 64 };
 
     /// Recusa parâmetros abaixo do piso ou acima do teto.
     pub fn check(&self) -> Result<()> {
         let f = Self::FLOOR;
         let c = Self::CEILING;
-        if self.memory_kib < f.memory_kib
-            || self.iterations < f.iterations
-            || self.parallelism < f.parallelism
-        {
+        if self.memory_kib < f.memory_kib || self.iterations < f.iterations || self.parallelism < f.parallelism {
             return Err(CryptoError::WeakParameters);
         }
-        if self.memory_kib > c.memory_kib
-            || self.iterations > c.iterations
-            || self.parallelism > c.parallelism
-        {
-            return Err(CryptoError::Input(
-                "parâmetros de derivação acima do máximo",
-            ));
+        if self.memory_kib > c.memory_kib || self.iterations > c.iterations || self.parallelism > c.parallelism {
+            return Err(CryptoError::Input("parâmetros de derivação acima do máximo"));
         }
         Ok(())
     }
@@ -126,13 +106,8 @@ pub fn derive(
         return Err(CryptoError::Input("senha vazia"));
     }
     let normalized = Zeroizing::new(password.nfkd().collect::<String>());
-    let argon_params = Params::new(
-        params.memory_kib,
-        params.iterations,
-        params.parallelism,
-        Some(32),
-    )
-    .map_err(|_| CryptoError::Input("parâmetros de derivação inválidos"))?;
+    let argon_params = Params::new(params.memory_kib, params.iterations, params.parallelism, Some(32))
+        .map_err(|_| CryptoError::Input("parâmetros de derivação inválidos"))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
     let mut k_pw = Zeroizing::new([0u8; 32]);
     argon
@@ -146,10 +121,7 @@ pub fn derive(
         .map_err(|_| CryptoError::Format("hkdf"))?;
     hk.expand_multi_info(&[format!("{DOMAIN}auth").as_bytes(), account_id], &mut auth)
         .map_err(|_| CryptoError::Format("hkdf"))?;
-    let keys = DerivedKeys {
-        auk: SymmetricKey::from_bytes(auk),
-        auth: AuthSecret(auth),
-    };
+    let keys = DerivedKeys { auk: SymmetricKey::from_bytes(auk), auth: AuthSecret(auth) };
     auk.zeroize();
     auth.zeroize();
     Ok(keys)
@@ -195,14 +167,9 @@ impl SecretKey {
     /// trocas comuns de Crockford (O por 0, I e L por 1).
     pub fn parse(text: &str) -> Result<Self> {
         let cleaned: Zeroizing<String> = Zeroizing::new(
-            text.chars()
-                .filter(|c| !c.is_whitespace() && *c != '-')
-                .collect::<String>()
-                .to_ascii_uppercase(),
+            text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_uppercase(),
         );
-        let body = cleaned
-            .strip_prefix(SECRET_KEY_PREFIX)
-            .ok_or(CryptoError::Input("Secret Key sem o prefixo OP1"))?;
+        let body = cleaned.strip_prefix(SECRET_KEY_PREFIX).ok_or(CryptoError::Input("Secret Key sem o prefixo OP1"))?;
         if body.len() != 28 {
             return Err(CryptoError::Input("Secret Key com tamanho errado"));
         }
@@ -213,19 +180,13 @@ impl SecretKey {
                 b'I' | b'L' => b'1',
                 other => other,
             };
-            let v = CROCKFORD
-                .iter()
-                .position(|&x| x == c)
-                .ok_or(CryptoError::Input("caractere inválido na Secret Key"))?;
+            let v =
+                CROCKFORD.iter().position(|&x| x == c).ok_or(CryptoError::Input("caractere inválido na Secret Key"))?;
             values.push(v as u8);
         }
-        let bytes =
-            decode_base32(&values[..26]).ok_or(CryptoError::Input("Secret Key inválida"))?;
+        let bytes = decode_base32(&values[..26]).ok_or(CryptoError::Input("Secret Key inválida"))?;
         let expected = checksum(&bytes);
-        let given = [
-            CROCKFORD[values[26] as usize],
-            CROCKFORD[values[27] as usize],
-        ];
+        let given = [CROCKFORD[values[26] as usize], CROCKFORD[values[27] as usize]];
         if expected != given {
             return Err(CryptoError::Input("Secret Key digitada com erro"));
         }
@@ -279,10 +240,7 @@ fn decode_base32(values: &[u8]) -> Option<[u8; 16]> {
 fn checksum(bytes: &[u8; 16]) -> [u8; 2] {
     let digest = Sha256::digest([b"omapasswd/v1/secret-key".as_slice(), bytes].concat());
     let v = u16::from_be_bytes([digest[0], digest[1]]) >> 6;
-    [
-        CROCKFORD[(v >> 5) as usize & 31],
-        CROCKFORD[v as usize & 31],
-    ]
+    [CROCKFORD[(v >> 5) as usize & 31], CROCKFORD[v as usize & 31]]
 }
 
 #[cfg(test)]
@@ -300,22 +258,8 @@ mod tests {
     #[test]
     fn derivation_is_deterministic_and_pinned() {
         let (sk, salt) = fixed();
-        let a = derive(
-            &pw("correct horse"),
-            &sk,
-            &salt,
-            &KdfParams::FLOOR,
-            b"acct-1",
-        )
-        .unwrap();
-        let b = derive(
-            &pw("correct horse"),
-            &sk,
-            &salt,
-            &KdfParams::FLOOR,
-            b"acct-1",
-        )
-        .unwrap();
+        let a = derive(&pw("correct horse"), &sk, &salt, &KdfParams::FLOOR, b"acct-1").unwrap();
+        let b = derive(&pw("correct horse"), &sk, &salt, &KdfParams::FLOOR, b"acct-1").unwrap();
         assert_eq!(a.auk, b.auk);
         assert_eq!(a.auth, b.auth);
         // Vetor fixo: mudar a derivação quebra contas existentes.
@@ -330,14 +274,7 @@ mod tests {
     #[test]
     fn auk_and_auth_are_independent() {
         let (sk, salt) = fixed();
-        let k = derive(
-            &pw("correct horse"),
-            &sk,
-            &salt,
-            &KdfParams::FLOOR,
-            b"acct-1",
-        )
-        .unwrap();
+        let k = derive(&pw("correct horse"), &sk, &salt, &KdfParams::FLOOR, b"acct-1").unwrap();
         assert_ne!(k.auk.expose(), k.auth.expose());
     }
 
@@ -345,22 +282,8 @@ mod tests {
     fn every_input_matters() {
         let (sk, salt) = fixed();
         let base = derive(&pw("pw"), &sk, &salt, &KdfParams::FLOOR, b"a").unwrap();
-        let other_sk = derive(
-            &pw("pw"),
-            &SecretKey::from_bytes([0x12; 16]),
-            &salt,
-            &KdfParams::FLOOR,
-            b"a",
-        )
-        .unwrap();
-        let other_salt = derive(
-            &pw("pw"),
-            &sk,
-            &KdfSalt([0x23; 16]),
-            &KdfParams::FLOOR,
-            b"a",
-        )
-        .unwrap();
+        let other_sk = derive(&pw("pw"), &SecretKey::from_bytes([0x12; 16]), &salt, &KdfParams::FLOOR, b"a").unwrap();
+        let other_salt = derive(&pw("pw"), &sk, &KdfSalt([0x23; 16]), &KdfParams::FLOOR, b"a").unwrap();
         let other_pw = derive(&pw("pW"), &sk, &salt, &KdfParams::FLOOR, b"a").unwrap();
         let other_acct = derive(&pw("pw"), &sk, &salt, &KdfParams::FLOOR, b"b").unwrap();
         for k in [&other_sk, &other_salt, &other_pw, &other_acct] {
@@ -381,20 +304,9 @@ mod tests {
     #[test]
     fn weak_parameters_are_refused() {
         let (sk, salt) = fixed();
-        let weak = KdfParams {
-            memory_kib: 8 * 1024,
-            iterations: 1,
-            parallelism: 1,
-        };
-        assert_eq!(
-            derive(&pw("pw"), &sk, &salt, &weak, b"a").err(),
-            Some(CryptoError::WeakParameters)
-        );
-        let absurd = KdfParams {
-            memory_kib: u32::MAX,
-            iterations: 3,
-            parallelism: 4,
-        };
+        let weak = KdfParams { memory_kib: 8 * 1024, iterations: 1, parallelism: 1 };
+        assert_eq!(derive(&pw("pw"), &sk, &salt, &weak, b"a").err(), Some(CryptoError::WeakParameters));
+        let absurd = KdfParams { memory_kib: u32::MAX, iterations: 3, parallelism: 4 };
         assert!(derive(&pw("pw"), &sk, &salt, &absurd, b"a").is_err());
         assert!(KdfParams::FLOOR.check().is_ok());
         assert!(KdfParams::DEFAULT.check().is_ok());
@@ -424,13 +336,7 @@ mod tests {
         let sk = SecretKey::from_bytes([0xA5; 16]);
         let shown = sk.to_display().to_string();
         let body = shown.strip_prefix("OP1").unwrap();
-        let sloppy = format!(
-            "op1{}",
-            body.to_lowercase()
-                .replace('-', " ")
-                .replace('0', "o")
-                .replace('1', "l")
-        );
+        let sloppy = format!("op1{}", body.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "l"));
         assert_eq!(SecretKey::parse(&sloppy).unwrap(), sk);
         // Trocar um caractere é detectado pela verificação.
         let mut chars: Vec<char> = shown.chars().collect();

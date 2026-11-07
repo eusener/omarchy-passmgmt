@@ -37,12 +37,7 @@ pub fn seal_for(
 }
 
 /// Desembrulha uma chave embrulhada por [`seal_for`].
-pub fn open_with(
-    secret: &XWingSecretKey,
-    purpose: Purpose,
-    context: &[&[u8]],
-    wrapped: &[u8],
-) -> Result<SymmetricKey> {
+pub fn open_with(secret: &XWingSecretKey, purpose: Purpose, context: &[&[u8]], wrapped: &[u8]) -> Result<SymmetricKey> {
     if wrapped.len() <= CIPHERTEXT_SIZE {
         return Err(CryptoError::Format("embrulho curto demais"));
     }
@@ -51,18 +46,15 @@ pub fn open_with(
     let kek = derive_kek(&ct, ss.expose(), purpose)?;
     let env = Envelope::from_bytes(wrapped[CIPHERTEXT_SIZE..].to_vec());
     let bytes = env.open(&kek, purpose, context)?;
-    let arr: [u8; 32] = bytes
-        .as_slice()
-        .try_into()
-        .map_err(|_| CryptoError::Format("chave embrulhada com tamanho errado"))?;
+    let arr: [u8; 32] =
+        bytes.as_slice().try_into().map_err(|_| CryptoError::Format("chave embrulhada com tamanho errado"))?;
     Ok(SymmetricKey::from_bytes(arr))
 }
 
 fn derive_kek(ct: &XWingCiphertext, ss: &[u8; 32], purpose: Purpose) -> Result<SymmetricKey> {
     let hk = Hkdf::<Sha256>::new(Some(ct.as_bytes()), ss);
     let mut kek = Zeroizing::new([0u8; 32]);
-    hk.expand(domain_label(purpose).as_bytes(), kek.as_mut())
-        .map_err(|_| CryptoError::Format("hkdf"))?;
+    hk.expand(domain_label(purpose).as_bytes(), kek.as_mut()).map_err(|_| CryptoError::Format("hkdf"))?;
     Ok(SymmetricKey::from_bytes(*kek))
 }
 
@@ -77,10 +69,7 @@ mod tests {
         let key = SymmetricKey::generate().unwrap();
         let ctx: &[&[u8]] = &[b"vault-1", b"epoch-0", b"to-a", b"from-a"];
         let wrapped = seal_for(&pk, Purpose::VaultKeyGrant, ctx, &key).unwrap();
-        assert_eq!(
-            open_with(&sk, Purpose::VaultKeyGrant, ctx, &wrapped).unwrap(),
-            key
-        );
+        assert_eq!(open_with(&sk, Purpose::VaultKeyGrant, ctx, &wrapped).unwrap(), key);
 
         let other_ctx: &[&[u8]] = &[b"vault-1", b"epoch-1", b"to-a", b"from-a"];
         assert!(open_with(&sk, Purpose::VaultKeyGrant, other_ctx, &wrapped).is_err());

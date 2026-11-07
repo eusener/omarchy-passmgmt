@@ -1,0 +1,100 @@
+//! IPC local entre os clientes (GUI, CLI, host de native messaging) e o
+//! daemon: JSON-RPC 2.0, uma mensagem por linha, num socket Unix acessível só
+//! ao usuário. A primeira chamada de toda conexão é `hello`, que declara o
+//! papel; cada papel tem uma lista fechada de métodos.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Papel de uma conexão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Role {
+    /// O app desktop: acesso completo.
+    Gui,
+    /// O terminal: exige aprovação por sessão de terminal.
+    Cli,
+    /// A extensão do navegador, pelo host de native messaging.
+    NativeHost,
+}
+
+/// Parâmetros de `hello`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub role: Role,
+    /// Nome do cliente, para mensagens de aprovação.
+    pub client: String,
+}
+
+/// Uma requisição JSON-RPC 2.0.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub jsonrpc: String,
+    pub id: Value,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+impl Request {
+    pub fn new(id: u64, method: &str, params: Value) -> Self {
+        Self { jsonrpc: "2.0".into(), id: Value::from(id), method: method.into(), params }
+    }
+}
+
+/// Uma resposta JSON-RPC 2.0.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub jsonrpc: String,
+    pub id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<RpcError>,
+}
+
+/// Erro JSON-RPC, com códigos próprios a partir de -32000.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RpcError {
+    pub code: i64,
+    pub message: String,
+}
+
+/// Códigos de erro.
+pub mod codes {
+    pub const PARSE: i64 = -32700;
+    pub const INVALID_REQUEST: i64 = -32600;
+    pub const METHOD_NOT_FOUND: i64 = -32601;
+    pub const INVALID_PARAMS: i64 = -32602;
+    pub const INTERNAL: i64 = -32603;
+    /// Método existe, mas não é permitido para o papel da conexão.
+    pub const NOT_ALLOWED: i64 = -32001;
+    /// O cofre está travado.
+    pub const LOCKED: i64 = -32002;
+    /// A primeira chamada precisa ser `hello`.
+    pub const NO_HELLO: i64 = -32003;
+    /// O usuário negou ou não respondeu a uma aprovação.
+    pub const DENIED: i64 = -32004;
+    /// Falha ao destravar (senha, Secret Key ou chave FIDO2).
+    pub const UNLOCK_FAILED: i64 = -32005;
+    pub const NOT_FOUND: i64 = -32006;
+    pub const SYNC: i64 = -32007;
+}
+
+impl Response {
+    pub fn ok(id: Value, result: Value) -> Self {
+        Self { jsonrpc: "2.0".into(), id, result: Some(result), error: None }
+    }
+
+    pub fn err(id: Value, code: i64, message: impl Into<String>) -> Self {
+        Self { jsonrpc: "2.0".into(), id, result: None, error: Some(RpcError { code, message: message.into() }) }
+    }
+}
+
+/// Evento enviado pelo daemon às conexões da GUI (sem `id`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Notification {
+    pub jsonrpc: String,
+    pub method: String,
+    pub params: Value,
+}

@@ -11,8 +11,7 @@
 use secrecy::SecretString;
 
 use super::account::{
-    AccountKeyRecord, AccountPrivateKeys, AccountPublicKeys, PASSWORD_METHOD, UnlockedAccount,
-    WrappedAccountKey,
+    AccountKeyRecord, AccountPrivateKeys, AccountPublicKeys, PASSWORD_METHOD, UnlockedAccount, WrappedAccountKey,
 };
 use super::envelope::Padding;
 use super::kdf::{self, AuthSecret, KdfParams, KdfSalt, SecretKey};
@@ -34,12 +33,7 @@ pub struct KeyChangeStatement {
 impl KeyChangeStatement {
     fn message(account_id: &str, generation: u32, old_public: &[u8], new_public: &[u8]) -> Vec<u8> {
         let mut m = Vec::new();
-        for part in [
-            account_id.as_bytes(),
-            &generation.to_be_bytes(),
-            old_public,
-            new_public,
-        ] {
+        for part in [account_id.as_bytes(), &generation.to_be_bytes(), old_public, new_public] {
             m.extend_from_slice(&(part.len() as u32).to_be_bytes());
             m.extend_from_slice(part);
         }
@@ -53,17 +47,9 @@ impl KeyChangeStatement {
             return Err(CryptoError::Signature);
         }
         let new = AccountPublicKeys::from_bytes(&self.new_public)?;
-        let m = Self::message(
-            &self.account_id,
-            self.new_generation,
-            &self.old_public,
-            &self.new_public,
-        );
-        known
-            .sign
-            .verify(Purpose::AccountKeyChange, &m, &self.signed_by_old)?;
-        new.sign
-            .verify(Purpose::AccountKeyChange, &m, &self.signed_by_new)?;
+        let m = Self::message(&self.account_id, self.new_generation, &self.old_public, &self.new_public);
+        known.sign.verify(Purpose::AccountKeyChange, &m, &self.signed_by_old)?;
+        new.sign.verify(Purpose::AccountKeyChange, &m, &self.signed_by_new)?;
         Ok(new)
     }
 }
@@ -90,13 +76,7 @@ pub fn recover_compromised(
     let account_id = unlocked.account_id.clone();
     let secret_key = SecretKey::generate()?;
     let salt = KdfSalt::generate()?;
-    let derived = kdf::derive(
-        new_password,
-        &secret_key,
-        &salt,
-        &params,
-        account_id.as_bytes(),
-    )?;
+    let derived = kdf::derive(new_password, &secret_key, &salt, &params, account_id.as_bytes())?;
 
     let account_key = SymmetricKey::generate()?;
     let private = AccountPrivateKeys::generate()?;
@@ -119,11 +99,7 @@ pub fn recover_compromised(
         &account_key,
         Purpose::PrivateKeys,
         &[account_id.as_bytes()],
-        &[
-            private.kem.expose().as_slice(),
-            private.sign.expose().as_slice(),
-        ]
-        .concat(),
+        &[private.kem.expose().as_slice(), private.sign.expose().as_slice()].concat(),
         Padding::None,
     )?
     .into_bytes();
@@ -142,10 +118,7 @@ pub fn recover_compromised(
         kdf_params: params,
         public_keys: new_public,
         private_keys,
-        wrapped_account_keys: vec![WrappedAccountKey {
-            method_id: PASSWORD_METHOD.to_owned(),
-            envelope: wrapped,
-        }],
+        wrapped_account_keys: vec![WrappedAccountKey { method_id: PASSWORD_METHOD.to_owned(), envelope: wrapped }],
         account_key_generation: 0,
     };
     Ok(RecoveredAccount {
@@ -153,12 +126,7 @@ pub fn recover_compromised(
         secret_key,
         auth: derived.auth,
         statement,
-        unlocked: UnlockedAccount {
-            account_id,
-            account_key,
-            private,
-            public,
-        },
+        unlocked: UnlockedAccount { account_id, account_key, private, public },
         identity_generation: new_generation,
     })
 }
@@ -181,8 +149,7 @@ mod tests {
         assert_ne!(rec.secret_key, new.secret_key);
         assert!(unlock_with_password(&rec.record, &pw("pw-nova"), &new.secret_key).is_err());
         assert!(unlock_with_password(&rec.record, &pw("pw"), &new.secret_key).is_err());
-        let (unlocked, auth) =
-            unlock_with_password(&rec.record, &pw("pw-nova"), &rec.secret_key).unwrap();
+        let (unlocked, auth) = unlock_with_password(&rec.record, &pw("pw-nova"), &rec.secret_key).unwrap();
         assert_eq!(unlocked.public, rec.unlocked.public);
         assert_ne!(unlocked.public, new.unlocked.public);
         assert_ne!(auth, new.auth);

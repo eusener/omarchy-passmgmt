@@ -16,10 +16,7 @@ use secrecy::SecretString;
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
 fn syncer(s: &common::TestServer, token: &str, new: &NewAccount) -> Syncer {
@@ -45,10 +42,7 @@ async fn login_session(s: &common::TestServer, new: &NewAccount) -> SessionRespo
         .json(&LoginRequest {
             email: "eu@exemplo.com".into(),
             auth_secret: d.auth.expose().to_vec(),
-            device: DeviceInfo {
-                name: "novo".into(),
-                kind: "desktop".into(),
-            },
+            device: DeviceInfo { name: "novo".into(), kind: "desktop".into() },
         })
         .send()
         .await
@@ -59,15 +53,7 @@ async fn login_session(s: &common::TestServer, new: &NewAccount) -> SessionRespo
 }
 
 fn login(id: &str, password: &str) -> Item {
-    Item::new(
-        id.into(),
-        id.into(),
-        ItemData::Login(Login {
-            password: password.into(),
-            ..Default::default()
-        }),
-        1,
-    )
+    Item::new(id.into(), id.into(), ItemData::Login(Login { password: password.into(), ..Default::default() }), 1)
 }
 
 /// a, b, a, c, c (apagado), a — com checkpoint publicado na entrada 6.
@@ -78,13 +64,8 @@ async fn populate(s: &common::TestServer) -> (NewAccount, String) {
     let mut sy = syncer(s, &session.session_token, &new);
     sy.checkpoint_every = 6;
     sy.sync(&mut store, 1).await.unwrap();
-    for (i, (id, pw)) in [("a", "1"), ("b", "b"), ("a", "2"), ("c", "c")]
-        .into_iter()
-        .enumerate()
-    {
-        store
-            .save_item(&vault, &login(id, pw), 10 + i as i64)
-            .unwrap();
+    for (i, (id, pw)) in [("a", "1"), ("b", "b"), ("a", "2"), ("c", "c")].into_iter().enumerate() {
+        store.save_item(&vault, &login(id, pw), 10 + i as i64).unwrap();
         sy.sync(&mut store, 10 + i as i64).await.unwrap();
     }
     store.trash_item(&vault, "c", 20).unwrap();
@@ -96,15 +77,12 @@ async fn populate(s: &common::TestServer) -> (NewAccount, String) {
 
 async fn log_seqs(s: &common::TestServer, vault: &str) -> Vec<i64> {
     let c = s.pool.get().await.unwrap();
-    c.query(
-        "SELECT seq FROM item_log WHERE vault_id = $1 ORDER BY seq",
-        &[&vault],
-    )
-    .await
-    .unwrap()
-    .iter()
-    .map(|r| r.get(0))
-    .collect()
+    c.query("SELECT seq FROM item_log WHERE vault_id = $1 ORDER BY seq", &[&vault])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect()
 }
 
 #[tokio::test]
@@ -113,33 +91,16 @@ async fn prune_respects_the_clock_and_new_device_verifies_from_checkpoint() {
     let (new, vault) = populate(&s).await;
     assert_eq!(log_seqs(&s, &vault).await, vec![1, 2, 3, 4, 5, 6]);
     let c = s.pool.get().await.unwrap();
-    let cps: i64 = c
-        .query_one(
-            "SELECT count(*) FROM checkpoints WHERE vault_id = $1",
-            &[&vault],
-        )
-        .await
-        .unwrap()
-        .get(0);
+    let cps: i64 = c.query_one("SELECT count(*) FROM checkpoints WHERE vault_id = $1", &[&vault]).await.unwrap().get(0);
     assert_eq!(cps, 1, "checkpoint publicado na entrada 6");
 
     // Hoje: com a política padrão (50 revisões, lixeira de 30 dias) nada sai.
-    assert_eq!(
-        prune(&s.pool, now(), PrunePolicy::default()).await.unwrap(),
-        0
-    );
+    assert_eq!(prune(&s.pool, now(), PrunePolicy::default()).await.unwrap(), 0);
     // Daqui a 31 dias, o item apagado some; com 1 revisão por item, as antigas também.
-    let policy = PrunePolicy {
-        keep_revisions: 1,
-        ..PrunePolicy::default()
-    };
+    let policy = PrunePolicy { keep_revisions: 1, ..PrunePolicy::default() };
     let removed = prune(&s.pool, now() + 31 * DAY, policy).await.unwrap();
     assert_eq!(removed, 4);
-    assert_eq!(
-        log_seqs(&s, &vault).await,
-        vec![2, 6],
-        "sobram b e a versão atual de a"
-    );
+    assert_eq!(log_seqs(&s, &vault).await, vec![2, 6], "sobram b e a versão atual de a");
 
     // Um dispositivo novo verifica pelo checkpoint e recebe o estado certo.
     let session = login_session(&s, &new).await;
@@ -160,21 +121,10 @@ async fn conflict_revisions_survive_pruning_for_90_days() {
     let (_, vault) = populate(&s).await;
     let c = s.pool.get().await.unwrap();
     // Marca a primeira revisão de "a" como perdedora de conflito.
-    c.execute(
-        "UPDATE item_log SET conflict = true WHERE vault_id = $1 AND seq = 1",
-        &[&vault],
-    )
-    .await
-    .unwrap();
-    let policy = PrunePolicy {
-        keep_revisions: 1,
-        ..PrunePolicy::default()
-    };
+    c.execute("UPDATE item_log SET conflict = true WHERE vault_id = $1 AND seq = 1", &[&vault]).await.unwrap();
+    let policy = PrunePolicy { keep_revisions: 1, ..PrunePolicy::default() };
     prune(&s.pool, now() + 31 * DAY, policy).await.unwrap();
-    assert!(
-        log_seqs(&s, &vault).await.contains(&1),
-        "conflito com menos de 90 dias fica"
-    );
+    assert!(log_seqs(&s, &vault).await.contains(&1), "conflito com menos de 90 dias fica");
     prune(&s.pool, now() + 91 * DAY, policy).await.unwrap();
     assert!(!log_seqs(&s, &vault).await.contains(&1));
 }

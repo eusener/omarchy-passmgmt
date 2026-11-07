@@ -71,33 +71,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/devices", get(accounts::devices))
         .route("/v1/devices/revocations", get(accounts::revocations))
         .route("/v1/devices/{id}/revoke", post(accounts::revoke_device))
-        .route(
-            "/v1/devices/{id}/certificate",
-            axum::routing::put(accounts::put_certificate),
-        )
+        .route("/v1/devices/{id}/certificate", axum::routing::put(accounts::put_certificate))
         .route("/v1/events", get(events::stream))
         .route("/v1/vaults", get(vaults::list).post(vaults::create))
         .route("/v1/vaults/{vault}", axum::routing::delete(vaults::delete))
-        .route(
-            "/v1/vaults/{vault}/members",
-            get(vaults::member_entries).post(vaults::append_member),
-        )
-        .route(
-            "/v1/vaults/{vault}/grants",
-            get(vaults::grants).put(vaults::put_grant),
-        )
-        .route(
-            "/v1/vaults/{vault}/items",
-            get(vaults::item_records).post(vaults::append_item),
-        )
-        .route(
-            "/v1/vaults/{vault}/checkpoints",
-            post(vaults::put_checkpoint),
-        )
-        .route(
-            "/v1/vaults/{vault}/checkpoint",
-            get(vaults::latest_checkpoint),
-        )
+        .route("/v1/vaults/{vault}/members", get(vaults::member_entries).post(vaults::append_member))
+        .route("/v1/vaults/{vault}/grants", get(vaults::grants).put(vaults::put_grant))
+        .route("/v1/vaults/{vault}/items", get(vaults::item_records).post(vaults::append_item))
+        .route("/v1/vaults/{vault}/checkpoints", post(vaults::put_checkpoint))
+        .route("/v1/vaults/{vault}/checkpoint", get(vaults::latest_checkpoint))
         .route("/v1/pairings", post(pairing::create))
         .route("/v1/pairings/{id}", get(pairing::status))
         .route("/v1/pairings/{id}/offer", get(pairing::offer))
@@ -135,11 +117,7 @@ async fn info(State(state): State<AppState>) -> Json<InfoResponse> {
 async fn identity_document(
     State(state): State<AppState>,
 ) -> Result<Json<omapasswd_core::crypto::server_identity::IdentityDocument>, error::ApiError> {
-    state
-        .identity
-        .document()
-        .map(Json)
-        .ok_or(error::ApiError::Unavailable)
+    state.identity.document().map(Json).ok_or(error::ApiError::Unavailable)
 }
 
 /// Registra método, caminho (sem query string), status e duração. Nunca

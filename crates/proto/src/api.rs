@@ -168,10 +168,7 @@ mod b64_list {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<u8>>, D::Error> {
-        Vec::<String>::deserialize(d)?
-            .iter()
-            .map(|t| crate::b64::decode(t).map_err(serde::de::Error::custom))
-            .collect()
+        Vec::<String>::deserialize(d)?.iter().map(|t| crate::b64::decode(t).map_err(serde::de::Error::custom)).collect()
     }
 }
 

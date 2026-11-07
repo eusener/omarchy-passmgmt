@@ -41,22 +41,11 @@ fn lp(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 fn cert_message(account_id: &str, device_id: &str, public_key: &[u8], issued_at: i64) -> Vec<u8> {
-    lp(&[
-        b"certificate",
-        account_id.as_bytes(),
-        device_id.as_bytes(),
-        public_key,
-        &issued_at.to_be_bytes(),
-    ])
+    lp(&[b"certificate", account_id.as_bytes(), device_id.as_bytes(), public_key, &issued_at.to_be_bytes()])
 }
 
 fn revocation_message(account_id: &str, device_id: &str, revoked_at: i64) -> Vec<u8> {
-    lp(&[
-        b"revocation",
-        account_id.as_bytes(),
-        device_id.as_bytes(),
-        &revoked_at.to_be_bytes(),
-    ])
+    lp(&[b"revocation", account_id.as_bytes(), device_id.as_bytes(), &revoked_at.to_be_bytes()])
 }
 
 impl DeviceCertificate {
@@ -69,10 +58,7 @@ impl DeviceCertificate {
         now: i64,
     ) -> Result<Self> {
         let pk = device_key.as_bytes().to_vec();
-        let sig = account_key.sign(
-            Purpose::DeviceKey,
-            &cert_message(account_id, device_id, &pk, now),
-        )?;
+        let sig = account_key.sign(Purpose::DeviceKey, &cert_message(account_id, device_id, &pk, now))?;
         Ok(Self {
             account_id: account_id.into(),
             device_id: device_id.into(),
@@ -96,12 +82,7 @@ impl DeviceCertificate {
         let sig = CompositeSignature::from_bytes(&self.signature)?;
         account_key.verify(
             Purpose::DeviceKey,
-            &cert_message(
-                &self.account_id,
-                &self.device_id,
-                &self.public_key,
-                self.issued_at,
-            ),
+            &cert_message(&self.account_id, &self.device_id, &self.public_key, self.issued_at),
             &sig,
         )?;
         let revoked = revocations
@@ -116,16 +97,8 @@ impl DeviceCertificate {
 }
 
 impl DeviceRevocation {
-    pub fn issue(
-        account_key: &SigningSecretKey,
-        account_id: &str,
-        device_id: &str,
-        now: i64,
-    ) -> Result<Self> {
-        let sig = account_key.sign(
-            Purpose::DeviceKey,
-            &revocation_message(account_id, device_id, now),
-        )?;
+    pub fn issue(account_key: &SigningSecretKey, account_id: &str, device_id: &str, now: i64) -> Result<Self> {
+        let sig = account_key.sign(Purpose::DeviceKey, &revocation_message(account_id, device_id, now))?;
         Ok(Self {
             account_id: account_id.into(),
             device_id: device_id.into(),
@@ -152,12 +125,8 @@ mod tests {
     fn issue_verify_and_revoke() {
         let account = SigningSecretKey::generate().unwrap();
         let device = SigningSecretKey::generate().unwrap();
-        let cert =
-            DeviceCertificate::issue(&account, "acct", "dev1", &device.public_key(), 1).unwrap();
-        assert_eq!(
-            cert.verify(&account.public_key(), "acct", &[]).unwrap(),
-            device.public_key()
-        );
+        let cert = DeviceCertificate::issue(&account, "acct", "dev1", &device.public_key(), 1).unwrap();
+        assert_eq!(cert.verify(&account.public_key(), "acct", &[]).unwrap(), device.public_key());
 
         // Outra conta, ou certificado adulterado, não passam.
         let other = SigningSecretKey::generate().unwrap();
@@ -172,9 +141,6 @@ mod tests {
         assert!(cert.verify(&account.public_key(), "acct", &[rev]).is_err());
         // Revogação forjada (assinada por outra chave) é ignorada.
         let forged = DeviceRevocation::issue(&other, "acct", "dev1", 2).unwrap();
-        assert!(
-            cert.verify(&account.public_key(), "acct", &[forged])
-                .is_ok()
-        );
+        assert!(cert.verify(&account.public_key(), "acct", &[forged]).is_ok());
     }
 }

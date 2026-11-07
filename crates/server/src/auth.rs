@@ -20,11 +20,7 @@ const VERIFIER_T: u32 = 2;
 const VERIFIER_P: u32 = 1;
 
 fn argon(m: u32, t: u32, p: u32) -> Argon2<'static> {
-    Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        Params::new(m, t, p, Some(32)).expect("parâmetros fixos válidos"),
-    )
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(m, t, p, Some(32)).expect("parâmetros fixos válidos"))
 }
 
 /// Gera o verificador `argon2id$m,t,p$salt$hash` (base64url) de um auth_secret.
@@ -34,11 +30,7 @@ pub fn make_verifier(auth_secret: &[u8]) -> ApiResult<String> {
     argon(VERIFIER_M, VERIFIER_T, VERIFIER_P)
         .hash_password_into(auth_secret, &salt, &mut hash)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    Ok(format!(
-        "argon2id${VERIFIER_M},{VERIFIER_T},{VERIFIER_P}${}${}",
-        b64::encode(&salt),
-        b64::encode(&hash)
-    ))
+    Ok(format!("argon2id${VERIFIER_M},{VERIFIER_T},{VERIFIER_P}${}${}", b64::encode(&salt), b64::encode(&hash)))
 }
 
 /// Confere um auth_secret contra o verificador, em tempo constante na comparação.
@@ -58,10 +50,7 @@ pub fn check_verifier(verifier: &str, auth_secret: &[u8]) -> bool {
         return false;
     };
     let mut out = [0u8; 32];
-    if argon(*m, *t, *p)
-        .hash_password_into(auth_secret, &salt, &mut out)
-        .is_err()
-    {
+    if argon(*m, *t, *p).hash_password_into(auth_secret, &salt, &mut out).is_err() {
         return false;
     }
     constant_time_eq(&out, &expected)
@@ -71,11 +60,7 @@ pub fn check_verifier(verifier: &str, auth_secret: &[u8]) -> bool {
 /// não responda mais rápido que um existente.
 pub fn burn_verification_time(auth_secret: &[u8]) {
     let mut out = [0u8; 32];
-    let _ = argon(VERIFIER_M, VERIFIER_T, VERIFIER_P).hash_password_into(
-        auth_secret,
-        &[0u8; 16],
-        &mut out,
-    );
+    let _ = argon(VERIFIER_M, VERIFIER_T, VERIFIER_P).hash_password_into(auth_secret, &[0u8; 16], &mut out);
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -99,8 +84,7 @@ pub fn sha256(data: &[u8]) -> Vec<u8> {
 }
 
 pub fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut mac =
-        <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC aceita qualquer chave");
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC aceita qualquer chave");
     for p in parts {
         mac.update(&(p.len() as u32).to_be_bytes());
         mac.update(p);
@@ -119,12 +103,7 @@ pub async fn create_session(
         .execute(
             "INSERT INTO sessions (token_hash, device_id, account_id, expires_at)
              VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
-            &[
-                &sha256(token.as_bytes()),
-                &device_id,
-                &account_id,
-                &(SESSION_TTL_SECS as f64),
-            ],
+            &[&sha256(token.as_bytes()), &device_id, &account_id, &(SESSION_TTL_SECS as f64)],
         )
         .await?;
     Ok(token)
@@ -141,18 +120,9 @@ pub struct Auth {
 impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiError;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        let header = parts
-            .headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .ok_or(ApiError::Unauthorized)?;
-        let token = header
-            .strip_prefix("Bearer ")
-            .ok_or(ApiError::Unauthorized)?;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let header = parts.headers.get("authorization").and_then(|v| v.to_str().ok()).ok_or(ApiError::Unauthorized)?;
+        let token = header.strip_prefix("Bearer ").ok_or(ApiError::Unauthorized)?;
         let token_hash = sha256(token.as_bytes());
         let client = state.pool.get().await?;
         let row = client
@@ -166,17 +136,8 @@ impl FromRequestParts<AppState> for Auth {
             )
             .await?
             .ok_or(ApiError::Unauthorized)?;
-        let auth = Auth {
-            account_id: row.get(0),
-            device_id: row.get(1),
-            token_hash,
-        };
-        client
-            .execute(
-                "UPDATE devices SET last_seen_at = now() WHERE device_id = $1",
-                &[&auth.device_id],
-            )
-            .await?;
+        let auth = Auth { account_id: row.get(0), device_id: row.get(1), token_hash };
+        client.execute("UPDATE devices SET last_seen_at = now() WHERE device_id = $1", &[&auth.device_id]).await?;
         Ok(auth)
     }
 }
@@ -194,9 +155,6 @@ mod tests {
         // O verificador não contém o segredo.
         assert!(!v.contains(&b64::encode(b"segredo-de-32-bytes-.............")));
         // Salts aleatórios: dois verificadores do mesmo segredo diferem.
-        assert_ne!(
-            v,
-            make_verifier(b"segredo-de-32-bytes-.............").unwrap()
-        );
+        assert_ne!(v, make_verifier(b"segredo-de-32-bytes-.............").unwrap());
     }
 }

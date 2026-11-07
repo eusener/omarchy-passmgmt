@@ -10,10 +10,7 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// Normaliza um código digitado: maiúsculas, sem espaços nem hífens.
 pub fn normalize(code: &str) -> String {
-    code.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect::<String>()
-        .to_ascii_uppercase()
+    code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase()
 }
 
 /// Gera um convite válido por `ttl_secs` e devolve o código (`OPI-XXXXX-…`).
@@ -37,11 +34,7 @@ pub async fn create(client: &impl GenericClient, ttl_secs: u64, note: &str) -> A
             &[&sha256(code.as_bytes()), &(ttl_secs as f64), &note],
         )
         .await?;
-    let groups: Vec<String> = body
-        .as_bytes()
-        .chunks(6)
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
+    let groups: Vec<String> = body.as_bytes().chunks(6).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
     Ok(format!("OPI-{}", groups.join("-")))
 }
 
@@ -55,11 +48,7 @@ pub async fn consume(client: &impl GenericClient, code: &str, account_id: &str) 
             &[&sha256(normalize(code).as_bytes()), &account_id],
         )
         .await?;
-    if n == 1 {
-        Ok(())
-    } else {
-        Err(ApiError::InvalidInvite)
-    }
+    if n == 1 { Ok(()) } else { Err(ApiError::InvalidInvite) }
 }
 
 /// Revoga um convite ainda não usado.

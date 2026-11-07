@@ -29,20 +29,10 @@ pub enum DbError {
 
 /// Cria o pool a partir de uma URL `postgres://…`.
 pub fn pool(database_url: &str, max_size: usize) -> Result<Pool, DbError> {
-    let config: tokio_postgres::Config = database_url
-        .parse()
-        .map_err(|e: tokio_postgres::Error| DbError::Config(e.to_string()))?;
-    let manager = Manager::from_config(
-        config,
-        NoTls,
-        ManagerConfig {
-            recycling_method: RecyclingMethod::Fast,
-        },
-    );
-    Pool::builder(manager)
-        .max_size(max_size)
-        .build()
-        .map_err(|e| DbError::Config(e.to_string()))
+    let config: tokio_postgres::Config =
+        database_url.parse().map_err(|e: tokio_postgres::Error| DbError::Config(e.to_string()))?;
+    let manager = Manager::from_config(config, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
+    Pool::builder(manager).max_size(max_size).build().map_err(|e| DbError::Config(e.to_string()))
 }
 
 /// Aplica as migrações pendentes. Devolve a versão final.
@@ -59,13 +49,8 @@ pub async fn migrate(pool: &Pool) -> Result<i32, DbError> {
     // Um servidor por vez aplica migrações.
     client.execute("SELECT pg_advisory_lock(7373)", &[]).await?;
     let result = async {
-        let current: i32 = client
-            .query_one(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                &[],
-            )
-            .await?
-            .get(0);
+        let current: i32 =
+            client.query_one("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", &[]).await?.get(0);
         let latest = MIGRATIONS.last().map(|m| m.0).unwrap_or(0);
         if current > latest {
             return Err(DbError::TooNew(current, latest));
@@ -73,19 +58,13 @@ pub async fn migrate(pool: &Pool) -> Result<i32, DbError> {
         for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
             let tx = client.transaction().await?;
             tx.batch_execute(sql).await?;
-            tx.execute(
-                "INSERT INTO schema_migrations (version) VALUES ($1)",
-                &[version],
-            )
-            .await?;
+            tx.execute("INSERT INTO schema_migrations (version) VALUES ($1)", &[version]).await?;
             tx.commit().await?;
             tracing::info!(version, "migração aplicada");
         }
         Ok(latest)
     }
     .await;
-    client
-        .execute("SELECT pg_advisory_unlock(7373)", &[])
-        .await?;
+    client.execute("SELECT pg_advisory_unlock(7373)", &[]).await?;
     result
 }

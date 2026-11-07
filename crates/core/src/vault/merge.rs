@@ -25,12 +25,7 @@ pub struct Merged {
 }
 
 /// Campos que não participam da comparação (mudam a cada gravação).
-const VOLATILE: &[&str] = &[
-    "updated_at",
-    "conflict_resolved",
-    "use_count",
-    "last_used_at",
-];
+const VOLATILE: &[&str] = &["updated_at", "conflict_resolved", "use_count", "last_used_at"];
 
 fn to_map(item: &Item) -> Map<String, Value> {
     match serde_json::from_slice::<Value>(&item::encode(item)) {
@@ -69,11 +64,7 @@ pub fn merge(base: &Item, local: &Item, remote: &Item) -> Result<Merged, SchemaE
     let kind = |v: Option<&Value>| v.and_then(|d| d.get("type")).cloned();
     let data = if kind(ld) == kind(rd) && kind(bd) == kind(ld) {
         let empty = Map::new();
-        let as_map = |v: Option<&Value>| {
-            v.and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_else(|| empty.clone())
-        };
+        let as_map = |v: Option<&Value>| v.and_then(Value::as_object).cloned().unwrap_or_else(|| empty.clone());
         let (bm, lm, rm) = (as_map(bd), as_map(ld), as_map(rd));
         let mut dk: Vec<&String> = bm.keys().chain(lm.keys()).chain(rm.keys()).collect();
         dk.sort();
@@ -93,14 +84,8 @@ pub fn merge(base: &Item, local: &Item, remote: &Item) -> Result<Merged, SchemaE
         v.cloned().unwrap_or(Value::Null)
     };
     out.insert("data".into(), data);
-    out.insert(
-        "updated_at".into(),
-        Value::from(local.updated_at.max(remote.updated_at)),
-    );
-    out.insert(
-        "use_count".into(),
-        Value::from(local.use_count.max(remote.use_count)),
-    );
+    out.insert("updated_at".into(), Value::from(local.updated_at.max(remote.updated_at)));
+    out.insert("use_count".into(), Value::from(local.use_count.max(remote.use_count)));
     out.insert(
         "last_used_at".into(),
         serde_json::to_value(local.last_used_at.max(remote.last_used_at)).unwrap_or(Value::Null),
@@ -111,11 +96,7 @@ pub fn merge(base: &Item, local: &Item, remote: &Item) -> Result<Merged, SchemaE
     );
 
     let item = item::decode(&serde_json::to_vec(&Value::Object(out)).expect("serializa"))?;
-    Ok(Merged {
-        item,
-        conflict,
-        local_won: conflict && local_newer,
-    })
+    Ok(Merged { item, conflict, local_won: conflict && local_newer })
 }
 
 /// Escolhe o valor de um campo. Devolve (valor, houve conflito).
@@ -147,11 +128,7 @@ mod tests {
         let mut i = Item::new(
             "x".into(),
             "Banco".into(),
-            ItemData::Login(Login {
-                username: "eu".into(),
-                password: password.into(),
-                ..Default::default()
-            }),
+            ItemData::Login(Login { username: "eu".into(), password: password.into(), ..Default::default() }),
             1,
         );
         i.notes = notes.into();

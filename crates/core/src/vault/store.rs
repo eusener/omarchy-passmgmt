@@ -76,10 +76,7 @@ pub struct VaultStore {
 
 impl VaultStore {
     pub fn new(cache: Cache) -> Self {
-        Self {
-            cache,
-            vaults: HashMap::new(),
-        }
+        Self { cache, vaults: HashMap::new() }
     }
 
     pub fn cache(&self) -> &Cache {
@@ -96,10 +93,7 @@ impl VaultStore {
         let entry = self
             .vaults
             .entry(vault_id.to_owned())
-            .or_insert_with(|| VaultKeys {
-                current: epoch,
-                keys: HashMap::new(),
-            });
+            .or_insert_with(|| VaultKeys { current: epoch, keys: HashMap::new() });
         entry.current = entry.current.max(epoch);
         entry.keys.insert(epoch, key);
     }
@@ -112,13 +106,8 @@ impl VaultStore {
         key: SymmetricKey,
         wrapped_key: Option<Vec<u8>>,
     ) -> Result<()> {
-        let name_envelope = Envelope::seal(
-            &key,
-            Purpose::VaultName,
-            &[vault_id.as_bytes()],
-            name.as_bytes(),
-            Padding::Bucket256,
-        )?;
+        let name_envelope =
+            Envelope::seal(&key, Purpose::VaultName, &[vault_id.as_bytes()], name.as_bytes(), Padding::Bucket256)?;
         self.cache.put_vault(&StoredVault {
             vault_id: vault_id.to_owned(),
             name_envelope: Some(name_envelope.into_bytes()),
@@ -133,13 +122,7 @@ impl VaultStore {
     pub fn rename_vault(&mut self, vault_id: &str, name: &str) -> Result<()> {
         let (epoch, key) = self.current_key(vault_id)?;
         let mut v = self.cache.vault(vault_id)?;
-        let env = Envelope::seal(
-            key,
-            Purpose::VaultName,
-            &[vault_id.as_bytes()],
-            name.as_bytes(),
-            Padding::Bucket256,
-        )?;
+        let env = Envelope::seal(key, Purpose::VaultName, &[vault_id.as_bytes()], name.as_bytes(), Padding::Bucket256)?;
         v.name_envelope = Some(env.into_bytes());
         v.epoch = epoch;
         self.cache.put_vault(&v)?;
@@ -148,23 +131,16 @@ impl VaultStore {
 
     pub fn vault_name(&self, vault_id: &str) -> Result<String> {
         let v = self.cache.vault(vault_id)?;
-        let env = v
-            .name_envelope
-            .ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
+        let env = v.name_envelope.ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
         // O nome é sempre cifrado com a chave da época em que foi gravado; tenta
         // da mais nova para a mais antiga.
-        let keys = self
-            .vaults
-            .get(vault_id)
-            .ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
+        let keys = self.vaults.get(vault_id).ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
         let mut epochs: Vec<_> = keys.keys.keys().copied().collect();
         epochs.sort_unstable_by(|a, b| b.cmp(a));
         for e in epochs {
-            if let Ok(plain) = Envelope::from_bytes(env.clone()).open(
-                &keys.keys[&e],
-                Purpose::VaultName,
-                &[vault_id.as_bytes()],
-            ) {
+            if let Ok(plain) =
+                Envelope::from_bytes(env.clone()).open(&keys.keys[&e], Purpose::VaultName, &[vault_id.as_bytes()])
+            {
                 return Ok(String::from_utf8_lossy(&plain).into_owned());
             }
         }
@@ -186,14 +162,8 @@ impl VaultStore {
     }
 
     fn current_key(&self, vault_id: &str) -> Result<(u32, &SymmetricKey)> {
-        let keys = self
-            .vaults
-            .get(vault_id)
-            .ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
-        let key = keys
-            .keys
-            .get(&keys.current)
-            .ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
+        let keys = self.vaults.get(vault_id).ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
+        let key = keys.keys.get(&keys.current).ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
         Ok((keys.current, key))
     }
 
@@ -222,18 +192,10 @@ impl VaultStore {
     }
 
     /// Decifra um item cifrado na época `epoch`.
-    pub fn open_item(
-        &self,
-        vault_id: &str,
-        item_id: &str,
-        epoch: u32,
-        envelope: &[u8],
-    ) -> Result<Item> {
+    pub fn open_item(&self, vault_id: &str, item_id: &str, epoch: u32, envelope: &[u8]) -> Result<Item> {
         let key = self.key_for(vault_id, epoch)?;
         let env = Envelope::from_bytes(envelope.to_vec());
-        let plain = with_item_context(vault_id, item_id, epoch, |ctx| {
-            env.open(key, Purpose::Item, ctx)
-        })?;
+        let plain = with_item_context(vault_id, item_id, epoch, |ctx| env.open(key, Purpose::Item, ctx))?;
         let item = item::decode(&plain)?;
         if item.id != item_id {
             return Err(CryptoError::Decrypt.into());
@@ -336,10 +298,7 @@ impl VaultStore {
             .into_iter()
             .filter_map(|s| s.deleted_at.map(|d| (d, s)))
             .map(|(deleted_at, s)| {
-                Ok(TrashedItem {
-                    deleted_at,
-                    item: self.open_item(vault_id, &s.item_id, s.epoch, &s.envelope)?,
-                })
+                Ok(TrashedItem { deleted_at, item: self.open_item(vault_id, &s.item_id, s.epoch, &s.envelope)? })
             })
             .collect()
     }
@@ -386,13 +345,7 @@ impl VaultStore {
     }
 
     /// Restaura uma versão anterior como a versão atual (a atual vai para o histórico).
-    pub fn restore_revision(
-        &mut self,
-        vault_id: &str,
-        item_id: &str,
-        rev: u64,
-        now: Timestamp,
-    ) -> Result<()> {
+    pub fn restore_revision(&mut self, vault_id: &str, item_id: &str, rev: u64, now: Timestamp) -> Result<()> {
         let mut item = self
             .history(vault_id, item_id)?
             .into_iter()
@@ -469,23 +422,14 @@ impl VaultStore {
     }
 
     /// Decifra um anexo.
-    pub fn read_attachment(
-        &self,
-        vault_id: &str,
-        reference: &AttachmentRef,
-    ) -> Result<Zeroizing<Vec<u8>>> {
+    pub fn read_attachment(&self, vault_id: &str, reference: &AttachmentRef) -> Result<Zeroizing<Vec<u8>>> {
         let (stored_vault, envelope) = self.cache.attachment(&reference.id)?;
         if stored_vault != vault_id {
             return Err(CryptoError::Decrypt.into());
         }
         let key = self.key_for(vault_id, reference.epoch)?;
         let env = Envelope::from_bytes(envelope);
-        Ok(with_item_context(
-            vault_id,
-            &reference.id,
-            reference.epoch,
-            |ctx| env.open(key, Purpose::Attachment, ctx),
-        )?)
+        Ok(with_item_context(vault_id, &reference.id, reference.epoch, |ctx| env.open(key, Purpose::Attachment, ctx))?)
     }
 
     /// Remove o anexo do item e apaga o arquivo cifrado.
@@ -506,19 +450,12 @@ impl VaultStore {
 
     /// Aplica a política de histórico: 50 revisões por item, conflitos por 90 dias.
     pub fn prune_history(&self, now: Timestamp) -> Result<usize> {
-        Ok(self
-            .cache
-            .prune_revisions(HISTORY_KEEP, now - CONFLICT_KEEP_MS)?)
+        Ok(self.cache.prune_revisions(HISTORY_KEEP, now - CONFLICT_KEEP_MS)?)
     }
 }
 
 /// Contexto de um item cifrado: cofre, item e época (u32 BE).
-pub fn with_item_context<R>(
-    vault_id: &str,
-    item_id: &str,
-    epoch: u32,
-    f: impl FnOnce(&[&[u8]]) -> R,
-) -> R {
+pub fn with_item_context<R>(vault_id: &str, item_id: &str, epoch: u32, f: impl FnOnce(&[&[u8]]) -> R) -> R {
     let e = epoch.to_be_bytes();
     f(&[vault_id.as_bytes(), item_id.as_bytes(), &e])
 }
@@ -532,20 +469,8 @@ mod tests {
 
     fn store() -> VaultStore {
         let mut s = VaultStore::new(Cache::in_memory().unwrap());
-        s.create_vault(
-            "pessoal",
-            "Pessoal",
-            SymmetricKey::generate().unwrap(),
-            None,
-        )
-        .unwrap();
-        s.create_vault(
-            "familia",
-            "Família",
-            SymmetricKey::generate().unwrap(),
-            None,
-        )
-        .unwrap();
+        s.create_vault("pessoal", "Pessoal", SymmetricKey::generate().unwrap(), None).unwrap();
+        s.create_vault("familia", "Família", SymmetricKey::generate().unwrap(), None).unwrap();
         s
     }
 
@@ -553,11 +478,7 @@ mod tests {
         Item::new(
             id.into(),
             format!("Login {id}"),
-            ItemData::Login(Login {
-                username: "eu".into(),
-                password: password.into(),
-                ..Default::default()
-            }),
+            ItemData::Login(Login { username: "eu".into(), password: password.into(), ..Default::default() }),
             T0,
         )
     }
@@ -592,16 +513,10 @@ mod tests {
         let hist = s.history("pessoal", "a").unwrap();
         assert_eq!(hist.len(), 1);
         assert_eq!(password(&hist[0].item), "antiga");
-        s.restore_revision("pessoal", "a", hist[0].rev, T0 + 2)
-            .unwrap();
+        s.restore_revision("pessoal", "a", hist[0].rev, T0 + 2).unwrap();
         assert_eq!(password(&s.get_item("pessoal", "a").unwrap()), "antiga");
         // A versão "nova" agora está no histórico.
-        assert!(
-            s.history("pessoal", "a")
-                .unwrap()
-                .iter()
-                .any(|r| password(&r.item) == "nova")
-        );
+        assert!(s.history("pessoal", "a").unwrap().iter().any(|r| password(&r.item) == "nova"));
     }
 
     #[test]
@@ -611,21 +526,13 @@ mod tests {
         s.save_item("pessoal", &login("a", "2"), T0 + 1).unwrap();
         s.trash_item("pessoal", "a", T0 + 10).unwrap();
         assert!(s.list_items("pessoal").unwrap().is_empty());
-        assert!(matches!(
-            s.get_item("pessoal", "a"),
-            Err(StoreError::NotFound(_))
-        ));
+        assert!(matches!(s.get_item("pessoal", "a"), Err(StoreError::NotFound(_))));
         assert_eq!(s.trash("pessoal").unwrap().len(), 1);
 
         // Restaurado 10 dias depois: volta com o histórico.
         s.restore_item("pessoal", "a", T0 + 10 * DAY_MS).unwrap();
         assert_eq!(password(&s.get_item("pessoal", "a").unwrap()), "2");
-        assert!(
-            s.history("pessoal", "a")
-                .unwrap()
-                .iter()
-                .any(|r| password(&r.item) == "1")
-        );
+        assert!(s.history("pessoal", "a").unwrap().iter().any(|r| password(&r.item) == "1"));
 
         // Lixeira com mais de 30 dias é esvaziada; com menos, não.
         s.save_item("pessoal", &login("b", "x"), T0).unwrap();
@@ -639,18 +546,11 @@ mod tests {
     fn move_without_history() {
         let mut s = store();
         s.save_item("pessoal", &login("a", "antiga"), T0).unwrap();
-        s.save_item("pessoal", &login("a", "atual"), T0 + 1)
-            .unwrap();
+        s.save_item("pessoal", &login("a", "atual"), T0 + 1).unwrap();
         s.move_item("pessoal", "familia", "a", T0 + 2).unwrap();
         assert_eq!(password(&s.get_item("familia", "a").unwrap()), "atual");
-        assert!(
-            s.history("familia", "a").unwrap().is_empty(),
-            "histórico não acompanha"
-        );
-        assert!(matches!(
-            s.get_item("pessoal", "a"),
-            Err(StoreError::NotFound(_))
-        ));
+        assert!(s.history("familia", "a").unwrap().is_empty(), "histórico não acompanha");
+        assert!(matches!(s.get_item("pessoal", "a"), Err(StoreError::NotFound(_))));
         assert!(s.history("pessoal", "a").unwrap().is_empty());
         let outbox = s.cache().outbox().unwrap();
         assert!(outbox.iter().any(|e| e.vault_id == "pessoal" && e.deleted));
@@ -663,14 +563,8 @@ mod tests {
         s.save_item("pessoal", &login("a", "1"), T0).unwrap();
         let stored = s.cache().item("pessoal", "a").unwrap();
         // Copiar o texto cifrado para outro item ou cofre não funciona.
-        assert!(
-            s.open_item("pessoal", "b", stored.epoch, &stored.envelope)
-                .is_err()
-        );
-        assert!(
-            s.open_item("familia", "a", stored.epoch, &stored.envelope)
-                .is_err()
-        );
+        assert!(s.open_item("pessoal", "b", stored.epoch, &stored.envelope).is_err());
+        assert!(s.open_item("familia", "a", stored.epoch, &stored.envelope).is_err());
     }
 
     #[test]
@@ -678,18 +572,10 @@ mod tests {
         let mut s = store();
         s.save_item("pessoal", &login("a", "1"), T0).unwrap();
         let pdf: Vec<u8> = (0..3 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
-        let r = s
-            .add_attachment("pessoal", "a", "rg.pdf", "application/pdf", &pdf, T0 + 1)
-            .unwrap();
+        let r = s.add_attachment("pessoal", "a", "rg.pdf", "application/pdf", &pdf, T0 + 1).unwrap();
         assert_eq!(r.size, pdf.len() as u64);
-        assert_eq!(
-            s.get_item("pessoal", "a").unwrap().attachments,
-            vec![r.clone()]
-        );
-        assert_eq!(
-            s.read_attachment("pessoal", &r).unwrap().as_slice(),
-            pdf.as_slice()
-        );
+        assert_eq!(s.get_item("pessoal", "a").unwrap().attachments, vec![r.clone()]);
+        assert_eq!(s.read_attachment("pessoal", &r).unwrap().as_slice(), pdf.as_slice());
         // Guardado cifrado: o conteúdo não aparece no cache.
         let (_, stored) = s.cache().attachment(&r.id).unwrap();
         assert!(!stored.windows(64).any(|w| w == &pdf[1000..1064]));
@@ -713,9 +599,6 @@ mod tests {
         let mut v = s.cache().vault("pessoal").unwrap();
         v.frozen = true;
         s.cache().put_vault(&v).unwrap();
-        assert!(matches!(
-            s.save_item("pessoal", &login("a", "1"), T0),
-            Err(StoreError::Frozen)
-        ));
+        assert!(matches!(s.save_item("pessoal", &login("a", "1"), T0), Err(StoreError::Frozen)));
     }
 }

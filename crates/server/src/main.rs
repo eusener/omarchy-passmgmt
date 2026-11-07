@@ -8,9 +8,7 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,9 +18,7 @@ async fn main() -> ExitCode {
             Ok(_) => ExitCode::SUCCESS,
             Err(code) => code,
         },
-        Some("admin") if args.get(1).map(String::as_str) == Some("identity") => {
-            identity_command(&args[2..])
-        }
+        Some("admin") if args.get(1).map(String::as_str) == Some("identity") => identity_command(&args[2..]),
         Some("admin") => {
             let pool = match connect().await {
                 Ok(p) => p,
@@ -41,36 +37,26 @@ async fn main() -> ExitCode {
             }
         }
         Some(other) => {
-            eprintln!(
-                "comando desconhecido: {other}\nuso: omapasswd-server [serve|migrate|admin …]"
-            );
+            eprintln!("comando desconhecido: {other}\nuso: omapasswd-server [serve|migrate|admin …]");
             ExitCode::FAILURE
         }
     }
 }
 
 fn identity_path() -> std::path::PathBuf {
-    std::env::var("IDENTITY_PATH")
-        .map(Into::into)
-        .unwrap_or_else(|_| {
-            if std::path::Path::new("/data").is_dir() {
-                "/data/identity.key".into()
-            } else {
-                "identity.key".into()
-            }
-        })
+    std::env::var("IDENTITY_PATH").map(Into::into).unwrap_or_else(|_| {
+        if std::path::Path::new("/data").is_dir() { "/data/identity.key".into() } else { "identity.key".into() }
+    })
 }
 
 /// `admin identity show|rotate`: opera no arquivo de chave, sem banco.
 fn identity_command(args: &[String]) -> ExitCode {
     let path = identity_path();
     let result = match args.first().map(String::as_str) {
-        Some("show") => omapasswd_server::identity::load_or_create(&path).map(|(id, _)| {
-            omapasswd_core::crypto::server_identity::display_fingerprint(&id.public_key())
-        }),
-        Some("rotate") => omapasswd_server::identity::rotate(&path).map(|fp| {
-            format!("{fp}\nNova chave em uso em até 10 minutos (ou reinicie o servidor).")
-        }),
+        Some("show") => omapasswd_server::identity::load_or_create(&path)
+            .map(|(id, _)| omapasswd_core::crypto::server_identity::display_fingerprint(&id.public_key())),
+        Some("rotate") => omapasswd_server::identity::rotate(&path)
+            .map(|fp| format!("{fp}\nNova chave em uso em até 10 minutos (ou reinicie o servidor).")),
         _ => {
             eprintln!("uso: omapasswd-server admin identity [show|rotate]");
             return ExitCode::FAILURE;
@@ -122,8 +108,7 @@ async fn serve() -> ExitCode {
     let path = identity_path();
     match omapasswd_server::identity::load_or_create(&path) {
         Ok((id, rotations)) => {
-            state.identity =
-                omapasswd_server::identity::Identity::new(id, rotations, Some(path.clone()));
+            state.identity = omapasswd_server::identity::Identity::new(id, rotations, Some(path.clone()));
             tracing::info!(fingerprint = %state.identity.fingerprint(), "identidade do servidor");
         }
         Err(e) => {
@@ -131,26 +116,17 @@ async fn serve() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    match (
-        std::env::var("ATTEST_TLS_ADDR"),
-        std::env::var("PUBLIC_URL"),
-    ) {
+    match (std::env::var("ATTEST_TLS_ADDR"), std::env::var("PUBLIC_URL")) {
         (Ok(addr), Ok(url)) => {
-            let host = url
-                .trim_start_matches("https://")
-                .split(['/', ':'])
-                .next()
-                .unwrap_or("")
-                .to_owned();
+            let host = url.trim_start_matches("https://").split(['/', ':']).next().unwrap_or("").to_owned();
             omapasswd_server::identity::spawn_attestor(state.identity.clone(), addr, host);
         }
         _ => tracing::warn!(
             "ATTEST_TLS_ADDR ou PUBLIC_URL ausente: os clientes não conseguirão verificar o certificado TLS"
         ),
     }
-    state.trusted_proxies = omapasswd_server::ratelimit::parse_trusted(
-        &std::env::var("TRUSTED_PROXIES").unwrap_or_default(),
-    );
+    state.trusted_proxies =
+        omapasswd_server::ratelimit::parse_trusted(&std::env::var("TRUSTED_PROXIES").unwrap_or_default());
     let limiter = state.limiter.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(600));
@@ -165,12 +141,8 @@ async fn serve() -> ExitCode {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(86_400));
         loop {
             tick.tick().await;
-            match omapasswd_server::vaults::prune(
-                &prune_pool,
-                omapasswd_server::identity::now_ms(),
-                Default::default(),
-            )
-            .await
+            match omapasswd_server::vaults::prune(&prune_pool, omapasswd_server::identity::now_ms(), Default::default())
+                .await
             {
                 Ok(n) => tracing::info!(removidas = n, "limpeza do log de itens"),
                 Err(e) => tracing::error!(%e, "limpeza do log de itens falhou"),
@@ -178,12 +150,7 @@ async fn serve() -> ExitCode {
         }
     });
     let app = router(state);
-    if let Err(e) = axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .await
-    {
+    if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await {
         eprintln!("{e}");
         return ExitCode::FAILURE;
     }

@@ -1,0 +1,241 @@
+//! Contas deste dispositivo: primeiro acesso, desbloqueio offline e o arquivo
+//! `device.json` de cada conta.
+//!
+//! ```text
+//! <data_dir>/<account_id>/device.json   servidor, e-mail, Secret Key, chave do servidor fixada,
+//!                                        key_record em cache, token de sessão cifrado
+//! <data_dir>/<account_id>/cache.db       cache local (só texto cifrado)
+//! <data_dir>/CACHEDIR.TAG                para ferramentas de backup pularem a pasta
+//! ```
+//!
+//! A Secret Key fica no dispositivo (modo 0600). Sozinha ela não decifra nada:
+//! falta a senha mestra. O token de sessão fica cifrado com a chave de conta,
+//! então só serve depois do desbloqueio.
+
+use std::path::{Path, PathBuf};
+
+use omapasswd_core::crypto::account::{AccountKeyRecord, UnlockedAccount, unlock_with_password};
+use omapasswd_core::crypto::envelope::Padding;
+use omapasswd_core::crypto::kdf::{self, KdfParams, KdfSalt, SecretKey};
+use omapasswd_core::crypto::sign::SigningPublicKey;
+use omapasswd_core::crypto::{Envelope, Purpose};
+use omapasswd_core::net::{self, SecureClient};
+use omapasswd_proto::api::{
+    AccountResponse, DeviceInfo, LoginRequest, PreloginRequest, PreloginResponse, SessionResponse,
+};
+use omapasswd_proto::b64;
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+
+/// O que o dispositivo guarda sobre uma conta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceFile {
+    pub server_url: String,
+    pub email: String,
+    pub account_id: String,
+    pub device_id: String,
+    /// Secret Key no formato de exibição.
+    pub secret_key: String,
+    /// Chave de identidade do servidor fixada (base64url).
+    pub server_identity: String,
+    /// `AccountKeyRecord` em cache, para destravar sem rede.
+    pub key_record: AccountKeyRecord,
+    /// Token de sessão cifrado com a chave de conta (base64url).
+    pub session_token: String,
+    /// Quando a senha mestra foi usada pela última vez (regra dos 14 dias).
+    #[serde(default)]
+    pub password_used_at: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AccountError {
+    /// A mesma mensagem para senha errada, Secret Key errada e e-mail
+    /// inexistente: não revela qual segredo falhou.
+    #[error("e-mail, senha ou Secret Key incorretos")]
+    BadCredentials,
+    #[error("Secret Key em formato inválido: {0}")]
+    SecretKeyFormat(String),
+    #[error("confirme a impressão digital do servidor: {fingerprint}")]
+    NeedsConfirmation { fingerprint: String },
+    #[error("a impressão digital confirmada não é a do servidor")]
+    FingerprintMismatch,
+    #[error(transparent)]
+    Net(#[from] net::NetError),
+    #[error("rede: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("servidor respondeu {0}")]
+    Server(u16),
+    #[error("arquivo da conta: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("arquivo da conta inválido: {0}")]
+    Invalid(String),
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Pasta de uma conta.
+pub fn account_dir(data_dir: &Path, account_id: &str) -> PathBuf {
+    data_dir.join(account_id)
+}
+
+/// Contas já configuradas neste dispositivo.
+pub fn load_all(data_dir: &Path) -> Vec<DeviceFile> {
+    let Ok(entries) = std::fs::read_dir(data_dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<DeviceFile> = entries
+        .flatten()
+        .filter_map(|e| std::fs::read(e.path().join("device.json")).ok())
+        .filter_map(|b| serde_json::from_slice(&b).ok())
+        .collect();
+    out.sort_by(|a, b| a.email.cmp(&b.email));
+    out
+}
+
+/// Grava o `device.json` de forma atômica, modo 0600, e o `CACHEDIR.TAG`.
+pub fn save(data_dir: &Path, device: &DeviceFile) -> Result<(), AccountError> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    std::fs::create_dir_all(data_dir)?;
+    std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700))?;
+    let tag = data_dir.join("CACHEDIR.TAG");
+    if !tag.exists() {
+        std::fs::write(
+            &tag,
+            "Signature: 8a477f597d28d172789f06886806bc55\n# omapasswd: cache cifrado e Secret Key deste dispositivo.\n# Não inclua esta pasta em backups do home: use o backup do próprio omapasswd.\n",
+        )?;
+    }
+    let dir = account_dir(data_dir, &device.account_id);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    let path = dir.join("device.json");
+    let tmp = dir.join("device.json.tmp");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(&serde_json::to_vec_pretty(device).map_err(|e| AccountError::Invalid(e.to_string()))?)?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+impl DeviceFile {
+    pub fn server_key(&self) -> Result<SigningPublicKey, AccountError> {
+        let bytes =
+            b64::decode(&self.server_identity).map_err(|_| AccountError::Invalid("chave do servidor".into()))?;
+        SigningPublicKey::from_bytes(&bytes).map_err(|_| AccountError::Invalid("chave do servidor".into()))
+    }
+
+    /// Destrava offline com a senha mestra e a Secret Key guardada.
+    pub fn unlock(&self, password: &SecretString) -> Result<UnlockedAccount, AccountError> {
+        let sk = SecretKey::parse(&self.secret_key).map_err(|e| AccountError::SecretKeyFormat(e.to_string()))?;
+        let (unlocked, _auth) =
+            unlock_with_password(&self.key_record, password, &sk).map_err(|_| AccountError::BadCredentials)?;
+        Ok(unlocked)
+    }
+
+    pub fn session_token(&self, unlocked: &UnlockedAccount) -> Result<String, AccountError> {
+        let bytes = b64::decode(&self.session_token).map_err(|_| AccountError::Invalid("token".into()))?;
+        let plain = Envelope::from_bytes(bytes)
+            .open(&unlocked.account_key, Purpose::LocalCache, &[self.account_id.as_bytes(), b"session"])
+            .map_err(|_| AccountError::Invalid("token".into()))?;
+        String::from_utf8(plain.to_vec()).map_err(|_| AccountError::Invalid("token".into()))
+    }
+}
+
+fn seal_token(unlocked: &UnlockedAccount, token: &str) -> Result<String, AccountError> {
+    let env = Envelope::seal(
+        &unlocked.account_key,
+        Purpose::LocalCache,
+        &[unlocked.account_id.as_bytes(), b"session"],
+        token.as_bytes(),
+        Padding::None,
+    )
+    .map_err(|e| AccountError::Invalid(e.to_string()))?;
+    Ok(b64::encode(env.as_bytes()))
+}
+
+/// Pedido de primeiro acesso.
+pub struct FirstAccess<'a> {
+    pub server_url: &'a str,
+    pub email: &'a str,
+    pub password: &'a SecretString,
+    pub secret_key: &'a str,
+    /// Impressão digital que o usuário confirmou; `None` na primeira chamada.
+    pub confirmed_fingerprint: Option<&'a str>,
+    pub device_name: &'a str,
+}
+
+/// Primeiro acesso em um dispositivo novo. Na primeira chamada (sem impressão
+/// digital confirmada) só sonda o servidor e devolve `NeedsConfirmation`.
+pub async fn first_access(
+    data_dir: &Path,
+    req: FirstAccess<'_>,
+) -> Result<(DeviceFile, UnlockedAccount, SecureClient), AccountError> {
+    let sk = SecretKey::parse(req.secret_key).map_err(|e| AccountError::SecretKeyFormat(e.to_string()))?;
+    let (server_key, fingerprint) = net::first_contact(req.server_url, now_ms()).await?;
+    match req.confirmed_fingerprint {
+        None => return Err(AccountError::NeedsConfirmation { fingerprint }),
+        Some(f) if f != fingerprint => return Err(AccountError::FingerprintMismatch),
+        Some(_) => {}
+    }
+    let (client, _) = SecureClient::connect(req.server_url, &server_key, now_ms()).await?;
+    let http = client.http();
+    let pre: PreloginResponse = http
+        .post(client.url("/v1/prelogin"))
+        .json(&PreloginRequest { email: req.email.to_owned() })
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let params = KdfParams {
+        memory_kib: pre.kdf_params.memory_kib,
+        iterations: pre.kdf_params.iterations,
+        parallelism: pre.kdf_params.parallelism,
+    };
+    let salt = KdfSalt(pre.kdf_salt.clone().try_into().map_err(|_| AccountError::BadCredentials)?);
+    // O piso da KDF é conferido aqui: um servidor que rebaixa os parâmetros é recusado.
+    let derived = kdf::derive(req.password, &sk, &salt, &params, pre.account_id.as_bytes())
+        .map_err(|_| AccountError::BadCredentials)?;
+    let r = http
+        .post(client.url("/v1/login"))
+        .json(&LoginRequest {
+            email: req.email.to_owned(),
+            auth_secret: derived.auth.expose().to_vec(),
+            device: DeviceInfo { name: req.device_name.to_owned(), kind: "desktop".into() },
+        })
+        .send()
+        .await?;
+    if r.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(AccountError::BadCredentials);
+    }
+    if !r.status().is_success() {
+        return Err(AccountError::Server(r.status().as_u16()));
+    }
+    let session: SessionResponse = r.json().await?;
+    let me: AccountResponse = http
+        .get(client.url("/v1/account"))
+        .bearer_auth(&session.session_token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let record: AccountKeyRecord =
+        serde_json::from_slice(&me.key_record).map_err(|e| AccountError::Invalid(e.to_string()))?;
+    let (unlocked, _) = unlock_with_password(&record, req.password, &sk).map_err(|_| AccountError::BadCredentials)?;
+    let device = DeviceFile {
+        server_url: req.server_url.trim_end_matches('/').to_owned(),
+        email: req.email.trim().to_lowercase(),
+        account_id: session.account_id.clone(),
+        device_id: session.device_id.clone(),
+        secret_key: sk.to_display().to_string(),
+        server_identity: b64::encode(server_key.as_bytes()),
+        key_record: record,
+        session_token: seal_token(&unlocked, &session.session_token)?,
+        password_used_at: now_ms(),
+    };
+    save(data_dir, &device)?;
+    Ok((device, unlocked, client))
+}

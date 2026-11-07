@@ -95,11 +95,7 @@ impl XWingSecretKey {
         let mlkem = mlkem768::generate_key_pair(*seed);
         let x_secret = StaticSecret::from(*sk_x);
         let x_public = PublicKey::from(&x_secret);
-        Expanded {
-            mlkem,
-            x_secret,
-            x_public,
-        }
+        Expanded { mlkem, x_secret, x_public }
     }
 
     pub fn public_key(&self) -> XWingPublicKey {
@@ -117,18 +113,10 @@ impl XWingSecretKey {
         let e = self.expand();
         let ct_m: [u8; MLKEM_CT] = ct.0[..MLKEM_CT].try_into().expect("tamanho fixo");
         let ct_x: [u8; 32] = ct.0[MLKEM_CT..].try_into().expect("tamanho fixo");
-        let ss_m = mlkem768::decapsulate(
-            e.mlkem.private_key(),
-            &mlkem768::MlKem768Ciphertext::from(ct_m),
-        );
+        let ss_m = mlkem768::decapsulate(e.mlkem.private_key(), &mlkem768::MlKem768Ciphertext::from(ct_m));
         let ct_x = PublicKey::from(ct_x);
         let ss_x = e.x_secret.diffie_hellman(&ct_x);
-        combiner(
-            &ss_m,
-            ss_x.as_bytes(),
-            ct_x.as_bytes(),
-            e.x_public.as_bytes(),
-        )
+        combiner(&ss_m, ss_x.as_bytes(), ct_x.as_bytes(), e.x_public.as_bytes())
     }
 }
 
@@ -140,9 +128,8 @@ impl std::fmt::Debug for XWingSecretKey {
 
 impl XWingPublicKey {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let arr: [u8; PUBLIC_KEY_SIZE] = bytes
-            .try_into()
-            .map_err(|_| CryptoError::Format("chave pública X-Wing com tamanho errado"))?;
+        let arr: [u8; PUBLIC_KEY_SIZE] =
+            bytes.try_into().map_err(|_| CryptoError::Format("chave pública X-Wing com tamanho errado"))?;
         let pk_m: [u8; MLKEM_PK] = arr[..MLKEM_PK].try_into().expect("tamanho fixo");
         if !mlkem768::validate_public_key(&mlkem768::MlKem768PublicKey::from(pk_m)) {
             return Err(CryptoError::Format("chave pública ML-KEM inválida"));
@@ -189,9 +176,8 @@ impl std::fmt::Debug for XWingPublicKey {
 
 impl XWingCiphertext {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let arr: [u8; CIPHERTEXT_SIZE] = bytes
-            .try_into()
-            .map_err(|_| CryptoError::Format("texto cifrado X-Wing com tamanho errado"))?;
+        let arr: [u8; CIPHERTEXT_SIZE] =
+            bytes.try_into().map_err(|_| CryptoError::Format("texto cifrado X-Wing com tamanho errado"))?;
         Ok(Self(Box::new(arr)))
     }
 

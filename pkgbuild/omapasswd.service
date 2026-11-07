@@ -1,0 +1,14 @@
+[Unit]
+Description=omapasswd: daemon local do gerenciador de senhas
+Requires=omapasswd.socket
+After=omapasswd.socket graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/omapasswd daemon
+# Sem core dump: a memória do daemon guarda chaves (ver docs/threat-model.md).
+LimitCORE=0
+Restart=on-failure
+RestartSec=2
+
+[Install]
+Also=omapasswd.socket

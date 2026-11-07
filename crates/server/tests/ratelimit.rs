@@ -14,10 +14,7 @@ fn bad_login(email: &str) -> LoginRequest {
     LoginRequest {
         email: email.into(),
         auth_secret: vec![0; 32],
-        device: DeviceInfo {
-            name: "x".into(),
-            kind: "cli".into(),
-        },
+        device: DeviceInfo { name: "x".into(), kind: "cli".into() },
     }
 }
 
@@ -42,25 +39,12 @@ async fn twenty_failures_from_one_ip_get_429_and_others_still_pass() {
     })
     .await;
     for i in 0..20 {
-        assert_eq!(
-            login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await,
-            401,
-            "tentativa {i}"
-        );
+        assert_eq!(login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await, 401, "tentativa {i}");
     }
-    assert_eq!(
-        login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await,
-        429
-    );
-    assert_eq!(
-        login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await,
-        429
-    );
+    assert_eq!(login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await, 429);
+    assert_eq!(login_from(&s, "198.51.100.1", &bad_login("ninguem@exemplo.com")).await, 429);
     // Outro cliente atrás do mesmo proxy continua sendo atendido.
-    assert_eq!(
-        login_from(&s, "198.51.100.2", &bad_login("ninguem@exemplo.com")).await,
-        401
-    );
+    assert_eq!(login_from(&s, "198.51.100.2", &bad_login("ninguem@exemplo.com")).await, 401);
 }
 
 #[tokio::test]
@@ -69,15 +53,9 @@ async fn forged_forwarded_for_does_not_escape_the_limit() {
     let s = common::start().await;
     for i in 0..20 {
         let from = format!("203.0.113.{i}");
-        assert_eq!(
-            login_from(&s, &from, &bad_login("ninguem@exemplo.com")).await,
-            401
-        );
+        assert_eq!(login_from(&s, &from, &bad_login("ninguem@exemplo.com")).await, 401);
     }
-    assert_eq!(
-        login_from(&s, "203.0.113.200", &bad_login("ninguem@exemplo.com")).await,
-        429
-    );
+    assert_eq!(login_from(&s, "203.0.113.200", &bad_login("ninguem@exemplo.com")).await, 429);
 }
 
 #[tokio::test]
@@ -91,10 +69,7 @@ async fn attacked_account_still_accepts_the_owner_with_only_a_delay() {
     // Atacantes em vários IPs erram a senha do dono.
     for i in 0..6 {
         let from = format!("192.0.2.{i}");
-        assert_eq!(
-            login_from(&s, &from, &bad_login("dono@exemplo.com")).await,
-            401
-        );
+        assert_eq!(login_from(&s, &from, &bad_login("dono@exemplo.com")).await, 401);
     }
     let derived = kdf::derive(
         &SecretString::from(PASSWORD),
@@ -107,23 +82,13 @@ async fn attacked_account_still_accepts_the_owner_with_only_a_delay() {
     let good = LoginRequest {
         email: "dono@exemplo.com".into(),
         auth_secret: derived.auth.expose().to_vec(),
-        device: DeviceInfo {
-            name: "casa".into(),
-            kind: "desktop".into(),
-        },
+        device: DeviceInfo { name: "casa".into(), kind: "desktop".into() },
     };
     let start = Instant::now();
-    assert_eq!(
-        login_from(&s, "198.51.100.50", &good).await,
-        200,
-        "a conta nunca é bloqueada"
-    );
+    assert_eq!(login_from(&s, "198.51.100.50", &good).await, 200, "a conta nunca é bloqueada");
     let waited = start.elapsed();
     // 6 falhas → 2 s de atraso, nunca mais de 5 s.
-    assert!(
-        waited.as_millis() >= 1900 && waited.as_secs() < 6,
-        "{waited:?}"
-    );
+    assert!(waited.as_millis() >= 1900 && waited.as_secs() < 6, "{waited:?}");
     // O sucesso zera o contador: o próximo login não espera.
     let start = Instant::now();
     assert_eq!(login_from(&s, "198.51.100.50", &good).await, 200);

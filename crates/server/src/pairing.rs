@@ -5,8 +5,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use omapasswd_proto::api::{
-    PairingCreateRequest, PairingCreateResponse, PairingFetchRequest, PairingFetchResponse,
-    PairingOfferResponse, PairingRequestBody, PairingResponseBody, PairingStatus,
+    PairingCreateRequest, PairingCreateResponse, PairingFetchRequest, PairingFetchResponse, PairingOfferResponse,
+    PairingRequestBody, PairingResponseBody, PairingStatus,
 };
 
 use crate::AppState;
@@ -24,9 +24,7 @@ pub async fn create(
     Json(req): Json<PairingCreateRequest>,
 ) -> ApiResult<Json<PairingCreateResponse>> {
     if req.offer.len() != omapasswd_core::crypto::kem::PUBLIC_KEY_SIZE {
-        return Err(ApiError::BadRequest(
-            "chave efêmera com tamanho errado".into(),
-        ));
+        return Err(ApiError::BadRequest("chave efêmera com tamanho errado".into()));
     }
     let pairing_id = auth::new_id()?;
     let client = state.pool.get().await?;
@@ -36,10 +34,7 @@ pub async fn create(
             &[&pairing_id, &auth.account_id, &req.offer, &(PAIRING_TTL_SECS as f64)],
         )
         .await?;
-    Ok(Json(PairingCreateResponse {
-        pairing_id,
-        expires_in: PAIRING_TTL_SECS,
-    }))
+    Ok(Json(PairingCreateResponse { pairing_id, expires_in: PAIRING_TTL_SECS }))
 }
 
 /// `GET /v1/pairings/{id}/offer` (sem autenticação: o dispositivo novo ainda não tem sessão).
@@ -48,9 +43,7 @@ pub async fn offer(
     ClientIp(ip): ClientIp,
     Path(id): Path<String>,
 ) -> ApiResult<Json<PairingOfferResponse>> {
-    state
-        .limiter
-        .hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
+    state.limiter.hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
     let client = state.pool.get().await?;
     let row = client
         .query_opt(
@@ -69,9 +62,7 @@ pub async fn request(
     Path(id): Path<String>,
     Json(body): Json<PairingRequestBody>,
 ) -> ApiResult<StatusCode> {
-    state
-        .limiter
-        .hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
+    state.limiter.hit(&format!("anon:{ip}"), ratelimit::ANONYMOUS)?;
     if body.request.len() > 2048 || body.fetch_token.len() < 32 {
         return Err(ApiError::BadRequest("pedido inválido".into()));
     }
@@ -88,17 +79,10 @@ pub async fn request(
     }
     // Distingue "já usado" de "não existe/expirou" só para quem já sabe o id.
     let used = client
-        .query_opt(
-            "SELECT 1 FROM pairings WHERE pairing_id = $1 AND request IS NOT NULL",
-            &[&id],
-        )
+        .query_opt("SELECT 1 FROM pairings WHERE pairing_id = $1 AND request IS NOT NULL", &[&id])
         .await?
         .is_some();
-    Err(if used {
-        ApiError::Conflict("pareamento já usado".into())
-    } else {
-        ApiError::NotFound
-    })
+    Err(if used { ApiError::Conflict("pareamento já usado".into()) } else { ApiError::NotFound })
 }
 
 /// `GET /v1/pairings/{id}`: o dispositivo logado espera o pedido.
@@ -109,12 +93,13 @@ pub async fn status(
 ) -> ApiResult<Json<PairingStatus>> {
     let client = state.pool.get().await?;
     let row = client
-        .query_opt("SELECT request FROM pairings WHERE pairing_id = $1 AND account_id = $2 AND expires_at > now()", &[&id, &auth.account_id])
+        .query_opt(
+            "SELECT request FROM pairings WHERE pairing_id = $1 AND account_id = $2 AND expires_at > now()",
+            &[&id, &auth.account_id],
+        )
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(PairingStatus {
-        request: row.get(0),
-    }))
+    Ok(Json(PairingStatus { request: row.get(0) }))
 }
 
 /// `POST /v1/pairings/{id}/response`: a carga cifrada para o dispositivo novo.
@@ -132,11 +117,7 @@ pub async fn respond(
             &[&id, &auth.account_id, &body.response],
         )
         .await?;
-    if n == 1 {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::NotFound)
-    }
+    if n == 1 { Ok(StatusCode::NO_CONTENT) } else { Err(ApiError::NotFound) }
 }
 
 /// `POST /v1/pairings/{id}/fetch`: entrega a resposta uma vez só e apaga o pareamento.
@@ -146,9 +127,7 @@ pub async fn fetch(
     Path(id): Path<String>,
     Json(body): Json<PairingFetchRequest>,
 ) -> ApiResult<Json<PairingFetchResponse>> {
-    state
-        .limiter
-        .hit(&format!("pairing-fetch:{ip}"), ratelimit::POLLING)?;
+    state.limiter.hit(&format!("pairing-fetch:{ip}"), ratelimit::POLLING)?;
     let client = state.pool.get().await?;
     let row = client
         .query_opt(

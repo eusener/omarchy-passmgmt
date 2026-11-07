@@ -125,18 +125,13 @@ impl MemberEntry {
             op,
             signature: vec![],
         };
-        e.signature = key
-            .sign(Purpose::MemberLog, &e.message())?
-            .as_bytes()
-            .to_vec();
+        e.signature = key.sign(Purpose::MemberLog, &e.message())?.as_bytes().to_vec();
         Ok(e)
     }
 
     fn check_signature(&self, key: &SigningPublicKey) -> Result<(), LogError> {
-        let sig = CompositeSignature::from_bytes(&self.signature)
-            .map_err(|_| LogError::BadSignature(self.seq))?;
-        key.verify(Purpose::MemberLog, &self.message(), &sig)
-            .map_err(|_| LogError::BadSignature(self.seq))
+        let sig = CompositeSignature::from_bytes(&self.signature).map_err(|_| LogError::BadSignature(self.seq))?;
+        key.verify(Purpose::MemberLog, &self.message(), &sig).map_err(|_| LogError::BadSignature(self.seq))
     }
 }
 
@@ -169,10 +164,7 @@ impl MemberState {
     }
 
     pub fn managers(&self) -> impl Iterator<Item = &String> {
-        self.members
-            .iter()
-            .filter(|(_, m)| m.permission == Permission::Manage)
-            .map(|(id, _)| id)
+        self.members.iter().filter(|(_, m)| m.permission == Permission::Manage).map(|(id, _)| id)
     }
 
     /// O membro de escrita mais antigo (quem pode se promover se o cofre ficar órfão).
@@ -217,17 +209,13 @@ impl MemberLog {
     ) -> Result<Self, LogError> {
         let first = entries.first().ok_or(LogError::Invalid(0, "log vazio"))?;
         let MemberOp::Create { sign_key, kem_key } = &first.op else {
-            return Err(LogError::Invalid(
-                0,
-                "a primeira entrada precisa ser a criação",
-            ));
+            return Err(LogError::Invalid(0, "a primeira entrada precisa ser a criação"));
         };
         if first.seq != 0 || first.prev_hash != [0; 32] {
             return Err(LogError::Chain(0));
         }
         let known = creator_key(&first.author).ok_or(LogError::UnknownCreator)?;
-        let declared =
-            SigningPublicKey::from_bytes(sign_key).map_err(|_| LogError::Invalid(0, "chave"))?;
+        let declared = SigningPublicKey::from_bytes(sign_key).map_err(|_| LogError::Invalid(0, "chave"))?;
         if declared != known {
             return Err(LogError::UnknownCreator);
         }
@@ -235,12 +223,7 @@ impl MemberLog {
         let mut members = HashMap::new();
         members.insert(
             first.author.clone(),
-            Member {
-                permission: Permission::Manage,
-                sign_key: known,
-                kem_key: kem_key.clone(),
-                added_seq: 0,
-            },
+            Member { permission: Permission::Manage, sign_key: known, kem_key: kem_key.clone(), added_seq: 0 },
         );
         let mut log = MemberLog {
             states: vec![MemberState {
@@ -263,46 +246,29 @@ impl MemberLog {
     /// Verifica e acrescenta uma entrada nova ao final.
     pub fn append(&mut self, e: MemberEntry) -> Result<(), LogError> {
         let prev = self.current().clone();
-        if e.vault_id != prev.vault_id
-            || e.seq != prev.head_seq + 1
-            || e.prev_hash != prev.head_hash
-        {
+        if e.vault_id != prev.vault_id || e.seq != prev.head_seq + 1 || e.prev_hash != prev.head_hash {
             return Err(LogError::Chain(e.seq));
         }
         if e.item_head_seq < prev.effective_after_item_seq {
             return Err(LogError::Invalid(e.seq, "cabeça do log de itens voltou"));
         }
-        let author = prev
-            .members
-            .get(&e.author)
-            .ok_or(LogError::NotAllowed(e.seq))?;
+        let author = prev.members.get(&e.author).ok_or(LogError::NotAllowed(e.seq))?;
         e.check_signature(&author.sign_key)?;
         let mut next = prev.clone();
         let is_manager = author.permission == Permission::Manage;
         match &e.op {
             MemberOp::Create { .. } => return Err(LogError::Invalid(e.seq, "criação repetida")),
-            MemberOp::AddMember {
-                account_id,
-                permission,
-                sign_key,
-                kem_key,
-            } => {
+            MemberOp::AddMember { account_id, permission, sign_key, kem_key } => {
                 if !is_manager {
                     return Err(LogError::NotAllowed(e.seq));
                 }
                 if next.members.contains_key(account_id) {
                     return Err(LogError::Invalid(e.seq, "membro já existe"));
                 }
-                let sign_key = SigningPublicKey::from_bytes(sign_key)
-                    .map_err(|_| LogError::Invalid(e.seq, "chave"))?;
+                let sign_key = SigningPublicKey::from_bytes(sign_key).map_err(|_| LogError::Invalid(e.seq, "chave"))?;
                 next.members.insert(
                     account_id.clone(),
-                    Member {
-                        permission: *permission,
-                        sign_key,
-                        kem_key: kem_key.clone(),
-                        added_seq: e.seq,
-                    },
+                    Member { permission: *permission, sign_key, kem_key: kem_key.clone(), added_seq: e.seq },
                 );
             }
             MemberOp::RemoveMember { account_id } => {
@@ -313,17 +279,12 @@ impl MemberLog {
                     return Err(LogError::Invalid(e.seq, "membro inexistente"));
                 }
             }
-            MemberOp::SetPermission {
-                account_id,
-                permission,
-            } => {
+            MemberOp::SetPermission { account_id, permission } => {
                 if !is_manager {
                     return Err(LogError::NotAllowed(e.seq));
                 }
-                next.members
-                    .get_mut(account_id)
-                    .ok_or(LogError::Invalid(e.seq, "membro inexistente"))?
-                    .permission = *permission;
+                next.members.get_mut(account_id).ok_or(LogError::Invalid(e.seq, "membro inexistente"))?.permission =
+                    *permission;
             }
             MemberOp::RotateEpoch { epoch, .. } => {
                 if !is_manager {
@@ -338,10 +299,7 @@ impl MemberLog {
                 if prev.managers().next().is_some() || prev.oldest_writer() != Some(&e.author) {
                     return Err(LogError::NotAllowed(e.seq));
                 }
-                next.members
-                    .get_mut(&e.author)
-                    .expect("autor é membro")
-                    .permission = Permission::Manage;
+                next.members.get_mut(&e.author).expect("autor é membro").permission = Permission::Manage;
             }
         }
         next.head_seq = e.seq;
@@ -367,19 +325,12 @@ impl MemberLog {
     /// O estado que vale para a entrada de item de sequência `item_seq`: o
     /// último cujo `effective_after_item_seq` é menor que ela.
     pub fn state_for_item(&self, item_seq: u64) -> &MemberState {
-        self.states
-            .iter()
-            .rev()
-            .find(|s| s.effective_after_item_seq < item_seq)
-            .unwrap_or(&self.states[0])
+        self.states.iter().rev().find(|s| s.effective_after_item_seq < item_seq).unwrap_or(&self.states[0])
     }
 
     /// A sequência de item a partir da qual a época `epoch` passou a valer.
     pub fn epoch_started_after(&self, epoch: u32) -> Option<u64> {
-        self.states
-            .iter()
-            .find(|s| s.epoch == epoch)
-            .map(|s| s.effective_after_item_seq)
+        self.states.iter().find(|s| s.epoch == epoch).map(|s| s.effective_after_item_seq)
     }
 
     /// Cadeias de época (`RotateEpoch.chain`) por número de época.
@@ -405,10 +356,7 @@ pub(crate) mod tests {
 
     impl Person {
         pub fn new(id: &str) -> Self {
-            Self {
-                id: id.into(),
-                key: SigningSecretKey::generate().unwrap(),
-            }
+            Self { id: id.into(), key: SigningSecretKey::generate().unwrap() }
         }
 
         pub fn pk(&self) -> Vec<u8> {
@@ -432,52 +380,26 @@ pub(crate) mod tests {
                 &owner.id,
                 0,
                 0,
-                MemberOp::Create {
-                    sign_key: owner.pk(),
-                    kem_key: vec![1],
-                },
+                MemberOp::Create { sign_key: owner.pk(), kem_key: vec![1] },
             )
             .unwrap();
-            Self {
-                entries: vec![e],
-                item_head: 0,
-            }
+            Self { entries: vec![e], item_head: 0 }
         }
 
         pub fn push(&mut self, by: &Person, op: MemberOp) -> &MemberEntry {
             let last = self.entries.last().unwrap();
-            let e = MemberEntry::sign(
-                &by.key,
-                "v",
-                last.seq + 1,
-                last.hash(),
-                &by.id,
-                0,
-                self.item_head,
-                op,
-            )
-            .unwrap();
+            let e = MemberEntry::sign(&by.key, "v", last.seq + 1, last.hash(), &by.id, 0, self.item_head, op).unwrap();
             self.entries.push(e);
             self.entries.last().unwrap()
         }
     }
 
     pub fn keys<'a>(people: &'a [&'a Person]) -> impl Fn(&str) -> Option<SigningPublicKey> + 'a {
-        move |id| {
-            people
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.key.public_key())
-        }
+        move |id| people.iter().find(|p| p.id == id).map(|p| p.key.public_key())
     }
 
     fn add(p: &Person, perm: Permission) -> MemberOp {
-        MemberOp::AddMember {
-            account_id: p.id.clone(),
-            permission: perm,
-            sign_key: p.pk(),
-            kem_key: vec![2],
-        }
+        MemberOp::AddMember { account_id: p.id.clone(), permission: perm, sign_key: p.pk(), kem_key: vec![2] }
     }
 
     #[test]
@@ -486,26 +408,9 @@ pub(crate) mod tests {
         let mut b = Builder::create(&ana);
         b.push(&ana, add(&bia, Permission::Write));
         b.push(&ana, add(&caio, Permission::Read));
-        b.push(
-            &ana,
-            MemberOp::SetPermission {
-                account_id: "caio".into(),
-                permission: Permission::Write,
-            },
-        );
-        b.push(
-            &ana,
-            MemberOp::RemoveMember {
-                account_id: "bia".into(),
-            },
-        );
-        b.push(
-            &ana,
-            MemberOp::RotateEpoch {
-                epoch: 1,
-                chain: vec![],
-            },
-        );
+        b.push(&ana, MemberOp::SetPermission { account_id: "caio".into(), permission: Permission::Write });
+        b.push(&ana, MemberOp::RemoveMember { account_id: "bia".into() });
+        b.push(&ana, MemberOp::RotateEpoch { epoch: 1, chain: vec![] });
         let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
         let s = log.current();
         assert_eq!(s.permission("ana"), Some(Permission::Manage));
@@ -522,10 +427,7 @@ pub(crate) mod tests {
         b.push(&ana, add(&bia, Permission::Write));
         let eve = Person::new("eve");
         b.push(&bia, add(&eve, Permission::Manage));
-        assert_eq!(
-            MemberLog::verify(&b.entries, keys(&[&ana])).err(),
-            Some(LogError::NotAllowed(2))
-        );
+        assert_eq!(MemberLog::verify(&b.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(2)));
     }
 
     #[test]
@@ -533,22 +435,13 @@ pub(crate) mod tests {
         let (ana, eve) = (Person::new("ana"), Person::new("eve"));
         let mut b = Builder::create(&ana);
         // O servidor assina com uma chave qualquer, fingindo ser a Ana.
-        let fake = Person {
-            id: "ana".into(),
-            key: SigningSecretKey::generate().unwrap(),
-        };
+        let fake = Person { id: "ana".into(), key: SigningSecretKey::generate().unwrap() };
         b.push(&fake, add(&eve, Permission::Write));
-        assert_eq!(
-            MemberLog::verify(&b.entries, keys(&[&ana])).err(),
-            Some(LogError::BadSignature(1))
-        );
+        assert_eq!(MemberLog::verify(&b.entries, keys(&[&ana])).err(), Some(LogError::BadSignature(1)));
         // E uma conta que não é membro não assina nada.
         let mut b = Builder::create(&ana);
         b.push(&eve, add(&eve, Permission::Manage));
-        assert_eq!(
-            MemberLog::verify(&b.entries, keys(&[&ana])).err(),
-            Some(LogError::NotAllowed(1))
-        );
+        assert_eq!(MemberLog::verify(&b.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(1)));
     }
 
     #[test]
@@ -556,27 +449,15 @@ pub(crate) mod tests {
         let (ana, bia) = (Person::new("ana"), Person::new("bia"));
         let mut b = Builder::create(&ana);
         b.push(&ana, add(&bia, Permission::Write));
-        b.push(
-            &ana,
-            MemberOp::SetPermission {
-                account_id: "bia".into(),
-                permission: Permission::Read,
-            },
-        );
+        b.push(&ana, MemberOp::SetPermission { account_id: "bia".into(), permission: Permission::Read });
         let mut skipped = b.entries.clone();
         skipped.remove(1);
-        assert!(matches!(
-            MemberLog::verify(&skipped, keys(&[&ana])),
-            Err(LogError::Chain(_))
-        ));
+        assert!(matches!(MemberLog::verify(&skipped, keys(&[&ana])), Err(LogError::Chain(_))));
         let mut tampered = b.entries.clone();
         tampered[1].timestamp = 99;
         assert!(MemberLog::verify(&tampered, keys(&[&ana])).is_err());
         // Cofre "criado" por uma chave que o cliente não conhece.
-        assert_eq!(
-            MemberLog::verify(&b.entries, keys(&[&bia])).err(),
-            Some(LogError::UnknownCreator)
-        );
+        assert_eq!(MemberLog::verify(&b.entries, keys(&[&bia])).err(), Some(LogError::UnknownCreator));
     }
 
     #[test]
@@ -586,32 +467,15 @@ pub(crate) mod tests {
         b.push(&ana, add(&bia, Permission::Write));
         b.push(&ana, add(&caio, Permission::Write));
         // Com a Ana ainda gerente, ninguém se promove.
-        let mut early = Builder {
-            entries: b.entries.clone(),
-            item_head: 0,
-        };
+        let mut early = Builder { entries: b.entries.clone(), item_head: 0 };
         early.push(&bia, MemberOp::PromoteOnOrphan);
-        assert_eq!(
-            MemberLog::verify(&early.entries, keys(&[&ana])).err(),
-            Some(LogError::NotAllowed(3))
-        );
+        assert_eq!(MemberLog::verify(&early.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(3)));
 
         // A Ana sai (o gerente se remove); só a Bia, a mais antiga, pode se promover.
-        b.push(
-            &ana,
-            MemberOp::RemoveMember {
-                account_id: "ana".into(),
-            },
-        );
-        let mut wrong = Builder {
-            entries: b.entries.clone(),
-            item_head: 0,
-        };
+        b.push(&ana, MemberOp::RemoveMember { account_id: "ana".into() });
+        let mut wrong = Builder { entries: b.entries.clone(), item_head: 0 };
         wrong.push(&caio, MemberOp::PromoteOnOrphan);
-        assert_eq!(
-            MemberLog::verify(&wrong.entries, keys(&[&ana])).err(),
-            Some(LogError::NotAllowed(4))
-        );
+        assert_eq!(MemberLog::verify(&wrong.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(4)));
         b.push(&bia, MemberOp::PromoteOnOrphan);
         let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
         assert_eq!(log.current().permission("bia"), Some(Permission::Manage));
@@ -624,35 +488,15 @@ pub(crate) mod tests {
         b.item_head = 3;
         b.push(&ana, add(&bia, Permission::Write)); // vale para itens > 3
         b.item_head = 10;
-        b.push(
-            &ana,
-            MemberOp::RemoveMember {
-                account_id: "bia".into(),
-            },
-        ); // vale para itens > 10
+        b.push(&ana, MemberOp::RemoveMember { account_id: "bia".into() }); // vale para itens > 10
         let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
         assert_eq!(log.state_for_item(2).permission("bia"), None);
-        assert_eq!(
-            log.state_for_item(4).permission("bia"),
-            Some(Permission::Write)
-        );
-        assert_eq!(
-            log.state_for_item(10).permission("bia"),
-            Some(Permission::Write)
-        );
+        assert_eq!(log.state_for_item(4).permission("bia"), Some(Permission::Write));
+        assert_eq!(log.state_for_item(10).permission("bia"), Some(Permission::Write));
         assert_eq!(log.state_for_item(11).permission("bia"), None);
         // A cabeça do log de itens não pode voltar.
         b.item_head = 5;
-        b.push(
-            &ana,
-            MemberOp::RotateEpoch {
-                epoch: 1,
-                chain: vec![],
-            },
-        );
-        assert!(matches!(
-            MemberLog::verify(&b.entries, keys(&[&ana])),
-            Err(LogError::Invalid(3, _))
-        ));
+        b.push(&ana, MemberOp::RotateEpoch { epoch: 1, chain: vec![] });
+        assert!(matches!(MemberLog::verify(&b.entries, keys(&[&ana])), Err(LogError::Invalid(3, _))));
     }
 }

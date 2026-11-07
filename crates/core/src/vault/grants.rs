@@ -41,9 +41,7 @@ pub enum GrantError {
     WrongTarget,
     #[error("a época {0} não existe no log de membros verificado")]
     UnknownEpoch(u32),
-    #[error(
-        "o concedente não era gerente quando a época vigorava, ou o destinatário não era membro"
-    )]
+    #[error("o concedente não era gerente quando a época vigorava, ou o destinatário não era membro")]
     NotAuthorized,
     #[error("assinatura da entrega inválida")]
     BadSignature,
@@ -53,13 +51,9 @@ pub enum GrantError {
 
 fn message(vault_id: &str, epoch: u32, recipient: &str, granter: &str, wrapped: &[u8]) -> Vec<u8> {
     let mut m = Vec::new();
-    for p in [
-        vault_id.as_bytes(),
-        &epoch.to_be_bytes(),
-        recipient.as_bytes(),
-        granter.as_bytes(),
-        &Sha256::digest(wrapped),
-    ] {
+    for p in
+        [vault_id.as_bytes(), &epoch.to_be_bytes(), recipient.as_bytes(), granter.as_bytes(), &Sha256::digest(wrapped)]
+    {
         m.extend_from_slice(&(p.len() as u32).to_be_bytes());
         m.extend_from_slice(p);
     }
@@ -84,10 +78,7 @@ impl VaultGrant {
             key,
         )?;
         let signature = granter_key
-            .sign(
-                Purpose::VaultKeyGrant,
-                &message(vault_id, epoch, recipient, granter, &wrapped),
-            )?
+            .sign(Purpose::VaultKeyGrant, &message(vault_id, epoch, recipient, granter, &wrapped))?
             .as_bytes()
             .to_vec();
         Ok(Self {
@@ -101,20 +92,11 @@ impl VaultGrant {
     }
 
     /// Confere a entrega contra o log verificado e abre a chave.
-    pub fn accept(
-        &self,
-        log: &MemberLog,
-        me: &str,
-        my_kem: &XWingSecretKey,
-    ) -> Result<SymmetricKey, GrantError> {
+    pub fn accept(&self, log: &MemberLog, me: &str, my_kem: &XWingSecretKey) -> Result<SymmetricKey, GrantError> {
         if self.recipient != me || self.vault_id != log.current().vault_id {
             return Err(GrantError::WrongTarget);
         }
-        let states: Vec<_> = log
-            .states()
-            .iter()
-            .filter(|s| s.epoch == self.epoch)
-            .collect();
+        let states: Vec<_> = log.states().iter().filter(|s| s.epoch == self.epoch).collect();
         if states.is_empty() {
             return Err(GrantError::UnknownEpoch(self.epoch));
         }
@@ -126,18 +108,11 @@ impl VaultGrant {
             })
             .ok_or(GrantError::NotAuthorized)?;
         let granter_key = &state.members[&self.granter].sign_key;
-        let sig = CompositeSignature::from_bytes(&self.signature)
-            .map_err(|_| GrantError::BadSignature)?;
+        let sig = CompositeSignature::from_bytes(&self.signature).map_err(|_| GrantError::BadSignature)?;
         granter_key
             .verify(
                 Purpose::VaultKeyGrant,
-                &message(
-                    &self.vault_id,
-                    self.epoch,
-                    &self.recipient,
-                    &self.granter,
-                    &self.wrapped,
-                ),
+                &message(&self.vault_id, self.epoch, &self.recipient, &self.granter, &self.wrapped),
                 &sig,
             )
             .map_err(|_| GrantError::BadSignature)?;
@@ -181,19 +156,14 @@ pub fn unwind_epochs(
     let mut current = key;
     let mut e = epoch;
     while e > 0 {
-        let chain = chains
-            .get(&e)
-            .ok_or(CryptoError::Format("cadeia de época ausente"))?;
+        let chain = chains.get(&e).ok_or(CryptoError::Format("cadeia de época ausente"))?;
         let prev = Envelope::from_bytes(chain.clone()).open(
             &current,
             Purpose::EpochChain,
             &[vault_id.as_bytes(), &e.to_be_bytes()],
         )?;
-        let prev_key = SymmetricKey::from_bytes(
-            prev.as_slice()
-                .try_into()
-                .map_err(|_| CryptoError::Format("chave de época"))?,
-        );
+        let prev_key =
+            SymmetricKey::from_bytes(prev.as_slice().try_into().map_err(|_| CryptoError::Format("chave de época"))?);
         out.insert(e, current);
         current = prev_key;
         e -= 1;
@@ -215,10 +185,7 @@ mod tests {
 
     impl Account {
         fn new(id: &str) -> Self {
-            Self {
-                p: Person::new(id),
-                kem: XWingSecretKey::generate().unwrap(),
-            }
+            Self { p: Person::new(id), kem: XWingSecretKey::generate().unwrap() }
         }
         fn add_op(&self, perm: Permission) -> MemberOp {
             MemberOp::AddMember {
@@ -236,16 +203,7 @@ mod tests {
         let b = Builder::create(&ana.p);
         let log = MemberLog::verify(&b.entries, keys(&[&ana.p])).unwrap();
         let key = SymmetricKey::generate().unwrap();
-        let g = VaultGrant::issue(
-            &ana.p.key,
-            "ana",
-            "ana",
-            &ana.kem.public_key(),
-            "v",
-            0,
-            &key,
-        )
-        .unwrap();
+        let g = VaultGrant::issue(&ana.p.key, "ana", "ana", &ana.kem.public_key(), "v", 0, &key).unwrap();
         assert_eq!(g.accept(&log, "ana", &ana.kem).unwrap(), key);
     }
 
@@ -266,10 +224,7 @@ mod tests {
             &SymmetricKey::generate().unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            injected.accept(&log, "ana", &ana.kem).err(),
-            Some(GrantError::UnknownEpoch(1))
-        );
+        assert_eq!(injected.accept(&log, "ana", &ana.kem).err(), Some(GrantError::UnknownEpoch(1)));
         // Mesmo na época 0, sem a assinatura da Ana a entrega é recusada.
         let injected0 = VaultGrant::issue(
             &server.key,
@@ -281,19 +236,12 @@ mod tests {
             &SymmetricKey::generate().unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            injected0.accept(&log, "ana", &ana.kem).err(),
-            Some(GrantError::BadSignature)
-        );
+        assert_eq!(injected0.accept(&log, "ana", &ana.kem).err(), Some(GrantError::BadSignature));
     }
 
     #[test]
     fn grant_from_a_non_manager_is_refused() {
-        let (ana, bia, caio) = (
-            Account::new("ana"),
-            Account::new("bia"),
-            Account::new("caio"),
-        );
+        let (ana, bia, caio) = (Account::new("ana"), Account::new("bia"), Account::new("caio"));
         let mut b = Builder::create(&ana.p);
         b.push(&ana.p, bia.add_op(Permission::Write));
         b.push(&ana.p, caio.add_op(Permission::Read));
@@ -308,10 +256,7 @@ mod tests {
             &SymmetricKey::generate().unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            g.accept(&log, "caio", &caio.kem).err(),
-            Some(GrantError::NotAuthorized)
-        );
+        assert_eq!(g.accept(&log, "caio", &caio.kem).err(), Some(GrantError::NotAuthorized));
         // E entrega para outra pessoa não serve.
         let g = VaultGrant::issue(
             &ana.p.key,
@@ -323,10 +268,7 @@ mod tests {
             &SymmetricKey::generate().unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            g.accept(&log, "caio", &caio.kem).err(),
-            Some(GrantError::WrongTarget)
-        );
+        assert_eq!(g.accept(&log, "caio", &caio.kem).err(), Some(GrantError::WrongTarget));
     }
 
     #[test]
@@ -336,23 +278,13 @@ mod tests {
         let mut keys_by_epoch = vec![SymmetricKey::generate().unwrap()];
         for epoch in 1..=4u32 {
             let k = SymmetricKey::generate().unwrap();
-            let chain =
-                seal_epoch_chain("v", epoch, &k, &keys_by_epoch[epoch as usize - 1]).unwrap();
+            let chain = seal_epoch_chain("v", epoch, &k, &keys_by_epoch[epoch as usize - 1]).unwrap();
             b.push(&ana.p, MemberOp::RotateEpoch { epoch, chain });
             keys_by_epoch.push(k);
         }
         b.push(&ana.p, bia.add_op(Permission::Read));
         let log = MemberLog::verify(&b.entries, keys(&[&ana.p])).unwrap();
-        let g = VaultGrant::issue(
-            &ana.p.key,
-            "ana",
-            "bia",
-            &bia.kem.public_key(),
-            "v",
-            4,
-            &keys_by_epoch[4],
-        )
-        .unwrap();
+        let g = VaultGrant::issue(&ana.p.key, "ana", "bia", &bia.kem.public_key(), "v", 4, &keys_by_epoch[4]).unwrap();
         let k4 = g.accept(&log, "bia", &bia.kem).unwrap();
         let all = unwind_epochs("v", 4, k4, &log.epoch_chains()).unwrap();
         assert_eq!(all.len(), 5);

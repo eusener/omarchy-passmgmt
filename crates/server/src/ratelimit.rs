@@ -33,30 +33,18 @@ impl Cidr {
         let (a, p) = s.split_once('/').unwrap_or((s, ""));
         let addr: IpAddr = a.trim().parse().ok()?;
         let max = if addr.is_ipv4() { 32 } else { 128 };
-        let prefix = if p.is_empty() {
-            max
-        } else {
-            p.trim().parse().ok()?
-        };
+        let prefix = if p.is_empty() { max } else { p.trim().parse().ok()? };
         (prefix <= max).then_some(Self { addr, prefix })
     }
 
     pub fn contains(&self, ip: IpAddr) -> bool {
         match (self.addr, ip) {
             (IpAddr::V4(n), IpAddr::V4(i)) => {
-                let mask = if self.prefix == 0 {
-                    0
-                } else {
-                    u32::MAX << (32 - self.prefix)
-                };
+                let mask = if self.prefix == 0 { 0 } else { u32::MAX << (32 - self.prefix) };
                 u32::from(n) & mask == u32::from(i) & mask
             }
             (IpAddr::V6(n), IpAddr::V6(i)) => {
-                let mask = if self.prefix == 0 {
-                    0
-                } else {
-                    u128::MAX << (128 - self.prefix)
-                };
+                let mask = if self.prefix == 0 { 0 } else { u128::MAX << (128 - self.prefix) };
                 u128::from(n) & mask == u128::from(i) & mask
             }
             _ => false,
@@ -66,10 +54,7 @@ impl Cidr {
 
 /// Lê `TRUSTED_PROXIES` ("172.16.0.0/12, 127.0.0.1").
 pub fn parse_trusted(list: &str) -> Vec<Cidr> {
-    list.split(',')
-        .filter(|s| !s.trim().is_empty())
-        .filter_map(Cidr::parse)
-        .collect()
+    list.split(',').filter(|s| !s.trim().is_empty()).filter_map(Cidr::parse).collect()
 }
 
 /// O IP do cliente: o par TCP, ou, se o par for um proxy confiável, o
@@ -94,19 +79,13 @@ pub struct ClientIp(pub IpAddr);
 impl FromRequestParts<AppState> for ClientIp {
     type Rejection = ApiError;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip())
             .ok_or_else(|| ApiError::Internal("sem endereço do par".into()))?;
-        let xff = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok());
+        let xff = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
         Ok(ClientIp(client_ip(peer, xff, &state.trusted_proxies)))
     }
 }
@@ -165,9 +144,7 @@ impl RateLimiter {
         if let Some(until) = buckets.get(key).and_then(|b| b.blocked_until)
             && until > now
         {
-            return Err(ApiError::TooManyRequests {
-                retry_after_secs: (until - now).as_secs().max(1),
-            });
+            return Err(ApiError::TooManyRequests { retry_after_secs: (until - now).as_secs().max(1) });
         }
         Ok(())
     }
@@ -195,9 +172,7 @@ impl RateLimiter {
             b.strikes += 1;
             b.hits = 0;
             b.window_start = now;
-            return Err(ApiError::TooManyRequests {
-                retry_after_secs: block.as_secs(),
-            });
+            return Err(ApiError::TooManyRequests { retry_after_secs: block.as_secs() });
         }
         Ok(())
     }
@@ -205,10 +180,10 @@ impl RateLimiter {
     /// Esquece buckets velhos, para a memória não crescer.
     pub fn sweep(&self, older_than: Duration) {
         let now = Instant::now();
-        self.buckets.lock().expect("mutex").retain(|_, b| {
-            b.blocked_until.is_some_and(|u| u > now)
-                || now.duration_since(b.window_start) < older_than
-        });
+        self.buckets
+            .lock()
+            .expect("mutex")
+            .retain(|_, b| b.blocked_until.is_some_and(|u| u > now) || now.duration_since(b.window_start) < older_than);
     }
 }
 
@@ -234,27 +209,12 @@ mod tests {
     fn forwarded_for_is_used_only_behind_a_trusted_proxy() {
         let trusted = parse_trusted("172.16.0.0/12, ::1");
         // Par desconfiado: o cabeçalho é ignorado (não dá para forjar).
-        assert_eq!(
-            client_ip(ip("203.0.113.9"), Some("1.2.3.4"), &trusted),
-            ip("203.0.113.9")
-        );
+        assert_eq!(client_ip(ip("203.0.113.9"), Some("1.2.3.4"), &trusted), ip("203.0.113.9"));
         // Par confiável: o endereço mais à direita que não é proxy.
-        assert_eq!(
-            client_ip(ip("172.18.0.2"), Some("1.2.3.4, 198.51.100.7"), &trusted),
-            ip("198.51.100.7")
-        );
-        assert_eq!(
-            client_ip(ip("172.18.0.2"), Some("1.2.3.4, 172.18.0.5"), &trusted),
-            ip("1.2.3.4")
-        );
-        assert_eq!(
-            client_ip(ip("172.18.0.2"), None, &trusted),
-            ip("172.18.0.2")
-        );
-        assert_eq!(
-            client_ip(ip("::1"), Some("2001:db8::1"), &trusted),
-            ip("2001:db8::1")
-        );
+        assert_eq!(client_ip(ip("172.18.0.2"), Some("1.2.3.4, 198.51.100.7"), &trusted), ip("198.51.100.7"));
+        assert_eq!(client_ip(ip("172.18.0.2"), Some("1.2.3.4, 172.18.0.5"), &trusted), ip("1.2.3.4"));
+        assert_eq!(client_ip(ip("172.18.0.2"), None, &trusted), ip("172.18.0.2"));
+        assert_eq!(client_ip(ip("::1"), Some("2001:db8::1"), &trusted), ip("2001:db8::1"));
         assert!(Cidr::parse("10.0.0.0/33").is_none());
     }
 
@@ -271,12 +231,7 @@ mod tests {
             rl.hit("k", limit).unwrap();
         }
         let first = rl.hit("k", limit).unwrap_err();
-        assert!(matches!(
-            first,
-            ApiError::TooManyRequests {
-                retry_after_secs: 10
-            }
-        ));
+        assert!(matches!(first, ApiError::TooManyRequests { retry_after_secs: 10 }));
         assert!(rl.check("k").is_err());
         assert!(rl.check("outro").is_ok());
     }

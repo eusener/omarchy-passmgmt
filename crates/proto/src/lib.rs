@@ -4,3 +4,4 @@
 
 pub mod api;
 pub mod b64;
+pub mod ipc;

@@ -97,10 +97,7 @@ impl Checkpoint {
             timestamp,
             signature: vec![],
         };
-        c.signature = key
-            .sign(Purpose::Checkpoint, &c.message())?
-            .as_bytes()
-            .to_vec();
+        c.signature = key.sign(Purpose::Checkpoint, &c.message())?.as_bytes().to_vec();
         Ok(c)
     }
 }
@@ -120,10 +117,7 @@ pub fn verify_from_checkpoint(
     }
     // Assinado por quem podia escrever naquele ponto.
     let state = members.state_for_item(checkpoint.seq);
-    let author = state
-        .members
-        .get(&checkpoint.author)
-        .ok_or(ItemLogError::NotAllowed(checkpoint.seq))?;
+    let author = state.members.get(&checkpoint.author).ok_or(ItemLogError::NotAllowed(checkpoint.seq))?;
     if author.permission < Permission::Write {
         return Err(ItemLogError::NotAllowed(checkpoint.seq));
     }
@@ -135,14 +129,10 @@ pub fn verify_from_checkpoint(
         .map_err(|_| ItemLogError::BadSignature(checkpoint.seq))?;
 
     // Cada entrada antiga precisa estar na lista assinada e ter sido válida.
-    let listed: HashMap<u64, &CheckpointItem> =
-        checkpoint.items.iter().map(|i| (i.seq, i)).collect();
+    let listed: HashMap<u64, &CheckpointItem> = checkpoint.items.iter().map(|i| (i.seq, i)).collect();
     for (e, envelope) in retained {
         let item = listed.get(&e.seq).ok_or(ItemLogError::Chain(e.seq))?;
-        if e.seq > checkpoint.seq
-            || item.item_id != e.item_id
-            || item.entry_hash != e.hash()
-            || &e.vault_id != vault_id
+        if e.seq > checkpoint.seq || item.item_id != e.item_id || item.entry_hash != e.hash() || &e.vault_id != vault_id
         {
             return Err(ItemLogError::Chain(e.seq));
         }
@@ -150,10 +140,7 @@ pub fn verify_from_checkpoint(
             return Err(ItemLogError::EnvelopeMismatch(e.seq));
         }
         let st = members.state_for_item(e.seq);
-        let a = st
-            .members
-            .get(&e.author)
-            .ok_or(ItemLogError::NotAllowed(e.seq))?;
+        let a = st.members.get(&e.author).ok_or(ItemLogError::NotAllowed(e.seq))?;
         if !e.check_signature(&a.sign_key) {
             return Err(ItemLogError::BadSignature(e.seq));
         }
@@ -182,13 +169,7 @@ mod tests {
     use super::super::members::tests::{Builder, Person, keys};
     use super::*;
 
-    fn entry(
-        by: &Person,
-        seq: u64,
-        prev: [u8; 32],
-        item: &str,
-        deleted: bool,
-    ) -> (ItemEntry, Vec<u8>) {
+    fn entry(by: &Person, seq: u64, prev: [u8; 32], item: &str, deleted: bool) -> (ItemEntry, Vec<u8>) {
         let envelope = format!("env-{item}-{seq}").into_bytes();
         let change = ItemChange {
             vault_id: "v".into(),
@@ -201,10 +182,7 @@ mod tests {
             conflict: false,
             envelope: envelope.clone(),
         };
-        (
-            ItemEntry::sign(&by.key, &change, seq, prev).unwrap(),
-            envelope,
-        )
+        (ItemEntry::sign(&by.key, &change, seq, prev).unwrap(), envelope)
     }
 
     /// 6 entradas: a(1), b(2), a(3), c(4, apagado), a(5) | checkpoint em 5 | b(6).
@@ -212,14 +190,9 @@ mod tests {
         let ana = Person::new("ana");
         let log = MemberLog::verify(&Builder::create(&ana).entries, keys(&[&ana])).unwrap();
         let mut out: Vec<(ItemEntry, Vec<u8>)> = Vec::new();
-        for (seq, item, del) in [
-            (1, "a", false),
-            (2, "b", false),
-            (3, "a", false),
-            (4, "c", true),
-            (5, "a", false),
-            (6, "b", false),
-        ] {
+        for (seq, item, del) in
+            [(1, "a", false), (2, "b", false), (3, "a", false), (4, "c", true), (5, "a", false), (6, "b", false)]
+        {
             let prev = out.last().map(|e| e.0.hash()).unwrap_or([0; 32]);
             out.push(entry(&ana, seq, prev, item, del));
         }
@@ -256,10 +229,7 @@ mod tests {
         let eve = Person::new("eve");
         let fake = Checkpoint::build(&eve.key, "eve", "v", &upto5, 100).unwrap();
         let retained = vec![all[1].clone(), all[4].clone()];
-        assert_eq!(
-            verify_from_checkpoint(&fake, &retained, &all[5..], &log).err(),
-            Some(ItemLogError::NotAllowed(5))
-        );
+        assert_eq!(verify_from_checkpoint(&fake, &retained, &all[5..], &log).err(), Some(ItemLogError::NotAllowed(5)));
         let mut tampered = Checkpoint::build(&ana.key, "ana", "v", &upto5, 100).unwrap();
         tampered.items.retain(|i| i.item_id != "b");
         assert_eq!(

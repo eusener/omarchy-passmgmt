@@ -7,8 +7,8 @@ use omapasswd_core::crypto::device::{DeviceCertificate, DeviceRevocation};
 use omapasswd_core::crypto::kdf;
 use omapasswd_core::crypto::sign::SigningSecretKey;
 use omapasswd_proto::api::{
-    DeviceCertificateBody, DeviceInfo, DeviceSummary, LoginRequest, RevocationList,
-    RevokeDeviceRequest, SessionResponse,
+    DeviceCertificateBody, DeviceInfo, DeviceSummary, LoginRequest, RevocationList, RevokeDeviceRequest,
+    SessionResponse,
 };
 use secrecy::SecretString;
 
@@ -29,10 +29,7 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
         .json(&LoginRequest {
             email: "eu@exemplo.com".into(),
             auth_secret: derived.auth.expose().to_vec(),
-            device: DeviceInfo {
-                name: "notebook".into(),
-                kind: "desktop".into(),
-            },
+            device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
         })
         .send()
         .await
@@ -48,23 +45,12 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
     let mut keys = Vec::new();
     for session in [&home, &laptop] {
         let device_key = SigningSecretKey::generate().unwrap();
-        let cert = DeviceCertificate::issue(
-            account_sign,
-            &account_id,
-            &session.device_id,
-            &device_key.public_key(),
-            1,
-        )
-        .unwrap();
+        let cert = DeviceCertificate::issue(account_sign, &account_id, &session.device_id, &device_key.public_key(), 1)
+            .unwrap();
         let r = client()
-            .put(format!(
-                "{}/v1/devices/{}/certificate",
-                s.base, session.device_id
-            ))
+            .put(format!("{}/v1/devices/{}/certificate", s.base, session.device_id))
             .bearer_auth(&session.session_token)
-            .json(&DeviceCertificateBody {
-                certificate: serde_json::to_vec(&cert).unwrap(),
-            })
+            .json(&DeviceCertificateBody { certificate: serde_json::to_vec(&cert).unwrap() })
             .send()
             .await
             .unwrap();
@@ -73,14 +59,9 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
     }
     // Um dispositivo não publica certificado em nome de outro.
     let r = client()
-        .put(format!(
-            "{}/v1/devices/{}/certificate",
-            s.base, laptop.device_id
-        ))
+        .put(format!("{}/v1/devices/{}/certificate", s.base, laptop.device_id))
         .bearer_auth(&home.session_token)
-        .json(&DeviceCertificateBody {
-            certificate: vec![],
-        })
+        .json(&DeviceCertificateBody { certificate: vec![] })
         .send()
         .await
         .unwrap();
@@ -88,37 +69,17 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
 
     let list = |token: String| {
         let url = format!("{}/v1/devices", s.base);
-        async move {
-            client()
-                .get(url)
-                .bearer_auth(token)
-                .send()
-                .await
-                .unwrap()
-                .json::<Vec<DeviceSummary>>()
-                .await
-                .unwrap()
-        }
+        async move { client().get(url).bearer_auth(token).send().await.unwrap().json::<Vec<DeviceSummary>>().await.unwrap() }
     };
     let devices = list(home.session_token.clone()).await;
     let laptop_cert: DeviceCertificate = serde_json::from_slice(
-        devices
-            .iter()
-            .find(|d| d.device_id == laptop.device_id)
-            .unwrap()
-            .certificate
-            .as_ref()
-            .unwrap(),
+        devices.iter().find(|d| d.device_id == laptop.device_id).unwrap().certificate.as_ref().unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        laptop_cert.verify(&account_pub, &account_id, &[]).unwrap(),
-        keys[1].public_key()
-    );
+    assert_eq!(laptop_cert.verify(&account_pub, &account_id, &[]).unwrap(), keys[1].public_key());
 
     // A casa revoga o notebook com uma revogação assinada pela conta.
-    let revocation =
-        DeviceRevocation::issue(account_sign, &account_id, &laptop.device_id, 2).unwrap();
+    let revocation = DeviceRevocation::issue(account_sign, &account_id, &laptop.device_id, 2).unwrap();
     let r = client()
         .post(format!("{}/v1/devices/{}/revoke", s.base, laptop.device_id))
         .bearer_auth(&home.session_token)
@@ -140,17 +101,8 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
         .json()
         .await
         .unwrap();
-    let revs: Vec<DeviceRevocation> = revs
-        .revocations
-        .iter()
-        .map(|b| serde_json::from_slice(b).unwrap())
-        .collect();
+    let revs: Vec<DeviceRevocation> = revs.revocations.iter().map(|b| serde_json::from_slice(b).unwrap()).collect();
     assert_eq!(revs.len(), 1, "revogação sincronizada");
     assert!(revs[0].verify(&account_pub).is_ok());
-    assert!(
-        laptop_cert
-            .verify(&account_pub, &account_id, &revs)
-            .is_err(),
-        "chave revogada recusada"
-    );
+    assert!(laptop_cert.verify(&account_pub, &account_id, &revs).is_err(), "chave revogada recusada");
 }

@@ -60,11 +60,7 @@ pub fn parse_duration(s: &str) -> Option<u64> {
 }
 
 /// Executa um comando de administração e devolve o texto a imprimir.
-pub async fn run(
-    pool: &Pool,
-    args: &[String],
-    public_url: Option<&str>,
-) -> Result<String, AdminError> {
+pub async fn run(pool: &Pool, args: &[String], public_url: Option<&str>) -> Result<String, AdminError> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let client = pool.get().await?;
     match a.as_slice() {
@@ -75,11 +71,9 @@ pub async fn run(
             while let Some(flag) = it.next() {
                 match *flag {
                     "--ttl" => {
-                        let v = it.next().ok_or_else(|| {
-                            AdminError::Usage("--ttl precisa de um valor (ex.: 7d)".into())
-                        })?;
-                        ttl = parse_duration(v)
-                            .ok_or_else(|| AdminError::Usage(format!("duração inválida: {v}")))?;
+                        let v =
+                            it.next().ok_or_else(|| AdminError::Usage("--ttl precisa de um valor (ex.: 7d)".into()))?;
+                        ttl = parse_duration(v).ok_or_else(|| AdminError::Usage(format!("duração inválida: {v}")))?;
                     }
                     "--note" => note = it.next().map(|s| s.to_string()).unwrap_or_default(),
                     other => return Err(AdminError::Usage(format!("opção desconhecida: {other}"))),
@@ -100,9 +94,7 @@ pub async fn run(
             if invites::revoke(&client, code).await? {
                 Ok("Convite revogado.\n".into())
             } else {
-                Err(AdminError::Usage(
-                    "convite inexistente, já usado ou já revogado".into(),
-                ))
+                Err(AdminError::Usage("convite inexistente, já usado ou já revogado".into()))
             }
         }
         ["account", "list"] => {
@@ -117,10 +109,7 @@ pub async fn run(
                     &[],
                 )
                 .await?;
-            let mut out = format!(
-                "{:<40} {:<10} {:>12}  {}\n",
-                "E-MAIL", "CRIADA", "ARMAZENAM.", "ESTADO"
-            );
+            let mut out = format!("{:<40} {:<10} {:>12}  {}\n", "E-MAIL", "CRIADA", "ARMAZENAM.", "ESTADO");
             for r in &rows {
                 let bytes: rust_decimal_free::Numeric = r.get(3);
                 let _ = writeln!(
@@ -129,11 +118,7 @@ pub async fn run(
                     r.get::<_, String>(0),
                     r.get::<_, String>(1),
                     human_bytes(bytes.0),
-                    if r.get::<_, bool>(2) {
-                        "desativada"
-                    } else {
-                        "ativa"
-                    }
+                    if r.get::<_, bool>(2) { "desativada" } else { "ativa" }
                 );
             }
             Ok(out)
@@ -147,18 +132,9 @@ pub async fn run(
             };
             client.execute(sql, &[&id]).await?;
             if *action == "disable" {
-                client
-                    .execute("DELETE FROM sessions WHERE account_id = $1", &[&id])
-                    .await?;
+                client.execute("DELETE FROM sessions WHERE account_id = $1", &[&id]).await?;
             }
-            Ok(format!(
-                "Conta {}.\n",
-                if *action == "disable" {
-                    "desativada"
-                } else {
-                    "reativada"
-                }
-            ))
+            Ok(format!("Conta {}.\n", if *action == "disable" { "desativada" } else { "reativada" }))
         }
         ["account", "delete", who, "--yes"] => {
             let id = resolve(&client, who).await?;
@@ -167,9 +143,7 @@ pub async fn run(
                 "Conta apagada. Cofres removidos: {solo}. Cofres compartilhados que continuam com os outros membros: {shared}.\n"
             ))
         }
-        ["account", "delete", _] => Err(AdminError::Usage(
-            "apagar uma conta é irreversível; repita com --yes".into(),
-        )),
+        ["account", "delete", _] => Err(AdminError::Usage("apagar uma conta é irreversível; repita com --yes".into())),
         _ => Err(AdminError::Usage(USAGE.into())),
     }
 }
@@ -186,24 +160,15 @@ pub async fn delete_account(pool: &Pool, account_id: &str) -> Result<(u64, u64),
             &[&account_id],
         )
         .await?;
-    let shared = tx
-        .execute(
-            "DELETE FROM vault_members WHERE account_id = $1",
-            &[&account_id],
-        )
-        .await?;
-    tx.execute("DELETE FROM accounts WHERE account_id = $1", &[&account_id])
-        .await?;
+    let shared = tx.execute("DELETE FROM vault_members WHERE account_id = $1", &[&account_id]).await?;
+    tx.execute("DELETE FROM accounts WHERE account_id = $1", &[&account_id]).await?;
     tx.commit().await?;
     Ok((solo, shared))
 }
 
 async fn resolve(client: &deadpool_postgres::Client, who: &str) -> Result<String, AdminError> {
     let row = client
-        .query_opt(
-            "SELECT account_id FROM accounts WHERE account_id = $1 OR email = lower($1)",
-            &[&who],
-        )
+        .query_opt("SELECT account_id FROM accounts WHERE account_id = $1 OR email = lower($1)", &[&who])
         .await?
         .ok_or_else(|| AdminError::NoSuchAccount(who.to_owned()))?;
     Ok(row.get(0))
@@ -225,11 +190,7 @@ fn human_bytes(b: u64) -> String {
         v /= 1024.0;
         u += 1;
     }
-    if u == 0 {
-        format!("{b} B")
-    } else {
-        format!("{v:.1} {}", UNITS[u])
-    }
+    if u == 0 { format!("{b} B") } else { format!("{v:.1} {}", UNITS[u]) }
 }
 
 /// Lê `numeric` do PostgreSQL (resultado de `sum`) sem depender de um crate
@@ -240,10 +201,7 @@ mod rust_decimal_free {
     pub struct Numeric(pub u64);
 
     impl<'a> FromSql<'a> for Numeric {
-        fn from_sql(
-            _: &Type,
-            raw: &'a [u8],
-        ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        fn from_sql(_: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
             // Formato binário do numeric: ndigits, weight, sign, dscale, dígitos base 10000.
             if raw.len() < 8 {
                 return Err("numeric curto".into());

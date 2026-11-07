@@ -6,3 +6,31 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+futures-util = "0.3.34"
+libc = "0.2.191"
+omapasswd-core = { version = "0.1.0", path = "../core" }
+omapasswd-proto = { version = "0.1.0", path = "../proto" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
+secrecy = { version = "0.10.3", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }
+zeroize = "1.9.1"
+
+[dev-dependencies]
+axum = "0.8.9"
+deadpool-postgres = "0.14.2"
+hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "service"] }
+omapasswd-server = { path = "../server" }
+rcgen = "0.14.10"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+secrecy = "0.10.3"
+tempfile = "3.27.0"
+tokio-postgres = "0.7.18"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }

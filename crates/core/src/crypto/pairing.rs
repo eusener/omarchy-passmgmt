@@ -64,20 +64,14 @@ impl QrData {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let body = text
-            .trim()
-            .strip_prefix(QR_PREFIX)
-            .ok_or(CryptoError::Input(
-                "QR que não é de pareamento do omapasswd",
-            ))?;
+        let body =
+            text.trim().strip_prefix(QR_PREFIX).ok_or(CryptoError::Input("QR que não é de pareamento do omapasswd"))?;
         let parts: Vec<&str> = body.split('|').collect();
         let [server_url, pairing_id, hash, secret] = parts.as_slice() else {
             return Err(CryptoError::Input("QR de pareamento malformado"));
         };
         let decode32 = |s: &str| -> Result<[u8; 32]> {
-            unb64(s)
-                .and_then(|v| v.try_into().ok())
-                .ok_or(CryptoError::Input("QR de pareamento malformado"))
+            unb64(s).and_then(|v| v.try_into().ok()).ok_or(CryptoError::Input("QR de pareamento malformado"))
         };
         if !server_url.starts_with("https://")
             && !server_url.starts_with("http://localhost")
@@ -102,10 +96,7 @@ pub struct Offer {
 
 impl Offer {
     pub fn create() -> Result<Self> {
-        Ok(Self {
-            secret: XWingSecretKey::generate()?,
-            link_secret: Zeroizing::new(random_array()?),
-        })
+        Ok(Self { secret: XWingSecretKey::generate()?, link_secret: Zeroizing::new(random_array()?) })
     }
 
     /// Chave pública efêmera, enviada ao servidor.
@@ -135,21 +126,9 @@ impl Offer {
     }
 
     /// Cifra a carga (Secret Key, e-mail, conta) para o dispositivo novo.
-    pub fn seal_payload(
-        key: &SymmetricKey,
-        pairing_id: &str,
-        payload: &PairingPayload,
-    ) -> Result<Vec<u8>> {
-        let json =
-            Zeroizing::new(serde_json::to_vec(payload).map_err(|_| CryptoError::Format("carga"))?);
-        Ok(Envelope::seal(
-            key,
-            Purpose::DeviceLink,
-            &[pairing_id.as_bytes()],
-            &json,
-            Padding::Bucket256,
-        )?
-        .into_bytes())
+    pub fn seal_payload(key: &SymmetricKey, pairing_id: &str, payload: &PairingPayload) -> Result<Vec<u8>> {
+        let json = Zeroizing::new(serde_json::to_vec(payload).map_err(|_| CryptoError::Format("carga"))?);
+        Ok(Envelope::seal(key, Purpose::DeviceLink, &[pairing_id.as_bytes()], &json, Padding::Bucket256)?.into_bytes())
     }
 }
 
@@ -184,13 +163,7 @@ impl NewDevice {
         let mac = request_mac(&qr.link_secret, &qr.pairing_id, ct.as_bytes());
         let mut request = ct.as_bytes().to_vec();
         request.extend_from_slice(&mac);
-        Ok((
-            request,
-            NewDevice {
-                key,
-                pairing_id: qr.pairing_id.clone(),
-            },
-        ))
+        Ok((request, NewDevice { key, pairing_id: qr.pairing_id.clone() }))
     }
 
     pub fn open_payload(&self, response: &[u8]) -> Result<PairingPayload> {
@@ -199,26 +172,19 @@ impl NewDevice {
             Purpose::DeviceLink,
             &[self.pairing_id.as_bytes()],
         )?;
-        serde_json::from_slice(&plain)
-            .map_err(|_| CryptoError::Format("carga de pareamento inválida"))
+        serde_json::from_slice(&plain).map_err(|_| CryptoError::Format("carga de pareamento inválida"))
     }
 }
 
 fn split_request(request: &[u8]) -> Result<(XWingCiphertext, &[u8])> {
     if request.len() != CIPHERTEXT_SIZE + 32 {
-        return Err(CryptoError::Format(
-            "pedido de pareamento com tamanho errado",
-        ));
+        return Err(CryptoError::Format("pedido de pareamento com tamanho errado"));
     }
-    Ok((
-        XWingCiphertext::from_bytes(&request[..CIPHERTEXT_SIZE])?,
-        &request[CIPHERTEXT_SIZE..],
-    ))
+    Ok((XWingCiphertext::from_bytes(&request[..CIPHERTEXT_SIZE])?, &request[CIPHERTEXT_SIZE..]))
 }
 
 fn request_mac(link_secret: &[u8; 32], pairing_id: &str, ct: &[u8]) -> [u8; 32] {
-    let mut mac =
-        <Hmac<Sha256> as KeyInit>::new_from_slice(link_secret).expect("HMAC aceita qualquer chave");
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(link_secret).expect("HMAC aceita qualquer chave");
     mac.update(b"omapasswd/v1/device-link/request");
     mac.update(&(pairing_id.len() as u32).to_be_bytes());
     mac.update(pairing_id.as_bytes());
@@ -234,15 +200,8 @@ fn derive_link_key(
 ) -> Result<SymmetricKey> {
     let hk = Hkdf::<Sha256>::new(Some(link_secret), ss);
     let mut k = Zeroizing::new([0u8; 32]);
-    hk.expand_multi_info(
-        &[
-            b"omapasswd/v1/device-link",
-            pairing_id.as_bytes(),
-            ct.as_bytes(),
-        ],
-        k.as_mut(),
-    )
-    .map_err(|_| CryptoError::Format("hkdf"))?;
+    hk.expand_multi_info(&[b"omapasswd/v1/device-link", pairing_id.as_bytes(), ct.as_bytes()], k.as_mut())
+        .map_err(|_| CryptoError::Format("hkdf"))?;
     Ok(SymmetricKey::from_bytes(*k))
 }
 
@@ -257,9 +216,7 @@ fn b64(bytes: &[u8]) -> String {
 
 fn unb64(s: &str) -> Option<Vec<u8>> {
     use base64::Engine;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(s)
-        .ok()
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s).ok()
 }
 
 #[cfg(test)]
@@ -286,8 +243,7 @@ mod tests {
         // O QR é pequeno o bastante para ler com a câmera.
         assert!(text.len() < 200, "{}", text.len());
 
-        let (request, new_device) =
-            NewDevice::request(&scanned, offer.public_key().as_bytes()).unwrap();
+        let (request, new_device) = NewDevice::request(&scanned, offer.public_key().as_bytes()).unwrap();
         let key = offer.accept("p1", &request).unwrap();
         let response = Offer::seal_payload(&key, "p1", &payload()).unwrap();
         assert_eq!(new_device.open_payload(&response).unwrap(), payload());
@@ -298,10 +254,7 @@ mod tests {
         let offer = Offer::create().unwrap();
         let qr = offer.qr("https://s.exemplo.com", "p1");
         let fake = XWingSecretKey::generate().unwrap().public_key();
-        assert_eq!(
-            NewDevice::request(&qr, fake.as_bytes()).err(),
-            Some(CryptoError::Signature)
-        );
+        assert_eq!(NewDevice::request(&qr, fake.as_bytes()).err(), Some(CryptoError::Signature));
     }
 
     #[test]
@@ -311,10 +264,7 @@ mod tests {
         let (ct, _) = offer.public_key().encapsulate().unwrap();
         let mut forged = ct.as_bytes().to_vec();
         forged.extend_from_slice(&[0u8; 32]);
-        assert_eq!(
-            offer.accept("p1", &forged).err(),
-            Some(CryptoError::Signature)
-        );
+        assert_eq!(offer.accept("p1", &forged).err(), Some(CryptoError::Signature));
     }
 
     #[test]

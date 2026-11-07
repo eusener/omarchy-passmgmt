@@ -79,7 +79,7 @@ O desktop segue o formato da skill `omarchy-app` dentro de `desktop/` (src flat,
 
 - O daemon é ativado por socket (systemd user) e mantém as chaves só enquanto destravado.
 - O acesso é autorizado por `SO_PEERCRED`: apenas o mesmo UID. O socket fica num diretório com modo 0700.
-- **Proteção de memória (A5):** `prctl(PR_SET_DUMPABLE, 0)` logo na inicialização, que também bloqueia `/proc/<pid>/mem` e ptrace pelo mesmo UID. `LimitCORE=0` na unit, `MADV_DONTDUMP` e `mlock` nas regiões de chave. A GUI, ao travar, destrói os modelos QML com dados decifrados. Strings em `QString` não podem ser zeradas com garantia, e isso fica documentado.
+- **Proteção de memória (A5):** `prctl(PR_SET_DUMPABLE, 0)` logo na inicialização, que também bloqueia `/proc/<pid>/mem` e ptrace pelo mesmo UID, e `RLIMIT_CORE=0` (também `LimitCORE=0` na unit). Com o `systemd-coredump` e `fs.suid_dumpable=2` do Arch, os dois juntos impedem o core de ser gravado, conferido empiricamente. *`mlock` foi descartado na implementação:* as chaves ficam espalhadas pelo heap, e um `mlockall` travaria também os 128 MiB do Argon2id, acima do `RLIMIT_MEMLOCK` de 8 MiB de um serviço de usuário. O daemon detecta swap em disco (não zram) e o app avisa, recomendando zram ou swap cifrado. A GUI, ao travar, destrói os modelos QML com dados decifrados. Strings em `QString` não podem ser zeradas com garantia, e isso fica documentado.
 - **Canais com escopo (A7):** cada conexão tem um papel, e cada papel tem uma lista fechada de métodos.
   - `gui`: completo.
   - `cli`: precisa de aprovação por sessão de terminal. A sessão é identificada por (SID do processo, TTY, `starttime` do líder de sessão em `/proc/<sid>/stat`), validade de 10 minutos sem uso, e revogada ao travar.

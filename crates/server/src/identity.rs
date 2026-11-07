@@ -31,10 +31,7 @@ pub enum IdentityError {
 }
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 fn rotations_path(path: &Path) -> PathBuf {
@@ -47,18 +44,13 @@ fn rotations_path(path: &Path) -> PathBuf {
 pub fn load_or_create(path: &Path) -> Result<(ServerIdentity, Vec<KeyRotation>), IdentityError> {
     let identity = match std::fs::read(path) {
         Ok(bytes) => {
-            let hex = String::from_utf8(bytes)
-                .map_err(|_| IdentityError::Invalid("não é texto".into()))?;
-            let raw = hex::decode(hex.trim())
-                .map_err(|_| IdentityError::Invalid("não é hexadecimal".into()))?;
-            let arr: [u8; 64] = raw
-                .try_into()
-                .map_err(|_| IdentityError::Invalid("tamanho errado".into()))?;
+            let hex = String::from_utf8(bytes).map_err(|_| IdentityError::Invalid("não é texto".into()))?;
+            let raw = hex::decode(hex.trim()).map_err(|_| IdentityError::Invalid("não é hexadecimal".into()))?;
+            let arr: [u8; 64] = raw.try_into().map_err(|_| IdentityError::Invalid("tamanho errado".into()))?;
             ServerIdentity::from_bytes(arr)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let id =
-                ServerIdentity::generate().map_err(|e| IdentityError::Invalid(e.to_string()))?;
+            let id = ServerIdentity::generate().map_err(|e| IdentityError::Invalid(e.to_string()))?;
             write_secret(path, &hex::encode(id.secret_bytes()))?;
             tracing::info!(fingerprint = %display_fingerprint(&id.public_key()), "chave de identidade criada");
             id
@@ -81,12 +73,7 @@ fn write_secret(path: &Path, content: &str) -> Result<(), IdentityError> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
     f.write_all(content.as_bytes())?;
     f.sync_all()?;
     std::fs::rename(&tmp, path)?;
@@ -96,12 +83,9 @@ fn write_secret(path: &Path, content: &str) -> Result<(), IdentityError> {
 /// `admin identity rotate`: gera a nova chave, guarda a rotação assinada.
 pub fn rotate(path: &Path) -> Result<String, IdentityError> {
     let (current, mut rotations) = load_or_create(path)?;
-    let (next, rotation) = current
-        .rotate(now_ms())
-        .map_err(|e| IdentityError::Invalid(e.to_string()))?;
+    let (next, rotation) = current.rotate(now_ms()).map_err(|e| IdentityError::Invalid(e.to_string()))?;
     rotations.push(rotation);
-    let json = serde_json::to_string_pretty(&rotations)
-        .map_err(|e| IdentityError::Invalid(e.to_string()))?;
+    let json = serde_json::to_string_pretty(&rotations).map_err(|e| IdentityError::Invalid(e.to_string()))?;
     write_secret(&rotations_path(path), &json)?;
     write_secret(path, &hex::encode(next.secret_bytes()))?;
     Ok(display_fingerprint(&next.public_key()))
@@ -123,29 +107,13 @@ pub struct Identity {
 }
 
 impl Identity {
-    pub fn new(
-        identity: ServerIdentity,
-        rotations: Vec<KeyRotation>,
-        path: Option<PathBuf>,
-    ) -> Self {
-        Self {
-            inner: Arc::new(RwLock::new(Inner {
-                identity,
-                rotations,
-                certs: Vec::new(),
-                attestation: None,
-            })),
-            path,
-        }
+    pub fn new(identity: ServerIdentity, rotations: Vec<KeyRotation>, path: Option<PathBuf>) -> Self {
+        Self { inner: Arc::new(RwLock::new(Inner { identity, rotations, certs: Vec::new(), attestation: None })), path }
     }
 
     /// Identidade efêmera (testes e servidor sem `IDENTITY_PATH`).
     pub fn ephemeral() -> Self {
-        Self::new(
-            ServerIdentity::generate().expect("gerador do sistema"),
-            Vec::new(),
-            None,
-        )
+        Self::new(ServerIdentity::generate().expect("gerador do sistema"), Vec::new(), None)
     }
 
     pub fn fingerprint(&self) -> String {
@@ -159,9 +127,7 @@ impl Identity {
 
     pub fn observe_hash(&self, hash: [u8; 32], now: i64) {
         let mut inner = self.inner.write().expect("lock");
-        inner
-            .certs
-            .retain(|(h, seen)| *h != hash && now - seen < KEEP_CERT_MS);
+        inner.certs.retain(|(h, seen)| *h != hash && now - seen < KEEP_CERT_MS);
         inner.certs.insert(0, (hash, now));
         inner.certs.truncate(MAX_CERTS);
         let hashes: Vec<[u8; 32]> = inner.certs.iter().map(|(h, _)| *h).collect();
@@ -180,11 +146,8 @@ impl Identity {
                 inner.identity = identity;
                 inner.rotations = rotations;
                 let hashes: Vec<[u8; 32]> = inner.certs.iter().map(|(h, _)| *h).collect();
-                inner.attestation = if hashes.is_empty() {
-                    None
-                } else {
-                    inner.identity.attest(&hashes, now_ms()).ok()
-                };
+                inner.attestation =
+                    if hashes.is_empty() { None } else { inner.identity.attest(&hashes, now_ms()).ok() };
             }
             Err(e) => tracing::error!(%e, "não foi possível recarregar a identidade"),
         }
@@ -198,12 +161,7 @@ impl Identity {
         seq: u64,
         hash: &[u8],
     ) -> Option<omapasswd_core::crypto::server_identity::SignedHead> {
-        self.inner
-            .read()
-            .expect("lock")
-            .identity
-            .sign_head(vault_id, log, seq, hash, now_ms())
-            .ok()
+        self.inner.read().expect("lock").identity.sign_head(vault_id, log, seq, hash, now_ms()).ok()
     }
 
     pub fn document(&self) -> Option<IdentityDocument> {
@@ -231,22 +189,15 @@ pub async fn fetch_certificate(addr: &str, server_name: &str) -> Result<Vec<u8>,
         .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let name = ServerName::try_from(server_name.to_owned()).map_err(|e| e.to_string())?;
-    let tcp = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::net::TcpStream::connect(addr),
-    )
-    .await
-    .map_err(|_| "tempo esgotado".to_owned())?
-    .map_err(|e| e.to_string())?;
+    let tcp = tokio::time::timeout(Duration::from_secs(10), tokio::net::TcpStream::connect(addr))
+        .await
+        .map_err(|_| "tempo esgotado".to_owned())?
+        .map_err(|e| e.to_string())?;
     let tls = tokio::time::timeout(Duration::from_secs(10), connector.connect(name, tcp))
         .await
         .map_err(|_| "tempo esgotado no TLS".to_owned())?
         .map_err(|e| e.to_string())?;
-    let certs = tls
-        .get_ref()
-        .1
-        .peer_certificates()
-        .ok_or("sem certificado")?;
+    let certs = tls.get_ref().1.peer_certificates().ok_or("sem certificado")?;
     Ok(certs.first().ok_or("sem certificado")?.as_ref().to_vec())
 }
 
