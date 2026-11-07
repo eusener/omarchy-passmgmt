@@ -82,7 +82,7 @@ async fn write(stream: &mut tokio::net::unix::OwnedWriteHalf, value: &impl serde
     stream.write_all(&line).await
 }
 
-/// Conta as conexões de GUI enquanto estiverem abertas.
+/// Conta as conexões de GUI (ou da extensão) enquanto estiverem abertas.
 struct GuiGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl Drop for GuiGuard {
@@ -102,9 +102,16 @@ async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> st
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
                 let response = respond(&daemon, &mut role, peer_pid, &line).await;
-                if role == Some(Role::Gui) && _gui.is_none() {
-                    daemon.prompts.gui_connections.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    _gui = Some(GuiGuard(daemon.prompts.gui_connections.clone()));
+                if _gui.is_none() {
+                    let counter = match role {
+                        Some(Role::Gui) => Some(&daemon.prompts.gui_connections),
+                        Some(Role::NativeHost) => Some(&daemon.native_hosts),
+                        _ => None,
+                    };
+                    if let Some(c) = counter {
+                        c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        _gui = Some(GuiGuard(c.clone()));
+                    }
                 }
                 write(&mut write_half, &response).await?;
             }

@@ -1,1 +1,641 @@
 #include "backend.h"
+
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <QProcess>
+#include <QTimer>
+
+#include "daemonclient.h"
+#include "filepicker.h"
+#include "kitwriter.h"
+
+Backend::Backend(DaemonClient *daemon, QObject *parent) : QObject(parent), m_daemon(daemon) {
+    connect(m_daemon, &DaemonClient::notification, this, &Backend::onNotification);
+    connect(m_daemon, &DaemonClient::connectedChanged, this, [this] {
+        emit connectedChanged();
+        if (m_daemon->isConnected())
+            refreshStatus();
+    });
+    refreshStatus();
+    // Not connected shortly after start: try to start the service once, and
+    // keep the reason in the window if that fails.
+    QTimer::singleShot(1500, this, [this] {
+        if (!m_daemon->isConnected())
+            tryStartDaemon();
+    });
+}
+
+void Backend::tryStartDaemon() {
+    if (m_triedStart)
+        return;
+    m_triedStart = true;
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus) {
+        if (code != 0) {
+            const QString out = QString::fromUtf8(p->readAllStandardError()).trimmed();
+            m_daemonStartError = out.isEmpty() ? tr("systemctl exited with code %1").arg(code) : out;
+            emit connectedChanged();
+        }
+        p->deleteLater();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError) {
+        m_daemonStartError = tr("Could not run systemctl: %1").arg(p->errorString());
+        emit connectedChanged();
+    });
+    p->start("systemctl", {"--user", "start", "omapasswd.socket"});
+}
+
+bool Backend::connected() const { return m_daemon->isConnected(); }
+
+void Backend::setBusy(bool busy) {
+    if (m_busy != busy) {
+        m_busy = busy;
+        emit busyChanged();
+    }
+}
+
+void Backend::setError(const QString &error) {
+    if (m_error != error) {
+        m_error = error;
+        emit errorChanged();
+    }
+}
+
+void Backend::clearError() { setError({}); }
+
+void Backend::call(const QString &method, const QJsonValue &params, std::function<void(const QJsonValue &)> onOk) {
+    m_daemon->call(method, params, [this, onOk](const QJsonValue &result, const QString &error, int) {
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        onOk(result);
+    });
+}
+
+void Backend::refreshStatus() {
+    m_daemon->call("status", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        if (!error.isEmpty())
+            return;
+        const QJsonObject s = r.toObject();
+        const bool wasLocked = m_locked;
+        m_locked = s.value("locked").toBool(true);
+        m_accountCount = s.value("accounts").toInt();
+        m_swapOnDisk = s.value("swap_on_disk").toBool();
+        m_screenLock = s.value("screen_lock_integration").toBool();
+        m_extensionConnected = s.value("extension_connected").toBool();
+        m_missingTools.clear();
+        for (const auto &t : s.value("missing_tools").toArray())
+            m_missingTools.append(t.toString());
+        m_wayland = s.value("wayland").toBool(true);
+        emit stateChanged();
+        if (!m_locked && (wasLocked || m_vaults.isEmpty()))
+            reloadAll();
+        if (m_locked)
+            dropDecrypted();
+    });
+    m_daemon->call("prompt.pending", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        const QJsonArray list = r.toArray();
+        if (error.isEmpty() && !list.isEmpty() && m_prompt.isEmpty()) {
+            m_prompt = list.first().toObject().toVariantMap();
+            emit promptChanged();
+        }
+    });
+}
+
+void Backend::dropDecrypted() {
+    // Nothing decrypted stays in the window once the vault locks.
+    m_vaults.clear();
+    m_items.clear();
+    m_selected.clear();
+    m_history.clear();
+    m_trash.clear();
+    m_generated.clear();
+    m_totpCode.clear();
+    m_revealed = false;
+    m_kit.clear();
+    m_pairing.clear();
+    m_devices.clear();
+    m_integrity.clear();
+    emit kitChanged();
+    emit pairingChanged();
+    emit devicesChanged();
+    emit integrityChanged();
+    emit vaultsChanged();
+    emit itemsChanged();
+    emit selectedChanged();
+    emit historyChanged();
+    emit trashChanged();
+    emit generatedChanged();
+    emit totpChanged();
+}
+
+void Backend::onNotification(const QString &method, const QJsonValue &params) {
+    if (method == "locked" || method == "account_locked") {
+        if (method == "locked") {
+            m_locked = true;
+            emit stateChanged();
+            dropDecrypted();
+        }
+        refreshStatus();
+    } else if (method == "unlocked") {
+        refreshStatus();
+    } else if (method == "synced") {
+        // The worst state of any account wins: outdated > error > offline.
+        QString state = "idle";
+        for (const auto &a : params.toArray()) {
+            const QJsonObject o = a.toObject();
+            if (!o.contains("error"))
+                continue;
+            if (!o.value("outdated").toString().isEmpty()) {
+                state = "outdated";
+                m_requiredVersion = o.value("outdated").toString();
+            } else if (state != "outdated" && !o.value("offline").toBool()) {
+                state = "error";
+            } else if (state == "idle") {
+                state = "offline";
+            }
+        }
+        m_syncState = state;
+        if (state == "idle")
+            m_lastSync = QDateTime::currentMSecsSinceEpoch();
+        emit syncChanged();
+        loadItems();
+    } else if (method == "prompt") {
+        m_prompt = params.toObject().toVariantMap();
+        emit promptChanged();
+    } else if (method == "paired" || method == "pair_failed") {
+        if (params.toObject().value("pairing_id").toString() == m_pairing.value("pairing_id").toString()) {
+            m_pairing.insert("state", method == "paired" ? "paired" : "failed");
+            m_pairing.insert("error", params.toObject().value("error").toString());
+            emit pairingChanged();
+            if (method == "paired")
+                loadDevices();
+        }
+    } else if (method == "fork") {
+        setError(tr("Integrity alert: the server showed different versions of a vault. Syncing for it is paused."));
+    }
+}
+
+void Backend::reloadAll() {
+    loadVaults();
+    loadItems();
+}
+
+void Backend::loadVaults() {
+    call("vaults", QJsonValue(), [this](const QJsonValue &r) {
+        m_vaults = r.toArray().toVariantList();
+        emit vaultsChanged();
+    });
+}
+
+void Backend::loadItems() {
+    if (m_locked)
+        return;
+    QJsonObject params;
+    QString method = "list";
+    if (!m_query.isEmpty()) {
+        method = "search";
+        params.insert("query", m_query);
+    } else if (!m_currentVault.isEmpty()) {
+        params.insert("vault", m_currentVault);
+    }
+    call(method, params, [this](const QJsonValue &r) {
+        QJsonArray list = r.toArray();
+        if (!m_query.isEmpty() && !m_currentVault.isEmpty()) {
+            QJsonArray filtered;
+            for (const auto &i : list)
+                if (i.toObject().value("vault_id").toString() == m_currentVault)
+                    filtered.append(i);
+            list = filtered;
+        }
+        m_items = list.toVariantList();
+        emit itemsChanged();
+    });
+}
+
+void Backend::setQuery(const QString &query) {
+    if (m_query == query)
+        return;
+    m_query = query;
+    emit itemsChanged();
+    loadItems();
+}
+
+void Backend::unlock(const QString &password) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("unlock", QJsonObject{{"password", password}}, [this](const QJsonValue &, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        // A CLI or extension waiting for the unlock gets its answer now.
+        if (m_prompt.value("kind").toString() == "unlock")
+            answerPrompt(true);
+        refreshStatus();
+    });
+}
+
+void Backend::unlockQuick() {
+    setBusy(true);
+    m_daemon->call("unlock.quick", QJsonValue(), [this](const QJsonValue &, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty())
+            setError(error);
+        refreshStatus();
+    });
+}
+
+void Backend::lock() {
+    call("lock", QJsonValue(), [this](const QJsonValue &) { refreshStatus(); });
+}
+
+void Backend::sync() {
+    m_syncState = "syncing";
+    emit syncChanged();
+    m_daemon->call("sync", QJsonValue(), [this](const QJsonValue &, const QString &error, int) {
+        if (!error.isEmpty()) {
+            m_syncState = "offline";
+            emit syncChanged();
+        }
+    });
+}
+
+void Backend::addAccount(const QString &server, const QString &email, const QString &password,
+                         const QString &secretKey, const QString &fingerprint) {
+    setBusy(true);
+    clearError();
+    QJsonObject p{{"server_url", server}, {"email", email}, {"password", password}, {"secret_key", secretKey}};
+    if (!fingerprint.isEmpty())
+        p.insert("fingerprint", fingerprint);
+    m_daemon->call("account.add", p, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        if (r.toObject().value("needs_confirmation").toBool()) {
+            emit needsFingerprint(r.toObject().value("fingerprint").toString());
+            return;
+        }
+        emit accountAdded();
+        refreshStatus();
+        sync();
+    });
+}
+
+void Backend::selectVault(const QString &vaultId) {
+    m_currentVault = vaultId;
+    emit vaultsChanged();
+    loadItems();
+}
+
+void Backend::selectItem(const QString &vaultId, const QString &itemId) {
+    m_revealed = false;
+    m_history.clear();
+    emit historyChanged();
+    call("get", QJsonObject{{"vault", vaultId}, {"item", itemId}}, [this](const QJsonValue &r) {
+        m_selected = r.toObject().toVariantMap();
+        emit selectedChanged();
+        refreshTotp();
+    });
+}
+
+void Backend::reveal() {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    if (id.isEmpty())
+        return;
+    call("get", QJsonObject{{"vault", vault}, {"item", id}, {"reveal", true}}, [this](const QJsonValue &r) {
+        m_selected = r.toObject().toVariantMap();
+        m_revealed = true;
+        emit selectedChanged();
+    });
+}
+
+void Backend::copy(const QString &field) {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    if (id.isEmpty())
+        return;
+    call("copy", QJsonObject{{"vault_id", vault}, {"item_id", id}, {"field", field}}, [this, field](const QJsonValue &r) {
+        emit copied(field, r.toObject().value("clear_after_secs").toInt());
+    });
+}
+
+QVariantMap Backend::newItem(const QString &kind) const {
+    QVariantMap data{{"type", kind}};
+    const auto blank = [&data](std::initializer_list<const char *> keys) {
+        for (const char *k : keys)
+            data.insert(k, QString());
+    };
+    if (kind == "login") {
+        blank({"username", "password"});
+        data.insert("urls", QVariantList());
+        data.insert("totp", QVariant());
+        data.insert("recovery_codes", QVariantList());
+    } else if (kind == "card") {
+        blank({"holder", "number", "expiry", "cvv", "pin", "brand"});
+    } else if (kind == "identity") {
+        blank({"full_name", "email", "phone", "birth_date", "address_line1", "address_line2", "city", "state",
+               "postal_code", "country", "document_number"});
+    } else if (kind == "wifi_network") {
+        blank({"ssid", "password"});
+        data.insert("security", "wpa_psk");
+        data.insert("hidden", false);
+    }
+    return QVariantMap{{"id", ""}, {"title", ""}, {"tags", QVariantList()}, {"favorite", false}, {"notes", ""},
+                       {"fields", QVariantList()}, {"attachments", QVariantList()}, {"data", data}};
+}
+
+void Backend::saveItem(const QVariantMap &item) {
+    QString vault = m_selected.value("vault_id").toString();
+    if (vault.isEmpty() || item.value("id").toString().isEmpty())
+        vault = m_currentVault.isEmpty() && !m_vaults.isEmpty() ? m_vaults.first().toMap().value("vault_id").toString() : m_currentVault;
+    call("item.save", QJsonObject{{"vault", vault}, {"item", QJsonObject::fromVariantMap(item)}}, [this](const QJsonValue &r) {
+        const QJsonObject o = r.toObject();
+        emit saved(o.value("id").toString());
+        loadItems();
+        selectItem(o.value("vault_id").toString(), o.value("id").toString());
+    });
+}
+
+void Backend::deleteSelected() {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    call("delete", QJsonObject{{"vault", vault}, {"item", id}}, [this](const QJsonValue &) {
+        m_selected.clear();
+        emit selectedChanged();
+        loadItems();
+    });
+}
+
+void Backend::loadHistory() {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    call("history", QJsonObject{{"vault", vault}, {"item", id}}, [this](const QJsonValue &r) {
+        m_history = r.toArray().toVariantList();
+        emit historyChanged();
+    });
+}
+
+void Backend::restoreRevision(qint64 rev) {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    call("history.restore", QJsonObject{{"vault", vault}, {"item", id}, {"rev", rev}}, [this, vault, id](const QJsonValue &) {
+        selectItem(vault, id);
+        loadItems();
+    });
+}
+
+void Backend::loadTrash() {
+    call("trash", QJsonValue(), [this](const QJsonValue &r) {
+        m_trash = r.toArray().toVariantList();
+        emit trashChanged();
+    });
+}
+
+void Backend::restoreFromTrash(const QString &vaultId, const QString &itemId) {
+    call("trash.restore", QJsonObject{{"vault", vaultId}, {"item", itemId}}, [this](const QJsonValue &) {
+        loadTrash();
+        loadItems();
+    });
+}
+
+void Backend::generate(int length, bool symbols, int words) {
+    QJsonObject p;
+    if (words > 0)
+        p = {{"kind", "passphrase"}, {"words", words}};
+    else
+        p = {{"kind", "password"}, {"length", length}, {"symbols", symbols}};
+    call("generate", p, [this](const QJsonValue &r) {
+        m_generated = r.toString();
+        emit generatedChanged();
+    });
+}
+
+void Backend::refreshTotp() {
+    const QVariantMap item = m_selected.value("item").toMap();
+    const QVariant totp = item.value("data").toMap().value("totp");
+    if (!totp.isValid() || totp.isNull()) {
+        if (!m_totpCode.isEmpty()) {
+            m_totpCode.clear();
+            emit totpChanged();
+        }
+        return;
+    }
+    call("totp", QJsonObject{{"vault", m_selected.value("vault_id").toString()}, {"item", item.value("id").toString()}},
+         [this](const QJsonValue &r) {
+             m_totpCode = r.toObject().value("code").toString();
+             m_totpRemaining = r.toObject().value("remaining").toInt();
+             emit totpChanged();
+         });
+}
+
+void Backend::answerPrompt(bool approved) { answerPromptWith({{"approved", approved}}); }
+
+void Backend::answerPromptWith(const QVariantMap &answer) {
+    const QString id = m_prompt.value("id").toString();
+    m_prompt.clear();
+    emit promptChanged();
+    if (id.isEmpty())
+        return;
+    m_daemon->call("prompt.answer", QJsonObject{{"id", id}, {"answer", QJsonObject::fromVariantMap(answer)}},
+                   [](const QJsonValue &, const QString &, int) {});
+}
+
+void Backend::registerAccount(const QString &server, const QString &invite, const QString &email,
+                              const QString &password, const QString &fingerprint) {
+    setBusy(true);
+    clearError();
+    QJsonObject p{{"server_url", server.trimmed()}, {"invite", invite.trimmed()}, {"email", email.trimmed()},
+                  {"password", password}};
+    if (!fingerprint.isEmpty())
+        p.insert("fingerprint", fingerprint);
+    m_daemon->call("account.register", p, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        const QJsonObject o = r.toObject();
+        if (o.value("needs_confirmation").toBool()) {
+            emit needsFingerprint(o.value("fingerprint").toString());
+            return;
+        }
+        // The Kit stays on screen until the user confirms it was saved.
+        QVariantMap kit = o.value("kit").toObject().toVariantMap();
+        kit.insert("fresh", true);
+        setKit(kit);
+        emit accountAdded();
+        refreshStatus();
+    });
+}
+
+void Backend::joinPairing(const QString &qrText) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("pair.join", QJsonObject{{"qr", qrText.trimmed()}}, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        const QJsonObject o = r.toObject();
+        emit pairingJoined(o.value("pairing").toString(), o.value("email").toString(), o.value("server_url").toString());
+    });
+}
+
+void Backend::addAccountPaired(const QString &pairingId, const QString &password) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("account.add", QJsonObject{{"pairing", pairingId}, {"password", password}},
+                   [this](const QJsonValue &, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           setError(error);
+                           return;
+                       }
+                       emit accountAdded();
+                       refreshStatus();
+                       sync();
+                   });
+}
+
+void Backend::scanQr(const QString &source) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("qr.scan", QJsonObject{{"source", source}}, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        emit qrScanned(r.toObject().value("text").toString());
+    });
+}
+
+QVariantMap Backend::parseKitQr(const QString &text) const {
+    const QString prefix = "omapasswd-kit:1:";
+    if (!text.startsWith(prefix))
+        return {};
+    const QStringList parts = text.mid(prefix.size()).split('|');
+    if (parts.size() != 3)
+        return {};
+    return {{"server_url", parts[0]}, {"email", parts[1]}, {"secret_key", parts[2]}};
+}
+
+void Backend::setKit(const QVariantMap &kit) {
+    m_kit = kit;
+    emit kitChanged();
+    if (kit.isEmpty())
+        return;
+    call("qr.encode", QJsonObject{{"text", KitWriter::qrText(kit)}}, [this](const QJsonValue &r) {
+        if (m_kit.isEmpty())
+            return;
+        m_kit.insert("qr_svg", r.toObject().value("svg").toString());
+        emit kitChanged();
+    });
+}
+
+void Backend::loadKit(const QString &password) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("account.kit", QJsonObject{{"password", password}}, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        setKit(r.toObject().toVariantMap());
+    });
+}
+
+void Backend::clearKit() { setKit({}); }
+
+void Backend::saveKitPdf() {
+    if (m_kit.isEmpty() || !m_picker)
+        return;
+    const QString name = QStringLiteral("omapasswd-emergency-kit-%1.pdf").arg(m_kit.value("email").toString().section('@', 0, 0));
+    m_picker->saveFile(tr("Save Emergency Kit"), name, tr("PDF document"), "*.pdf", [this](const QString &path) {
+        if (path.isEmpty() || m_kit.isEmpty())
+            return;
+        QString error;
+        if (!KitWriter::write(path, m_kit, m_kit.value("qr_svg").toString().toUtf8(), &error)) {
+            setError(error);
+            return;
+        }
+        emit kitSaved(path);
+    });
+}
+
+void Backend::startPairing() {
+    m_pairing = {{"state", "starting"}};
+    emit pairingChanged();
+    m_daemon->call("pair.start", QJsonObject{}, [this](const QJsonValue &r, const QString &error, int) {
+        if (!error.isEmpty()) {
+            m_pairing = {{"state", "failed"}, {"error", error}};
+            emit pairingChanged();
+            return;
+        }
+        const QJsonObject o = r.toObject();
+        m_pairing = {{"state", "waiting"},
+                     {"pairing_id", o.value("pairing_id").toString()},
+                     {"expires_at", QDateTime::currentMSecsSinceEpoch() + o.value("expires_in").toInteger() * 1000}};
+        emit pairingChanged();
+        const QString id = o.value("pairing_id").toString();
+        call("qr.encode", QJsonObject{{"text", o.value("qr").toString()}}, [this, id](const QJsonValue &q) {
+            if (m_pairing.value("pairing_id").toString() != id)
+                return;
+            m_pairing.insert("qr_svg", q.toObject().value("svg").toString());
+            emit pairingChanged();
+        });
+    });
+}
+
+void Backend::cancelPairing() {
+    // The daemon's offer expires on its own; the window just forgets it.
+    m_pairing.clear();
+    emit pairingChanged();
+}
+
+void Backend::loadDevices() {
+    call("devices", QJsonObject{}, [this](const QJsonValue &r) {
+        m_devices = r.toArray().toVariantList();
+        emit devicesChanged();
+    });
+}
+
+void Backend::revokeDevice(const QString &deviceId, bool lostOrStolen) {
+    call("device.revoke", QJsonObject{{"device_id", deviceId}, {"lost_or_stolen", lostOrStolen}},
+         [this](const QJsonValue &r) {
+             emit deviceRevoked(r.toObject().value("offer_compromised_flow").toBool());
+             loadDevices();
+         });
+}
+
+void Backend::loadSettings() {
+    call("settings", QJsonValue(), [this](const QJsonValue &r) {
+        m_settings = r.toObject().toVariantMap();
+        emit settingsChanged();
+    });
+}
+
+void Backend::saveSettings(const QVariantMap &settings) {
+    call("settings.set", QJsonObject::fromVariantMap(settings), [this](const QJsonValue &r) {
+        m_settings = r.toObject().toVariantMap();
+        emit settingsChanged();
+    });
+}
+
+void Backend::loadIntegrity() {
+    call("integrity", QJsonValue(), [this](const QJsonValue &r) {
+        m_integrity = r.toArray().toVariantList();
+        emit integrityChanged();
+    });
+}

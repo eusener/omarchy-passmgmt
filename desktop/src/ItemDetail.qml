@@ -1,0 +1,408 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// Detalhe do item, com edição no próprio painel e campos conforme o tipo.
+// Ctrl+Z / Ctrl+Shift+Z desfazem e refazem as alterações da edição atual. Na
+// leitura, os valores são texto selecionável: com uma seleção, Ctrl+C copia o
+// trecho selecionado, e não a senha.
+Rectangle {
+    id: root
+    color: "#0e0e10"
+    property bool editing: false
+    property bool trashMode: false
+    property var draft: ({})
+    property var undoStack: []
+    property var redoStack: []
+    readonly property var current: backend.selected.item || ({})
+    readonly property var shown: editing ? draft : current
+    readonly property var data_: shown.data || ({})
+    readonly property bool dirty: editing && JSON.stringify(draft) !== JSON.stringify(current)
+
+    // Campos de cada tipo. `copy` é o nome do campo para o daemon copiar;
+    // `secret` esconde o valor até revelar; `kind` muda o controle de edição.
+    readonly property var specs: ({
+        login: [
+            { key: "username", label: qsTr("Username"), copy: "username" },
+            { key: "password", label: qsTr("Password"), copy: "password", secret: true, generate: true },
+            { key: "url", label: qsTr("Website") },
+            { key: "totp", label: qsTr("2FA secret (otpauth:// or base32)"), secret: true, editOnly: true, mono: true }
+        ],
+        card: [
+            { key: "holder", label: qsTr("Cardholder") },
+            { key: "number", label: qsTr("Number"), copy: "number", secret: true, mono: true },
+            { key: "expiry", label: qsTr("Expiry (MM/YY)") },
+            { key: "cvv", label: qsTr("Security code"), copy: "cvv", secret: true, mono: true },
+            { key: "pin", label: qsTr("PIN"), secret: true, mono: true },
+            { key: "brand", label: qsTr("Brand") }
+        ],
+        identity: [
+            { key: "full_name", label: qsTr("Full name") },
+            { key: "email", label: qsTr("Email") },
+            { key: "phone", label: qsTr("Phone") },
+            { key: "birth_date", label: qsTr("Date of birth") },
+            { key: "document_number", label: qsTr("Document number"), mono: true },
+            { key: "address_line1", label: qsTr("Address") },
+            { key: "address_line2", label: qsTr("Address line 2") },
+            { key: "city", label: qsTr("City") },
+            { key: "state", label: qsTr("State") },
+            { key: "postal_code", label: qsTr("Postal code") },
+            { key: "country", label: qsTr("Country") }
+        ],
+        wifi_network: [
+            { key: "ssid", label: qsTr("Network name") },
+            { key: "password", label: qsTr("Password"), copy: "password", secret: true, generate: true },
+            { key: "security", label: qsTr("Security"), kind: "choice",
+              choices: [["open", qsTr("Open")], ["wpa_psk", "WPA2"], ["sae", "WPA3"]] },
+            { key: "hidden", label: qsTr("Hidden network"), kind: "bool" }
+        ],
+        ssh_key: [
+            { key: "public_key", label: qsTr("Public key"), mono: true, readOnly: true },
+            { key: "fingerprint", label: qsTr("Fingerprint"), mono: true, readOnly: true },
+            { key: "use_in_agent", label: qsTr("Use in the SSH agent"), kind: "bool" },
+            { key: "allow_forwarding", label: qsTr("Allow agent forwarding"), kind: "bool" }
+        ],
+        passkey: [
+            { key: "rp_id", label: qsTr("Website"), readOnly: true },
+            { key: "user_name", label: qsTr("Username"), readOnly: true }
+        ],
+        secure_note: [],
+        document: []
+    })
+    readonly property var kindNames: ({
+        login: qsTr("Login"), card: qsTr("Card"), identity: qsTr("Identity"), wifi_network: qsTr("Wi-Fi network"),
+        ssh_key: qsTr("SSH key"), passkey: qsTr("Passkey"), secure_note: qsTr("Secure note"), document: qsTr("Document")
+    })
+
+    function valueOf(spec) {
+        const d = data_
+        if (spec.key === "url") return d.urls && d.urls.length ? d.urls[0].url : ""
+        const v = d[spec.key]
+        return v === undefined || v === null ? (spec.kind === "bool" ? false : "") : v
+    }
+    function setValue(spec, v) {
+        if (spec.key === "url") change(["data", "urls"], v ? [{ url: v, exact_host: false, allow_http: false }] : [])
+        else if (spec.key === "totp") change(["data", "totp"], v === "" ? null : v)
+        else change(["data", spec.key], v)
+    }
+
+    function startNew(kind) {
+        trashMode = false
+        draft = backend.newItem(kind)
+        undoStack = []; redoStack = []
+        editing = true
+    }
+    function startEdit() {
+        if (!current.id) return
+        backend.reveal()
+        draft = JSON.parse(JSON.stringify(current))
+        undoStack = []; redoStack = []
+        editing = true
+    }
+    function change(path, value) {
+        undoStack = undoStack.concat([JSON.stringify(draft)])
+        redoStack = []
+        const d = JSON.parse(JSON.stringify(draft))
+        let o = d
+        for (let i = 0; i < path.length - 1; i++) o = o[path[i]]
+        o[path[path.length - 1]] = value
+        draft = d
+    }
+    function undo() {
+        if (!undoStack.length) return
+        redoStack = redoStack.concat([JSON.stringify(draft)])
+        draft = JSON.parse(undoStack[undoStack.length - 1])
+        undoStack = undoStack.slice(0, -1)
+    }
+    function redo() {
+        if (!redoStack.length) return
+        undoStack = undoStack.concat([JSON.stringify(draft)])
+        draft = JSON.parse(redoStack[redoStack.length - 1])
+        redoStack = redoStack.slice(0, -1)
+    }
+    function save() {
+        if (!draft.title) { toast.show(qsTr("Give the item a title."), true); return }
+        backend.saveItem(draft)
+        editing = false
+    }
+    function cancel() { dirty ? discardDialog.open() : editing = false }
+    function showTrash() { trashMode = true; editing = false }
+    function requestQuit() { dirty ? quitDialog.open() : Qt.quit() }
+
+    Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.undo() }
+    Shortcut { sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.redo() }
+    Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.save() }
+    Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; enabled: !root.editing && root.current.id !== undefined; onActivated: root.startEdit() }
+    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.cancel() }
+
+    Connections {
+        target: backend
+        function onSelectedChanged() {
+            root.trashMode = false
+            if (root.editing && backend.revealed && root.draft.id === root.current.id)
+                root.draft = JSON.parse(JSON.stringify(root.current))
+        }
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: backend.totpCode !== ""
+        onTriggered: if (backend.totpRemaining <= 1) backend.refreshTotp()
+    }
+
+    Label {
+        anchors.centerIn: parent
+        visible: !root.editing && !root.trashMode && root.current.id === undefined
+        text: qsTr("Select an item")
+        opacity: 0.4
+    }
+
+    // Lixeira.
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 24
+        visible: root.trashMode
+        Label { text: qsTr("Trash"); font.pixelSize: 22 }
+        Label { text: qsTr("Items stay here for 30 days."); opacity: 0.6 }
+        ListView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            model: backend.trash
+            delegate: RowLayout {
+                width: ListView.view.width
+                Label { text: modelData.title; Layout.fillWidth: true }
+                Button { text: qsTr("Restore"); flat: true; onClicked: backend.restoreFromTrash(modelData.vault_id, modelData.id) }
+            }
+            Label { anchors.centerIn: parent; visible: parent.count === 0; text: qsTr("The trash is empty."); opacity: 0.5 }
+        }
+    }
+
+    Flickable {
+        anchors.fill: parent
+        anchors.margins: 24
+        visible: !root.trashMode && (root.editing || root.current.id !== undefined)
+        contentHeight: body.implicitHeight
+        clip: true
+
+        ColumnLayout {
+            id: body
+            width: parent.width
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                ToolButton {
+                    text: root.shown.favorite ? "★" : "☆"
+                    font.pixelSize: 20
+                    Material.foreground: root.shown.favorite ? theme.accent : "white"
+                    // Fora da edição só mostra; desabilitado, o Material o deixaria cinza.
+                    hoverEnabled: root.editing
+                    onClicked: if (root.editing) root.change(["favorite"], !root.draft.favorite)
+                    ToolTip.visible: hovered && root.editing
+                    ToolTip.text: qsTr("Favorite")
+                }
+                TextField {
+                    objectName: "titleField"
+                    visible: root.editing
+                    text: root.draft.title || ""
+                    placeholderText: qsTr("Title")
+                    font.pixelSize: 20
+                    Layout.fillWidth: true
+                    onTextEdited: root.change(["title"], text)
+                    Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
+                }
+                ColumnLayout {
+                    visible: !root.editing
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Label { text: root.current.title || ""; font.pixelSize: 24; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Label {
+                        text: (root.kindNames[root.data_.type] || "") + (backend.selected.pending ? "  · " + qsTr("waiting to sync") : "")
+                        opacity: 0.6
+                        font.pixelSize: 12
+                    }
+                }
+                Button { visible: !root.editing; text: qsTr("Edit"); onClicked: root.startEdit() }
+                Button { visible: root.editing; text: qsTr("Cancel"); flat: true; onClicked: root.cancel() }
+                Button { visible: root.editing; text: qsTr("Save"); highlighted: true; onClicked: root.save() }
+            }
+
+            Label {
+                visible: root.current.conflict_resolved === true && !root.editing
+                text: qsTr("This item had a sync conflict. The other version is in the history.")
+                color: "#d9a441"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Repeater {
+                model: root.specs[root.data_.type] || []
+                FieldRow {
+                    required property var modelData
+                    spec: modelData
+                    visible: root.editing ? !modelData.readOnly || modelData.kind === "bool" : !modelData.editOnly
+                }
+            }
+
+            // Código 2FA atual (o segredo só aparece na edição).
+            FieldRow {
+                visible: !root.editing && backend.totpCode !== ""
+                spec: ({ key: "_totp", label: qsTr("2FA code"), copy: "totp", mono: true })
+                display: backend.totpCode.slice(0, 3) + " " + backend.totpCode.slice(3)
+                extraText: backend.totpRemaining + " s"
+            }
+
+            FieldRow {
+                spec: ({ key: "_notes", label: qsTr("Notes"), multiline: true })
+                display: root.shown.notes || ""
+                onEditedText: v => root.change(["notes"], v)
+            }
+            FieldRow {
+                spec: ({ key: "_tags", label: qsTr("Tags (comma separated)") })
+                display: (root.shown.tags || []).join(", ")
+                visible: root.editing || (root.current.tags || []).length > 0
+                onEditedText: v => root.change(["tags"], v.split(",").map(t => t.trim()).filter(t => t !== ""))
+            }
+
+            RowLayout {
+                visible: !root.editing
+                Button { text: qsTr("History"); flat: true; onClicked: backend.loadHistory() }
+                Item { Layout.fillWidth: true }
+                Button { text: qsTr("Move to trash"); flat: true; Material.foreground: "#e05555"; onClicked: backend.deleteSelected() }
+            }
+            Repeater {
+                model: root.editing ? [] : backend.history
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        text: new Date(modelData.created_at).toLocaleString(Qt.locale(), Locale.ShortFormat) + (modelData.conflict ? "  · " + qsTr("conflict") : "")
+                        Layout.fillWidth: true
+                        opacity: 0.8
+                    }
+                    Button { text: qsTr("Restore"); flat: true; onClicked: backend.restoreRevision(modelData.rev) }
+                }
+            }
+        }
+    }
+
+    GeneratorPopup {
+        id: generator
+        property var target
+        anchors.centerIn: parent
+        onAccepted: value => root.setValue(target, value)
+    }
+
+    Dialog {
+        id: quitDialog
+        objectName: "quitDialog"
+        anchors.centerIn: parent
+        title: qsTr("Discard changes?")
+        standardButtons: Dialog.Discard | Dialog.Cancel
+        modal: true
+        Overlay.modal: Rectangle { color: "#99000000" }
+        onDiscarded: Qt.quit()
+    }
+    Dialog {
+        id: discardDialog
+        anchors.centerIn: parent
+        title: qsTr("Discard changes?")
+        standardButtons: Dialog.Discard | Dialog.Cancel
+        modal: true
+        Overlay.modal: Rectangle { color: "#99000000" }
+        onDiscarded: { root.editing = false; close() }
+    }
+
+    // Uma linha de campo: rótulo, valor (ou controle de edição) e copiar.
+    component FieldRow: ColumnLayout {
+        id: field
+        property var spec: ({})
+        // Para campos fora de `data` (notas, tags, código 2FA).
+        property var display: undefined
+        property string extraText: ""
+        signal editedText(string v)
+        readonly property var value: display !== undefined ? display : root.valueOf(spec)
+        readonly property bool masked: spec.secret === true && !backend.revealed
+        Layout.fillWidth: true
+        spacing: 2
+
+        function edit(v) { if (display !== undefined) editedText(v); else root.setValue(spec, v) }
+
+        Label { text: field.spec.label || ""; opacity: 0.6; font.pixelSize: 12; visible: field.spec.kind !== "bool" }
+        RowLayout {
+            Layout.fillWidth: true
+            TextField {
+                visible: root.editing && !field.spec.multiline && !field.spec.kind && !field.spec.readOnly
+                text: String(field.value)
+                echoMode: field.masked ? TextInput.Password : TextInput.Normal
+                font.family: field.spec.mono ? "monospace" : Qt.application.font.family
+                Layout.fillWidth: true
+                onTextEdited: field.edit(text)
+            }
+            TextArea {
+                visible: root.editing && field.spec.multiline === true
+                text: String(field.value)
+                Layout.fillWidth: true
+                wrapMode: TextEdit.Wrap
+                onTextChanged: if (activeFocus) field.edit(text)
+            }
+            ComboBox {
+                visible: field.spec.kind === "choice"
+                enabled: root.editing
+                model: (field.spec.choices || []).map(c => c[1])
+                currentIndex: (field.spec.choices || []).findIndex(c => c[0] === field.value)
+                onActivated: i => root.setValue(field.spec, field.spec.choices[i][0])
+            }
+            CheckBox {
+                visible: field.spec.kind === "bool"
+                enabled: root.editing
+                text: field.spec.label || ""
+                checked: field.value === true
+                onToggled: root.setValue(field.spec, checked)
+            }
+            // Leitura: texto selecionável (Ctrl+C copia a seleção).
+            TextEdit {
+                objectName: "value_" + (field.spec.key || "")
+                visible: !field.spec.kind && (!root.editing || field.spec.readOnly === true)
+                text: field.value === "" ? "—" : field.masked ? "••••••••" : String(field.value)
+                readOnly: true
+                selectByMouse: !field.masked
+                selectByKeyboard: !field.masked
+                color: "white"
+                selectionColor: theme.accent
+                selectedTextColor: "black"
+                font.family: field.spec.mono || field.spec.secret ? "monospace" : Qt.application.font.family
+                font.pixelSize: 15
+                wrapMode: TextEdit.WrapAnywhere
+                Layout.fillWidth: true
+                activeFocusOnTab: true
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: field.masked
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: backend.reveal()
+                }
+            }
+            Label { visible: field.extraText !== ""; text: field.extraText; opacity: 0.6 }
+            Button {
+                visible: root.editing && field.spec.generate === true
+                text: qsTr("Generate")
+                flat: true
+                onClicked: { generator.target = field.spec; generator.open() }
+            }
+            Button {
+                visible: !root.editing && field.spec.secret === true && field.value !== ""
+                text: backend.revealed ? qsTr("Hide") : qsTr("Reveal")
+                flat: true
+                onClicked: backend.revealed ? backend.selectItem(backend.selected.vault_id, root.current.id) : backend.reveal()
+            }
+            Button {
+                visible: !root.editing && (field.spec.copy || "") !== "" && field.value !== ""
+                text: qsTr("Copy")
+                flat: true
+                onClicked: backend.copy(field.spec.copy)
+            }
+        }
+    }
+}

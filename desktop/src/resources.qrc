@@ -1,6 +1,21 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="KitView.qml">KitView.qml</file>
+        <file alias="AddDeviceView.qml">AddDeviceView.qml</file>
+        <file alias="SettingsPage.qml">SettingsPage.qml</file>
+        <file alias="IntegrityPage.qml">IntegrityPage.qml</file>
+        <file alias="Toast.qml">Toast.qml</file>
+        <file alias="ServiceMissing.qml">ServiceMissing.qml</file>
+        <file alias="UnlockView.qml">UnlockView.qml</file>
+        <file alias="OnboardingView.qml">OnboardingView.qml</file>
+        <file alias="VaultView.qml">VaultView.qml</file>
+        <file alias="ItemDetail.qml">ItemDetail.qml</file>
+        <file alias="GeneratorPopup.qml">GeneratorPopup.qml</file>
+        <file alias="QuickAccess.qml">QuickAccess.qml</file>
+        <file alias="PromptPanel.qml">PromptPanel.qml</file>
+        <file alias="ShortcutsOverlay.qml">ShortcutsOverlay.qml</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/pt-BR.json">i18n/pt-BR.json</file>
     </qresource>
 </RCC>

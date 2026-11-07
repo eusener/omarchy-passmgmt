@@ -110,6 +110,10 @@ pub enum Command {
     /// Instala a skill para agentes de código.
     #[command(subcommand)]
     Skill(SkillCommand),
+    /// Abre a janela principal.
+    Open,
+    /// Abre a busca flutuante (para um atalho global do Hyprland).
+    Quick,
 }
 
 #[derive(Subcommand)]
@@ -609,6 +613,8 @@ pub async fn execute(command: Command) -> R<i32> {
             println!("{}", value.as_str());
         }
         Command::Run(args) => return run(args).await,
+        Command::Open => return Err(exec_gui(&[])),
+        Command::Quick => return Err(exec_gui(&["--quick"])),
         Command::Skill(SkillCommand::Install { dir }) => {
             let dir = dir.unwrap_or_else(|| {
                 std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
@@ -621,6 +627,14 @@ pub async fn execute(command: Command) -> R<i32> {
         }
     }
     Ok(0)
+}
+
+/// Troca este processo pela GUI. Só volta se não conseguir executá-la.
+fn exec_gui(args: &[&str]) -> CliError {
+    use std::os::unix::process::CommandExt;
+    let gui = std::env::var("OMAPASSWD_GUI").unwrap_or_else(|_| "omapasswd-gui".into());
+    let e = std::process::Command::new(&gui).args(args).exec();
+    CliError(format!("não consegui abrir {gui}: {e}"))
 }
 
 #[cfg(test)]

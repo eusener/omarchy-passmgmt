@@ -3,18 +3,96 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <QJsonArray>
+#include <QJsonObject>
+
 #include "backend.h"
+#include "daemonclient.h"
+#include "filepicker.h"
+#include "kitwriter.h"
 #include "theme.h"
 #include "translator.h"
+#include "fakedaemon.h"
+
+
+// Answers every save dialog with a fixed path.
+class FakePicker : public FilePicker {
+public:
+    QString path;
+    void saveFile(const QString &, const QString &, const QString &, const QString &, Callback cb) override { cb(path); }
+};
+
+static const char *QR_SVG =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'><rect width='1' height='1'/></svg>";
+
+static void unlockedFake(FakeDaemon &d) {
+    d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+    d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}}};
+    d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "i1"}, {"title", "GitHub"}, {"kind", "login"}}};
+    d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "i1"}, {"title", "GitHub"}, {"data", QJsonObject{{"type", "login"}, {"password", "••••••"}}}}}};
+}
 
 class OmapasswdTests : public QObject {
     Q_OBJECT
 
 private slots:
-    void backendStartsLocked()
-    {
-        Backend backend;
-        QVERIFY(backend.locked());
+    void backendLoadsTheVaultWhenUnlocked() {
+        FakeDaemon d;
+        unlockedFake(d);
+        Backend b(&d);
+        QVERIFY(!b.locked());
+        QCOMPARE(b.vaults().size(), 1);
+        QCOMPARE(b.items().size(), 1);
+        QCOMPARE(b.items().first().toMap().value("title").toString(), QString("GitHub"));
+    }
+
+    void lockingDropsEverythingDecrypted() {
+        FakeDaemon d;
+        unlockedFake(d);
+        Backend b(&d);
+        b.selectItem("v1", "i1");
+        QVERIFY(!b.selected().isEmpty());
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+        d.notify("locked", QJsonObject{{"reason", "inatividade"}});
+        QVERIFY(b.locked());
+        QVERIFY(b.items().isEmpty());
+        QVERIFY(b.vaults().isEmpty());
+        QVERIFY(b.selected().isEmpty());
+    }
+
+    void promptsAreShownAndAnswered() {
+        FakeDaemon d;
+        unlockedFake(d);
+        Backend b(&d);
+        d.notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}});
+        QCOMPARE(b.prompt().value("kind").toString(), QString("cli.approve"));
+        b.answerPrompt(true);
+        QVERIFY(b.prompt().isEmpty());
+        const auto last = d.calls.last();
+        QCOMPARE(last.first, QString("prompt.answer"));
+        QCOMPARE(last.second.toObject().value("answer").toObject().value("approved").toBool(), true);
+    }
+
+    void unlockErrorsAreShown() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+        d.errors["unlock"] = "e-mail, senha ou Secret Key incorretos";
+        Backend b(&d);
+        b.unlock("errada");
+        QCOMPARE(b.error(), QString("e-mail, senha ou Secret Key incorretos"));
+        QVERIFY(!b.busy());
+    }
+
+    void searchUsesTheDaemonAndFiltersByVault() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["search"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "i1"}, {"title", "GitHub"}},
+                                         QJsonObject{{"vault_id", "v2"}, {"id", "i2"}, {"title", "GitLab"}}};
+        Backend b(&d);
+        b.selectVault("v1");
+        b.setQuery("git");
+        QVERIFY(d.called("search"));
+        QCOMPARE(b.items().size(), 1);
     }
 
     void themeFallsBack()
@@ -94,6 +172,99 @@ private slots:
         QCOMPARE(Translator::pluralCategory("ja", 1), QString("other"));
     }
 
+    void registerAsksForTheFingerprintThenShowsTheKit() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
+        Backend b(&d);
+        QSignalSpy fp(&b, &Backend::needsFingerprint);
+        d.results["account.register"] = QJsonObject{{"needs_confirmation", true}, {"fingerprint", "SHA256:abc"}};
+        b.registerAccount("https://s", "CONVITE", "eu@exemplo.com", "senha", "");
+        QCOMPARE(fp.count(), 1);
+        QCOMPARE(fp.first().first().toString(), QString("SHA256:abc"));
+        QVERIFY(b.kit().isEmpty());
+
+        const QJsonObject kit{{"account_id", "a1"}, {"email", "eu@exemplo.com"}, {"server_url", "https://s"},
+                              {"secret_key", "OP1-AAAAA"}, {"server_fingerprint", "SHA256:abc"}};
+        d.results["account.register"] = QJsonObject{{"account_id", "a1"}, {"kit", kit}};
+        d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+        d.results["qr.encode"] = QJsonObject{{"svg", QR_SVG}};
+        b.registerAccount("https://s", "CONVITE", "eu@exemplo.com", "senha", "SHA256:abc");
+        QCOMPARE(b.kit().value("secret_key").toString(), QString("OP1-AAAAA"));
+        QVERIFY(b.kit().contains("qr_svg"));
+        // The QR printed on the Kit carries the sign-in details, never the password.
+        QString qr;
+        for (const auto &c : d.calls)
+            if (c.first == "qr.encode")
+                qr = c.second.toObject().value("text").toString();
+        QCOMPARE(qr, QString("omapasswd-kit:1:https://s|eu@exemplo.com|OP1-AAAAA"));
+        QCOMPARE(b.parseKitQr(qr).value("secret_key").toString(), QString("OP1-AAAAA"));
+        QVERIFY(b.parseKitQr("outra coisa").isEmpty());
+    }
+
+    void kitPdfIsWrittenAtomicallyWhereThePickerSays() {
+        QTemporaryDir dir;
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["account.kit"] = QJsonObject{{"email", "eu@exemplo.com"}, {"server_url", "https://s"},
+                                               {"secret_key", "OP1-AAAAA"}, {"server_fingerprint", "SHA256:abc"}};
+        d.results["qr.encode"] = QJsonObject{{"svg", QR_SVG}};
+        Backend b(&d);
+        FakePicker picker;
+        picker.path = dir.filePath("kit.pdf");
+        b.setFilePicker(&picker);
+        QSignalSpy saved(&b, &Backend::kitSaved);
+        b.loadKit("senha");
+        QVERIFY(d.called("qr.encode"));
+        b.saveKitPdf();
+        QCOMPARE(saved.count(), 1);
+        QFile pdf(picker.path);
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QVERIFY(pdf.read(5) == "%PDF-");
+        QVERIFY(pdf.size() > 2000);
+        QVERIFY(!QFile::exists(picker.path + ".tmp"));
+        // Cancelled dialog: nothing written, nothing reported.
+        picker.path.clear();
+        b.saveKitPdf();
+        QCOMPARE(saved.count(), 1);
+    }
+
+    void pairingShowsTheQrAndFollowsTheDaemon() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["pair.start"] = QJsonObject{{"qr", "omapasswd-pair:1:x"}, {"pairing_id", "p9"}, {"expires_in", 300}};
+        d.results["qr.encode"] = QJsonObject{{"svg", QR_SVG}};
+        Backend b(&d);
+        b.startPairing();
+        QCOMPARE(b.pairing().value("state").toString(), QString("waiting"));
+        QVERIFY(b.pairing().contains("qr_svg"));
+        d.notify("paired", QJsonObject{{"pairing_id", "other"}});
+        QCOMPARE(b.pairing().value("state").toString(), QString("waiting"));
+        d.notify("paired", QJsonObject{{"pairing_id", "p9"}});
+        QCOMPARE(b.pairing().value("state").toString(), QString("paired"));
+    }
+
+    void stolenDeviceRevocationOffersTheCompromisedFlow() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["device.revoke"] = QJsonObject{{"revoked", "d2"}, {"offer_compromised_flow", true}};
+        Backend b(&d);
+        QSignalSpy revoked(&b, &Backend::deviceRevoked);
+        b.revokeDevice("d2", true);
+        QCOMPARE(revoked.count(), 1);
+        QCOMPARE(revoked.first().first().toBool(), true);
+        QVERIFY(d.called("devices"));
+    }
+
+    void statusReportsWhatIsMissing() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"missing_tools", QJsonArray{"wl-copy"}},
+                                          {"wayland", false}, {"extension_connected", false}};
+        Backend b(&d);
+        QCOMPARE(b.missingTools(), QStringList{"wl-copy"});
+        QVERIFY(!b.wayland());
+        QVERIFY(!b.extensionConnected());
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents)
     {
@@ -101,6 +272,7 @@ private:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(contents);
     }
+
 };
 
 QTEST_MAIN(OmapasswdTests)

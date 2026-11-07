@@ -1,5 +1,7 @@
 # omapasswd
 
+![A janela do omapasswd: cofres à esquerda, a lista de itens no meio e o login aberto à direita](docs/images/omapasswd.png)
+
 Gerenciador de senhas pessoal e auto-hospedado para o Omarchy, com criptografia
 pós-quântica híbrida, sincronização zero-knowledge, extensão de navegador,
 agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
@@ -20,6 +22,42 @@ agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 | `extension/` | Extensão para Chromium e Firefox |
 | `deploy/` | Docker Compose do servidor |
 | `docs/` | Modelo de ameaça, protocolo criptográfico, sync, auto-hospedagem |
+
+## App desktop
+
+`omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue a cor de destaque e o arredondamento do tema do Omarchy, e o idioma escolhido em Configuração › Idioma, ao vivo.
+
+| Atalho | O que faz |
+|---|---|
+| `Ctrl+F` | Buscar |
+| `↑` `↓` e `Enter` | Navegar pela lista e abrir o item |
+| `Ctrl+N` | Novo login (o botão `+` cria os outros tipos) |
+| `Ctrl+E` / `Ctrl+S` / `Esc` | Editar, salvar e cancelar a edição |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Desfazer e refazer na edição |
+| `Ctrl+C` | Copiar a senha (com texto selecionado, copia a seleção) |
+| `Ctrl+Shift+C` | Copiar o usuário |
+| `Ctrl+Alt+C` | Copiar o código 2FA |
+| `Ctrl+R` | Sincronizar agora |
+| `Ctrl+L` | Travar |
+| `Ctrl+,` | Configurações |
+| `?` | Mostrar os atalhos |
+| `Q` | Sair (pergunta antes se houver edição não salva) |
+
+### Acesso rápido
+
+`omapasswd quick` abre uma busca flutuante: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). A janela fecha logo depois de copiar; com o cofre travado, ela pede o desbloqueio primeiro. Ela tem o app id `omapasswd-quick`, separado da janela principal, para receber regras próprias.
+
+Para abri-la com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
+```
+
+E, para ela flutuar no centro e ficar fora de compartilhamentos de tela, em `~/.config/hypr/looknfeel.lua`:
+
+```lua
+o.window("^omapasswd-quick$", { float = true, center = true, size = { 640, 420 }, no_screen_share = true })
+```
 
 ## Terminal
 
@@ -43,6 +81,7 @@ O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segr
 | `omapasswd generate [--length N] [--no-symbols] [--words N] [--pin N]` | Gera senha, frase-senha ou PIN |
 | `omapasswd run [--env-file .env] [--env NOME=opw://…] -- comando` | Executa com segredos em variáveis de ambiente, escondidos na saída |
 | `omapasswd skill install` | Instala a skill para agentes de código |
+| `omapasswd open` / `quick` | Abre a janela principal ou a busca flutuante |
 
 Senhas nunca entram por argumento (elas ficariam no histórico do shell): use `--password-stdin`, o prompt ou `--generate-password`.
 

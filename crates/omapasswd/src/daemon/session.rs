@@ -55,13 +55,19 @@ impl OpenAccount {
     }
 
     /// Sincroniza com o servidor, conferindo a identidade fixada.
-    pub async fn sync(&mut self) -> Result<omapasswd_core::sync::SyncReport, String> {
-        let key = self.device.server_key().map_err(|e| e.to_string())?;
+    pub async fn sync(&mut self) -> Result<omapasswd_core::sync::SyncReport, SyncFailure> {
+        let key = self.device.server_key().map_err(SyncFailure::other)?;
         let (client, verified) =
             omapasswd_core::net::SecureClient::connect(&self.device.server_url, &key, accounts::now_ms())
                 .await
-                .map_err(|e| e.to_string())?;
-        let token = self.device.session_token(&self.unlocked).map_err(|e| e.to_string())?;
+                .map_err(|e| match e {
+                    // Rede, DNS ou servidor fora do ar: o cofre segue offline.
+                    omapasswd_core::net::NetError::Http(_) | omapasswd_core::net::NetError::NotReady => {
+                        SyncFailure { message: e.to_string(), offline: true, outdated: None }
+                    }
+                    other => SyncFailure::other(other),
+                })?;
+        let token = self.device.session_token(&self.unlocked).map_err(SyncFailure::other)?;
         let api = omapasswd_core::sync::Api::new(client.http().clone(), &self.device.server_url, &token);
         let mut syncer = omapasswd_core::sync::Syncer::new(
             api,
@@ -70,7 +76,12 @@ impl OpenAccount {
             self.unlocked.private.kem.clone(),
         );
         syncer.pin_server_key(verified.current);
-        let report = syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| e.to_string())?;
+        let report = syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| match e {
+            omapasswd_core::sync::SyncError::ClientOutdated { ref required } => {
+                SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()) }
+            }
+            other => SyncFailure::other(other),
+        })?;
         // Revogações de dispositivos e quantos dispositivos a conta tem (para a
         // comparação na rede local e o aviso de dispositivo único).
         if let Ok(r) = client.http().get(client.url("/v1/devices/revocations")).bearer_auth(&token).send().await
@@ -92,6 +103,9 @@ impl OpenAccount {
         use omapasswd_core::vault::item::ItemData;
         let item =
             self.store.get_item(vault_id, item_id).map_err(|e| MethodError::new(codes::NOT_FOUND, e.to_string()))?;
+        if field == "totp" {
+            return super::vaultapi::current_totp(&item);
+        }
         let value = match (field, &item.data) {
             ("password", ItemData::Login(l)) => Some(l.password.clone()),
             ("username", ItemData::Login(l)) => Some(l.username.clone()),
@@ -105,6 +119,22 @@ impl OpenAccount {
                 .map(|f| f.value.clone()),
         };
         value.ok_or_else(|| MethodError::new(codes::NOT_FOUND, format!("o item não tem o campo {field}")))
+    }
+}
+
+/// Por que um sync falhou, para a GUI mostrar o estado certo.
+#[derive(Debug, Clone)]
+pub struct SyncFailure {
+    pub message: String,
+    /// Servidor inacessível: as alterações ficam na fila.
+    pub offline: bool,
+    /// O servidor exige esta versão do cliente.
+    pub outdated: Option<String>,
+}
+
+impl SyncFailure {
+    fn other(e: impl std::fmt::Display) -> Self {
+        Self { message: e.to_string(), offline: false, outdated: None }
     }
 }
 
@@ -130,6 +160,10 @@ pub struct Session {
     /// Chaves embrulhadas na memória para o desbloqueio rápido.
     pub quick: Option<super::quick::QuickUnlock>,
     pub quick_ttl: Duration,
+    /// Configurações persistidas.
+    pub settings: super::settings::Settings,
+    /// Cargas de pareamento recebidas, à espera da senha mestra.
+    pub pending_pairings: HashMap<String, omapasswd_core::crypto::pairing::PairingPayload>,
     failed_unlocks: u32,
     retry_after: Option<Instant>,
 }
@@ -137,6 +171,36 @@ pub struct Session {
 impl Session {
     pub fn locked(&self) -> bool {
         self.accounts.is_empty()
+    }
+}
+
+/// Ferramentas do sistema de que o daemon depende e que não estão no PATH.
+/// A GUI mostra cada uma com o que deixa de funcionar.
+pub fn missing_tools() -> Vec<&'static str> {
+    const TOOLS: &[&str] = &["wl-copy", "hyprctl", "avahi-publish", "systemd-run", "pkcheck"];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    TOOLS.iter().copied().filter(|t| !std::env::split_paths(&path).any(|d| d.join(t).is_file())).collect()
+}
+
+/// A conta pedida em `account_id`, ou a única destravada.
+fn pick_account<'a>(s: &'a Session, p: &Value) -> Result<&'a OpenAccount, MethodError> {
+    if s.locked() {
+        return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+    }
+    match p.get("account_id").and_then(Value::as_str) {
+        Some(id) => s.accounts.get(id).ok_or_else(|| MethodError::new(codes::NOT_FOUND, "conta não destravada")),
+        None => s.accounts.values().next().ok_or_else(|| MethodError::new(codes::LOCKED, "cofre travado")),
+    }
+}
+
+/// Parâmetros da KDF para contas novas. Os testes de integração usam o piso
+/// (`OMAPASSWD_TEST_KDF_FLOOR=1`) para não gastar 128 MiB por cadastro.
+fn kdf_for_new_accounts() -> omapasswd_core::crypto::kdf::KdfParams {
+    use omapasswd_core::crypto::kdf::KdfParams;
+    if cfg!(debug_assertions) && std::env::var_os("OMAPASSWD_TEST_KDF_FLOOR").is_some() {
+        KdfParams::FLOOR
+    } else {
+        KdfParams::DEFAULT
     }
 }
 
@@ -163,6 +227,8 @@ pub struct Daemon {
     pub events: broadcast::Sender<Event>,
     pub authorizer: super::quick::Authorizer,
     pub prompts: super::prompts::Prompts,
+    /// Conexões abertas da extensão (pelo native host).
+    pub native_hosts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Default for Daemon {
@@ -178,10 +244,28 @@ struct UnlockParams {
 
 #[derive(Deserialize)]
 struct AddAccountParams {
+    #[serde(default)]
     server_url: String,
+    #[serde(default)]
     email: String,
     password: String,
+    #[serde(default)]
     secret_key: String,
+    #[serde(default)]
+    fingerprint: Option<String>,
+    /// Carga recebida por `pair.join`: substitui servidor, e-mail e Secret Key.
+    #[serde(default)]
+    pairing: Option<String>,
+    #[serde(default = "default_device_name")]
+    device_name: String,
+}
+
+#[derive(Deserialize)]
+struct RegisterParams {
+    server_url: String,
+    invite: String,
+    email: String,
+    password: String,
     #[serde(default)]
     fingerprint: Option<String>,
     #[serde(default = "default_device_name")]
@@ -201,24 +285,33 @@ fn account_error(e: AccountError) -> MethodError {
         AccountError::BadCredentials | AccountError::SecretKeyFormat(_) => {
             MethodError::new(codes::UNLOCK_FAILED, e.to_string())
         }
+        AccountError::InviteRejected | AccountError::EmailTaken | AccountError::FingerprintMismatch => {
+            MethodError::new(codes::DENIED, e.to_string())
+        }
+        AccountError::Net(_) | AccountError::Http(_) => {
+            MethodError::new(codes::UNAVAILABLE, format!("servidor inacessível: {e}"))
+        }
         other => MethodError::new(codes::INTERNAL, other.to_string()),
     }
 }
 
 impl Daemon {
     pub fn new(data_dir: PathBuf) -> Self {
+        let settings = super::settings::Settings::load(&data_dir);
         Self {
             session: Arc::new(Mutex::new(Session {
                 data_dir,
                 accounts: HashMap::new(),
                 last_activity: Instant::now(),
-                auto_lock: super::autolock::DEFAULT_AUTO_LOCK,
+                auto_lock: settings.auto_lock(),
                 screen_lock_integration: false,
-                clipboard_clear: super::clipboard::DEFAULT_CLEAR_AFTER,
+                clipboard_clear: settings.clipboard_clear(),
                 cli_approvals: HashMap::new(),
-                lan: super::lan::LanStatus { enabled: true, ..Default::default() },
+                lan: super::lan::LanStatus { enabled: settings.lan_compare, ..Default::default() },
                 lan_port: omapasswd_core::lan::PORT,
-                quick_enabled: false,
+                quick_enabled: settings.quick_unlock,
+                settings,
+                pending_pairings: HashMap::new(),
                 quick: None,
                 quick_ttl: super::quick::QUICK_TTL,
                 failed_unlocks: 0,
@@ -227,6 +320,7 @@ impl Daemon {
             events: broadcast::channel(256).0,
             authorizer: super::quick::Authorizer::Polkit,
             prompts: super::prompts::Prompts::default(),
+            native_hosts: Arc::default(),
         }
     }
 
@@ -286,6 +380,9 @@ impl Daemon {
                     "accounts": accounts::load_all(&s.data_dir).len(),
                     "swap_on_disk": super::harden::swap_on_disk(),
                     "screen_lock_integration": s.screen_lock_integration,
+                    "extension_connected": self.native_hosts.load(std::sync::atomic::Ordering::SeqCst) > 0,
+                    "missing_tools": missing_tools(),
+                    "wayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
                 }))
             }
             "lock" => match p.get("account_id").and_then(Value::as_str) {
@@ -325,7 +422,81 @@ impl Daemon {
                 Ok(Value::Array(list))
             }
             "account.add" => self.add_account(params(p)?).await,
-            "vaults" | "list" | "search" | "get" | "read" | "resolve" | "totp" | "create" | "edit" | "delete" => {
+            "account.register" => self.register(params(p)?).await,
+            "account.kit" => {
+                // O Kit mostra a Secret Key: pede a senha mestra de novo, mesmo destravado.
+                let password = SecretString::from(params::<UnlockParams>(p)?.password);
+                let s = self.session.lock().await;
+                let devices = accounts::load_all(&s.data_dir);
+                let wanted = p.get("account_id").and_then(Value::as_str);
+                let device = devices
+                    .iter()
+                    .find(|d| wanted.is_none_or(|w| w == d.account_id))
+                    .ok_or_else(|| MethodError::new(codes::NOT_FOUND, "conta não encontrada"))?;
+                device.unlock(&password).map_err(account_error)?;
+                super::devices::kit(device)
+            }
+            "pair.start" | "devices" | "device.revoke" => {
+                let ctx = pick_account(&*self.session.lock().await, p)?.ctx()?;
+                match method {
+                    "pair.start" => super::devices::pair_start(&ctx, self.events.clone()).await,
+                    "devices" => super::devices::list(&ctx).await,
+                    _ => {
+                        let id = p.get("device_id").and_then(Value::as_str).unwrap_or_default();
+                        let lost = p.get("lost_or_stolen").and_then(Value::as_bool).unwrap_or(false);
+                        super::devices::revoke(&ctx, id, lost).await
+                    }
+                }
+            }
+            "pair.join" => {
+                let qr = p.get("qr").and_then(Value::as_str).unwrap_or_default();
+                let payload = super::devices::pair_join(qr).await?;
+                let id = omapasswd_core::crypto::account::new_id()
+                    .map_err(|e| MethodError::new(codes::INTERNAL, e.to_string()))?;
+                let out = json!({ "pairing": id, "email": payload.email, "server_url": payload.server_url });
+                self.session.lock().await.pending_pairings.insert(id, payload);
+                Ok(out)
+            }
+            "qr.encode" => {
+                let text = p.get("text").and_then(Value::as_str).unwrap_or_default();
+                let svg =
+                    super::qr::encode_svg(text).map_err(|e| MethodError::new(codes::INVALID_PARAMS, e.to_string()))?;
+                Ok(json!({ "svg": svg }))
+            }
+            "qr.scan" => {
+                use super::qr;
+                let r = match p.get("source").and_then(Value::as_str).unwrap_or("screen") {
+                    "camera" => qr::scan_camera(Duration::from_secs(20)).await,
+                    "file" => {
+                        qr::decode_file(std::path::Path::new(p.get("path").and_then(Value::as_str).unwrap_or_default()))
+                    }
+                    _ => qr::scan_screen().await,
+                };
+                r.map(|text| json!({ "text": text })).map_err(|e| MethodError::new(codes::NOT_FOUND, e.to_string()))
+            }
+            "settings" => Ok(serde_json::to_value(&self.session.lock().await.settings).expect("serializa")),
+            "settings.set" => {
+                let new: super::settings::Settings = params(p)?;
+                new.validate().map_err(|e| MethodError::new(codes::INVALID_PARAMS, e))?;
+                let mut s = self.session.lock().await;
+                new.save(&s.data_dir).map_err(|e| MethodError::new(codes::INTERNAL, e.to_string()))?;
+                s.auto_lock = new.auto_lock();
+                s.clipboard_clear = new.clipboard_clear();
+                s.lan.enabled = new.lan_compare;
+                if new.quick_unlock != s.quick_enabled {
+                    s.quick_enabled = new.quick_unlock;
+                    s.quick = None;
+                    if new.quick_unlock && !s.locked() {
+                        let ttl = s.quick_ttl;
+                        s.quick =
+                            super::quick::QuickUnlock::new(s.accounts.values().map(|a| (&a.device, &a.unlocked)), ttl);
+                    }
+                }
+                s.settings = new.clone();
+                Ok(serde_json::to_value(new).expect("serializa"))
+            }
+            "vaults" | "list" | "search" | "get" | "read" | "resolve" | "totp" | "create" | "edit" | "delete"
+            | "item.save" | "history" | "history.restore" | "trash" | "trash.restore" => {
                 use super::vaultapi as api;
                 let mut s = self.session.lock().await;
                 if s.locked() {
@@ -340,6 +511,11 @@ impl Daemon {
                     "totp" => api::totp(&s, p),
                     "create" => api::create(&mut s, p),
                     "edit" => api::edit(&mut s, p),
+                    "item.save" => api::save_item(&mut s, p),
+                    "history" => api::history(&s, p),
+                    "history.restore" => api::history_restore(&mut s, p),
+                    "trash" => api::trash(&s, p),
+                    "trash.restore" => api::trash_restore(&mut s, p),
                     _ => api::delete(&mut s, p),
                 }
             }
@@ -412,7 +588,9 @@ impl Daemon {
                 for (id, acc) in s.accounts.iter_mut() {
                     match acc.sync().await {
                         Ok(r) => out.push(json!({ "account_id": id, "pulled": r.pulled, "pushed": r.pushed, "conflicts": r.conflicts })),
-                        Err(e) => out.push(json!({ "account_id": id, "error": e })),
+                        Err(e) => out.push(json!({
+                            "account_id": id, "error": e.message, "offline": e.offline, "outdated": e.outdated,
+                        })),
                     }
                 }
                 let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });
@@ -571,8 +749,23 @@ impl Daemon {
         Ok(json!({ "unlocked": ids }))
     }
 
-    async fn add_account(&self, p: AddAccountParams) -> MethodResult {
+    async fn add_account(&self, mut p: AddAccountParams) -> MethodResult {
         let data_dir = self.session.lock().await.data_dir.clone();
+        if let Some(id) = &p.pairing {
+            // A chave do servidor veio do dispositivo que já confia nele.
+            let payload = self
+                .session
+                .lock()
+                .await
+                .pending_pairings
+                .get(id)
+                .cloned()
+                .ok_or_else(|| MethodError::new(codes::NOT_FOUND, "pareamento expirado: leia o QR de novo"))?;
+            p.fingerprint = Some(super::devices::payload_fingerprint(&payload)?);
+            p.server_url = payload.server_url.clone();
+            p.email = payload.email.clone();
+            p.secret_key = payload.secret_key.clone();
+        }
         let password = SecretString::from(p.password);
         let result = accounts::first_access(
             &data_dir,
@@ -593,13 +786,60 @@ impl Daemon {
             }
             Err(e) => return Err(account_error(e)),
         };
-        let cache = Cache::open(&accounts::account_dir(&data_dir, &device.account_id).join("cache.db"))
+        if let Some(id) = &p.pairing {
+            self.session.lock().await.pending_pairings.remove(id);
+        }
+        let account_id = device.account_id.clone();
+        self.open_new(&data_dir, device, unlocked).await?;
+        Ok(json!({ "account_id": account_id }))
+    }
+
+    async fn register(&self, p: RegisterParams) -> MethodResult {
+        let (data_dir, kdf) = {
+            let s = self.session.lock().await;
+            (s.data_dir.clone(), kdf_for_new_accounts())
+        };
+        let password = SecretString::from(p.password);
+        let result = accounts::register(
+            &data_dir,
+            accounts::Register {
+                server_url: &p.server_url,
+                invite: &p.invite,
+                email: &p.email,
+                password: &password,
+                confirmed_fingerprint: p.fingerprint.as_deref(),
+                device_name: &p.device_name,
+                kdf,
+            },
+        )
+        .await;
+        let (device, unlocked, _client) = match result {
+            Ok(r) => r,
+            Err(AccountError::NeedsConfirmation { fingerprint }) => {
+                return Ok(json!({ "needs_confirmation": true, "fingerprint": fingerprint }));
+            }
+            Err(e) => return Err(account_error(e)),
+        };
+        // O Kit vai junto: a GUI o mostra e exige a confirmação de que foi guardado.
+        let kit = super::devices::kit(&device)?;
+        self.open_new(&data_dir, device, unlocked).await?;
+        Ok(json!({ "account_id": kit["account_id"], "kit": kit }))
+    }
+
+    async fn open_new(
+        &self,
+        data_dir: &std::path::Path,
+        device: DeviceFile,
+        unlocked: UnlockedAccount,
+    ) -> Result<(), MethodError> {
+        let cache = Cache::open(&accounts::account_dir(data_dir, &device.account_id).join("cache.db"))
             .map_err(|e| MethodError::new(codes::INTERNAL, e.to_string()))?;
         let account_id = device.account_id.clone();
         let mut s = self.session.lock().await;
         s.accounts.insert(account_id.clone(), OpenAccount::open(device, unlocked, cache));
+        s.last_activity = Instant::now();
         let _ = self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": [account_id] }) });
-        Ok(json!({ "account_id": account_id }))
+        Ok(())
     }
 }
 

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=omapasswd Quick Access
+Name[pt_BR]=omapasswd: acesso rápido
+Comment=Search the vault and copy a password, username or 2FA code
+Comment[pt_BR]=Busque no cofre e copie uma senha, um usuário ou um código 2FA
+Exec=omapasswd-gui --quick
+Icon=omapasswd
+Terminal=false
+NoDisplay=true
+StartupWMClass=omapasswd-quick

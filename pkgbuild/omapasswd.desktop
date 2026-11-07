@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=omapasswd
+GenericName=Password Manager
+GenericName[pt_BR]=Gerenciador de senhas
+Comment=Passwords, passkeys, 2FA codes and SSH keys, synced with your own server
+Comment[pt_BR]=Senhas, passkeys, códigos 2FA e chaves SSH, sincronizados com o seu próprio servidor
+Exec=omapasswd-gui
+Icon=omapasswd
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;passkey;2fa;totp;ssh;vault;
+Keywords[pt_BR]=senha;passkey;2fa;totp;ssh;cofre;
+StartupWMClass=omapasswd

@@ -1,0 +1,428 @@
+// Drives the real QML offscreen against a fake daemon: keyboard navigation,
+// shortcuts, approvals and the visible failure states. With OMAPASSWD_SHOTS=<dir>
+// it also saves a screenshot of every state it reaches.
+
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <cstdio>
+
+#include "backend.h"
+#include "fakedaemon.h"
+#include "theme.h"
+#include "translator.h"
+
+namespace {
+
+QJsonObject summary(const char *id, const char *title, const char *user, bool pending = false) {
+    return {{"vault_id", "v1"}, {"vault", "Pessoal"}, {"id", id}, {"title", title}, {"kind", "login"},
+            {"username", user}, {"favorite", false}, {"pending", pending}};
+}
+
+void unlocked(FakeDaemon &d) {
+    d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}, {"wayland", true}, {"screen_lock_integration", true}};
+    d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}}};
+    d.results["list"] = QJsonArray{summary("i1", "Banco Exemplo", "maria"), summary("i2", "GitHub", "maria.dev", true),
+                                   summary("i3", "Streaming", "familia@exemplo.com")};
+    d.results["get"] = QJsonObject{
+        {"vault_id", "v1"},
+        {"pending", true},
+        {"item", QJsonObject{{"id", "i2"}, {"title", "GitHub"}, {"favorite", true}, {"notes", "Conta principal."},
+                             {"tags", QJsonArray{"trabalho"}},
+                             {"data", QJsonObject{{"type", "login"}, {"username", "maria.dev"}, {"password", "••••••"},
+                                                  {"urls", QJsonArray{QJsonObject{{"url", "https://github.com"}}}}}}}}};
+    d.results["copy"] = QJsonObject{{"copied", "password"}, {"clear_after_secs", 90}};
+    d.results["search"] = QJsonArray{summary("i2", "GitHub", "maria.dev", true)};
+    d.results["integrity"] = QJsonArray{};
+}
+
+}  // namespace
+
+class GuiTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_lang;
+    FakeDaemon *m_daemon = nullptr;
+    Backend *m_backend = nullptr;
+    Theme *m_theme = nullptr;
+    Translator *m_translator = nullptr;
+    QQmlApplicationEngine *m_engine = nullptr;
+    bool m_quit = false;
+    // Omarchy's current-theme directory: `theme` is a symlink a theme switch replaces.
+    QString m_themeDir;
+
+    QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(m_engine->rootObjects().first()); }
+
+    // Looks through the QObject tree and then the visual tree: Repeater
+    // delegates are only reachable through the latter.
+    template <typename T = QQuickItem> T *find(const QString &name) const {
+        if (auto *o = window()->findChild<T *>(name))
+            return o;
+        std::function<QQuickItem *(QQuickItem *)> walk = [&](QQuickItem *item) -> QQuickItem * {
+            for (QQuickItem *child : item->childItems()) {
+                if (child->objectName() == name)
+                    return child;
+                if (QQuickItem *found = walk(child))
+                    return found;
+            }
+            return nullptr;
+        };
+        return qobject_cast<T *>(walk(window()->contentItem()));
+    }
+
+    // Loads Main.qml with a fresh fake daemon prepared by `setup`.
+    void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}) {
+        close();
+        m_daemon = new FakeDaemon;
+        setup(*m_daemon);
+        m_backend = new Backend(m_daemon);
+        m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, "/nonexistent/hyprctl");
+        m_translator = new Translator(m_lang.path() + "/language");
+        QCoreApplication::installTranslator(m_translator);
+        m_engine = new QQmlApplicationEngine;
+        m_quit = false;
+        connect(m_engine, &QQmlEngine::quit, this, [this] { m_quit = true; });
+        auto *ctx = m_engine->rootContext();
+        ctx->setContextProperty("translator", m_translator);
+        ctx->setContextProperty("theme", m_theme);
+        ctx->setContextProperty("backend", m_backend);
+        ctx->setContextProperty("quickMode", quick);
+        ctx->setContextProperty("promptOnly", promptOnly);
+        m_engine->load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!m_engine->rootObjects().isEmpty());
+        window()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window()));
+        window()->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window()));
+        QTest::qWait(50);
+    }
+
+    void close() {
+        if (m_translator)
+            QCoreApplication::removeTranslator(m_translator);
+        delete m_engine;
+        delete m_backend;
+        delete m_daemon;
+        delete m_theme;
+        delete m_translator;
+        m_engine = nullptr;
+        m_backend = nullptr;
+        m_daemon = nullptr;
+        m_theme = nullptr;
+        m_translator = nullptr;
+    }
+
+    void key(int k, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QTest::keyClick(window(), Qt::Key(k), mods);
+        QTest::qWait(20);
+    }
+
+    void type(const QString &text) {
+        for (const QChar c : text) QTest::keyClick(window(), c.toLatin1());
+        QTest::qWait(20);
+    }
+
+    void shot(const QString &name) {
+        const QString dir = qEnvironmentVariable("OMAPASSWD_SHOTS");
+        if (dir.isEmpty())
+            return;
+        QDir().mkpath(dir);
+        QTest::qWait(150);
+        window()->grabWindow().save(dir + "/" + name + ".png");
+    }
+
+    QJsonValue lastParams(const QString &method) const {
+        for (auto it = m_daemon->calls.crbegin(); it != m_daemon->calls.crend(); ++it)
+            if (it->first == method)
+                return it->second;
+        return {};
+    }
+
+    int count(const QString &method) const {
+        int n = 0;
+        for (const auto &c : m_daemon->calls)
+            n += c.first == method;
+        return n;
+    }
+
+private slots:
+    void initTestCase() {
+        QQuickStyle::setStyle("Material");
+        QFile f(m_lang.path() + "/language");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(qgetenv("OMAPASSWD_TEST_LANGUAGE").isEmpty() ? "en\n" : qgetenv("OMAPASSWD_TEST_LANGUAGE") + "\n");
+        f.close();
+        // The catalogs live in the binary; the translator reads them from qrc.
+        QDir().mkpath(m_lang.path());
+    }
+
+    void cleanup() { close(); }
+
+    void keyboardOnlyNavigationOpensItems() {
+        open(unlocked);
+        key(Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(find("search")->hasActiveFocus());
+        key(Qt::Key_Down);
+        auto *list = find("itemList");
+        QVERIFY(list->hasActiveFocus());
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
+        key(Qt::Key_Down);
+        QCOMPARE(list->property("currentIndex").toInt(), 1);
+        key(Qt::Key_Return);
+        QCOMPARE(lastParams("get").toObject().value("item").toString(), QString("i2"));
+        shot("main-item");
+        // Up from the first row goes back to the search field.
+        key(Qt::Key_Up);
+        key(Qt::Key_Up);
+        QVERIFY(find("search")->hasActiveFocus());
+    }
+
+    void ctrlCCopiesThePasswordUnlessTextIsSelected() {
+        open(unlocked);
+        m_backend->selectItem("v1", "i2");
+        QTest::qWait(50);
+        find("itemList")->forceActiveFocus();
+        key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(count("copy"), 1);
+        QCOMPARE(lastParams("copy").toObject().value("field").toString(), QString("password"));
+
+        // Select the username: Ctrl+C now copies the selection, not the password.
+        auto *username = find("value_username");
+        QVERIFY(username);
+        username->forceActiveFocus();
+        QMetaObject::invokeMethod(username, "selectAll");
+        QTest::qWait(20);
+        key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(count("copy"), 1);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("maria.dev"));
+
+        key(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(lastParams("copy").toObject().value("field").toString(), QString("username"));
+    }
+
+    void editingUndoesAndRedoes() {
+        open(unlocked);
+        m_backend->selectItem("v1", "i2");
+        QTest::qWait(50);
+        find("itemList")->forceActiveFocus();
+        key(Qt::Key_E, Qt::ControlModifier);
+        auto *title = find("titleField");
+        QVERIFY(title->isVisible());
+        title->forceActiveFocus();
+        key(Qt::Key_End);
+        type("X");
+        QCOMPARE(title->property("text").toString(), QString("GitHubX"));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(title->property("text").toString(), QString("GitHub"));
+        key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(title->property("text").toString(), QString("GitHubX"));
+        shot("main-editing");
+
+        // Q outside a text field asks before throwing the edit away.
+        find("itemList")->forceActiveFocus();
+        key(Qt::Key_Q);
+        QVERIFY(find<QObject>("quitDialog")->property("visible").toBool());
+        QVERIFY(!m_quit);
+        shot("quit-confirm");
+    }
+
+    void questionMarkShowsShortcutsAndEscCloses() {
+        open(unlocked);
+        find("itemList")->forceActiveFocus();
+        QTest::keyClick(window(), '?');
+        QVERIFY(find("shortcutsOverlay")->isVisible());
+        shot("shortcuts");
+        key(Qt::Key_Escape);
+        QVERIFY(!find("shortcutsOverlay")->isVisible());
+        // While typing, ? is just a character.
+        find("search")->forceActiveFocus();
+        QTest::keyClick(window(), '?');
+        QVERIFY(!find("shortcutsOverlay")->isVisible());
+    }
+
+    void approvalsAreShownAndAnswered_data() {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("terminal") << "cli.approve";
+        QTest::newRow("ssh") << "ssh.sign";
+        QTest::newRow("passkey") << "passkey.verify";
+    }
+
+    void approvalsAreShownAndAnswered() {
+        QFETCH(QString, kind);
+        open([&](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{
+                {"id", "p1"}, {"kind", kind},
+                {"details", QJsonObject{{"terminal", "kitty"}, {"key", "Servidor VPS"}, {"host", "vps.exemplo.com"},
+                                        {"process", "ssh"}, {"rp_id", "github.com"}, {"user_name", "maria.dev"}}}}};
+        });
+        QVERIFY(find("promptPanel")->isVisible());
+        shot("prompt-" + QString(QTest::currentDataTag()));
+        if (kind == "passkey.verify") {
+            QVERIFY(!find("promptAllow")->isEnabled());
+            find("promptPassword")->forceActiveFocus();
+            type("senha");
+        }
+        QMetaObject::invokeMethod(find("promptAllow"), "clicked");
+        const QJsonObject answer = lastParams("prompt.answer").toObject().value("answer").toObject();
+        QCOMPARE(answer.value("approved").toBool(), true);
+        if (kind == "passkey.verify")
+            QCOMPARE(answer.value("password").toString(), QString("senha"));
+        QVERIFY(!find("promptPanel")->isVisible());
+    }
+
+    void promptOnlyWindowQuitsAfterAnswering() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
+        }, false, "p1");
+        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
+        QVERIFY(m_quit);
+    }
+
+    void quickAccessCopiesAndCloses() {
+        open(unlocked, true);
+        QVERIFY2(find("quickQuery")->hasActiveFocus(), qPrintable(QString("focus: %1").arg(window()->activeFocusItem() ? window()->activeFocusItem()->metaObject()->className() : "none")));
+        shot("quick");
+        type("git");
+        QCOMPARE(lastParams("search").toObject().value("query").toString(), QString("git"));
+        key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(lastParams("copy").toObject().value("field").toString(), QString("password"));
+        QVERIFY(m_quit);
+    }
+
+    void quickAccessAsksToUnlockFirst() {
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; }, true);
+        QVERIFY(window()->findChild<QQuickItem *>("search") == nullptr);
+        shot("quick-locked");
+    }
+
+    void syncStatesAndFailuresAreVisible_data() {
+        QTest::addColumn<QJsonArray>("synced");
+        QTest::addColumn<QString>("state");
+        QTest::newRow("synced") << QJsonArray{QJsonObject{{"account_id", "a1"}}} << "idle";
+        QTest::newRow("offline") << QJsonArray{QJsonObject{{"account_id", "a1"}, {"error", "rede"}, {"offline", true}}} << "offline";
+        QTest::newRow("error") << QJsonArray{QJsonObject{{"account_id", "a1"}, {"error", "falhou"}}} << "error";
+        QTest::newRow("outdated") << QJsonArray{QJsonObject{{"account_id", "a1"}, {"error", "versão"}, {"outdated", "0.3.0"}}}
+                                  << "outdated";
+    }
+
+    void syncStatesAndFailuresAreVisible() {
+        QFETCH(QJsonArray, synced);
+        QFETCH(QString, state);
+        open(unlocked);
+        m_daemon->notify("synced", synced);
+        QCOMPARE(m_backend->syncState(), state);
+        shot("sync-" + QString(QTest::currentDataTag()));
+    }
+
+    void missingPiecesAreReported() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}, {"wayland", false},
+                                              {"missing_tools", QJsonArray{"wl-copy", "hyprctl"}},
+                                              {"screen_lock_integration", false}, {"extension_connected", false}};
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}, {"clipboard_clear_secs", 90},
+                                                {"quick_unlock", false}, {"breach_check", true}, {"backups", true},
+                                                {"lan_compare", true}};
+            d.results["devices"] = QJsonArray{
+                QJsonObject{{"device_id", "d1"}, {"name", "desktop"}, {"current", true}, {"last_seen_at", qint64(1730000000000)}},
+                QJsonObject{{"device_id", "d2"}, {"name", "notebook"}, {"current", false}, {"last_seen_at", qint64(1729000000000)}}};
+        });
+        shot("errors-banner");
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        QVERIFY(m_daemon->called("settings"));
+        QVERIFY(m_daemon->called("devices"));
+        shot("settings");
+    }
+
+    void onboardingPaths() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
+            d.results["account.register"] = QJsonObject{{"needs_confirmation", true}, {"fingerprint", "SHA256:q7Lm…9xA"}};
+        });
+        shot("onboarding-signin");
+        m_backend->registerAccount("https://senhas.exemplo.com", "CONVITE", "maria@exemplo.com", "senha longa demais", "");
+        QTest::qWait(50);
+        shot("onboarding-fingerprint");
+    }
+
+    void kitAndPairingScreens() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["account.kit"] = QJsonObject{{"email", "maria@exemplo.com"}, {"server_url", "https://senhas.exemplo.com"},
+                                                   {"secret_key", "OP1-K3Q9P-7ZD2M-W8R4T-H6N1C-X5B0V-J2F7L"},
+                                                   {"server_fingerprint", "SHA256:q7Lm3Vx2b9…"}};
+            d.results["qr.encode"] = QJsonObject{{"svg", "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3'><rect width='1' height='1'/><rect x='2' y='2' width='1' height='1'/></svg>"}};
+            d.results["pair.start"] = QJsonObject{{"qr", "omapasswd-pair:1:x"}, {"pairing_id", "p1"}, {"expires_in", 300}};
+        });
+        m_backend->loadKit("senha");
+        QTest::qWait(50);
+        shot("kit");
+        m_backend->clearKit();
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        QVERIFY(find("addDeviceButton"));
+        QMetaObject::invokeMethod(find("addDeviceButton"), "clicked");
+        QTRY_COMPARE(m_backend->pairing().value("state").toString(), QString("waiting"));
+        QVERIFY(m_backend->pairing().contains("qr_svg"));
+        shot("add-device");
+    }
+
+    void integrityShowsForkAlert() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["integrity"] = QJsonArray{QJsonObject{
+                {"account_id", "a1"}, {"single_device", false},
+                {"lan", QJsonObject{{"enabled", true}, {"listening", true}, {"peers_seen", 1}}},
+                {"vaults", QJsonArray{QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
+                                                  {"fork", QJsonObject{{"mine_seq", 41}, {"theirs_seq", 39}}}, {"frozen", true}}}}}};
+        });
+        QMetaObject::invokeMethod(find("navIntegrity"), "clicked");
+        QTest::qWait(100);
+        QVERIFY(m_daemon->called("integrity"));
+        QCOMPARE(m_backend->integrity().size(), 1);
+        shot("integrity");
+    }
+
+    void themeSwitchRecolorsTheOpenWindow() {
+        QTemporaryDir dir;
+        auto writeTheme = [&](const QString &name, const char *accent) {
+            QDir(dir.path()).mkpath(name);
+            QFile f(dir.path() + "/" + name + "/colors.toml");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("accent = \"") + accent + "\"\n");
+        };
+        writeTheme("tokyo", "#7aa2f7");
+        writeTheme("rose", "#eb6f92");
+        QVERIFY(QFile::link(dir.path() + "/tokyo", dir.path() + "/theme"));
+        m_themeDir = dir.path();
+        open(unlocked);
+        m_backend->selectItem("v1", "i2");
+        QCOMPARE(m_theme->accent(), QString("#7aa2f7"));
+        shot("theme-before");
+
+        // Like omarchy-theme-set: a new symlink renamed over the old one.
+        QVERIFY(QFile::link(dir.path() + "/rose", dir.path() + "/theme.new"));
+        QVERIFY(::rename(QFile::encodeName(dir.path() + "/theme.new").constData(),
+                         QFile::encodeName(dir.path() + "/theme").constData()) == 0);
+        QTRY_COMPARE(m_theme->accent(), QString("#eb6f92"));
+        shot("theme-after");
+        m_themeDir.clear();
+    }
+};
+
+QTEST_MAIN(GuiTests)
+#include "gui_tests.moc"

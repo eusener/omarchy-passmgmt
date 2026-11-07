@@ -80,6 +80,8 @@ fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
         "tags": item.tags,
         "favorite": item.favorite,
         "has_totp": matches!(&item.data, ItemData::Login(l) if l.totp.is_some()),
+        // Alterado aqui e ainda não enviado ao servidor.
+        "pending": acc.store.is_pending(vault_id, &item.id).unwrap_or(false),
     })
 }
 
@@ -201,9 +203,10 @@ fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount, String, It
 }
 
 pub fn get(s: &Session, p: &Value) -> MethodResult {
-    let (_, vault, item) = item_of(s, p)?;
+    let (acc, vault, item) = item_of(s, p)?;
     let reveal = p.get("reveal").and_then(Value::as_bool).unwrap_or(false);
-    Ok(json!({ "vault_id": vault, "item": full(&item, reveal) }))
+    let pending = acc.store.is_pending(&vault, &item.id).unwrap_or(false);
+    Ok(json!({ "vault_id": vault, "item": full(&item, reveal), "pending": pending }))
 }
 
 /// `read`/`resolve`: o valor de uma referência `opw://`.
@@ -222,7 +225,7 @@ pub fn read(s: &Session, p: &Value) -> MethodResult {
     Ok(json!(value))
 }
 
-fn current_totp(item: &Item) -> Result<String, MethodError> {
+pub fn current_totp(item: &Item) -> Result<String, MethodError> {
     let ItemData::Login(Login { totp: Some(t), .. }) = &item.data else {
         return Err(err(codes::NOT_FOUND, "o item não tem código 2FA"));
     };
@@ -334,4 +337,73 @@ pub fn generate(p: &Value) -> MethodResult {
     }
     .map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
     Ok(json!(value.as_str()))
+}
+
+/// `item.save`: grava o item inteiro (o editor da GUI). Cria se `id` vier vazio.
+pub fn save_item(s: &mut Session, p: &Value) -> MethodResult {
+    let vault = p.get("vault").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o cofre"))?;
+    let mut raw = p.get("item").cloned().ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?;
+    let now = now_ms();
+    if raw.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {
+        raw["id"] = json!(omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?);
+        raw["created_at"] = json!(now);
+    }
+    raw["schema"] = json!(omapasswd_core::vault::item::SCHEMA_VERSION);
+    raw["updated_at"] = json!(now);
+    if raw.get("created_at").is_none() {
+        raw["created_at"] = json!(now);
+    }
+    let item: Item =
+        serde_json::from_value(raw).map_err(|e| err(codes::INVALID_PARAMS, format!("item inválido: {e}")))?;
+    if item.title.trim().is_empty() {
+        return Err(err(codes::INVALID_PARAMS, "o título não pode ficar vazio"));
+    }
+    if let ItemData::Login(Login { totp: Some(t), .. }) = &item.data {
+        Totp::parse(t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
+    }
+    let (acc, vault_id) = find_vault_mut(s, p, vault)?;
+    acc.store.save_item(&vault_id, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "vault_id": vault_id, "id": item.id }))
+}
+
+/// `history`: versões anteriores (com segredos, só para a GUI).
+pub fn history(s: &Session, p: &Value) -> MethodResult {
+    let (acc, vault, item) = item_of(s, p)?;
+    let revs = acc.store.history(&vault, &item.id).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(Value::Array(revs.into_iter().map(|r| json!({ "rev": r.rev, "created_at": r.created_at, "conflict": r.conflict, "item": full(&r.item, true) })).collect()))
+}
+
+pub fn history_restore(s: &mut Session, p: &Value) -> MethodResult {
+    let rev = p.get("rev").and_then(Value::as_u64).ok_or_else(|| err(codes::INVALID_PARAMS, "informe a revisão"))?;
+    let (acc_id, vault, item) = {
+        let (acc, vault, item) = item_of(s, p)?;
+        (acc.device.account_id.clone(), vault, item)
+    };
+    let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    acc.store.restore_revision(&vault, &item.id, rev, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "restored": rev }))
+}
+
+/// `trash`: itens na lixeira de todos os cofres.
+pub fn trash(s: &Session, p: &Value) -> MethodResult {
+    let mut out = Vec::new();
+    for acc in accounts_for(s, p) {
+        for vault in acc.store.vault_ids() {
+            for t in acc.store.trash(&vault).map_err(|e| err(codes::INTERNAL, e.to_string()))? {
+                let mut v = summary(acc, &vault, &t.item);
+                v["deleted_at"] = json!(t.deleted_at);
+                out.push(v);
+            }
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+pub fn trash_restore(s: &mut Session, p: &Value) -> MethodResult {
+    let vault = p.get("vault").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o cofre"))?;
+    let id =
+        p.get("item").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?.to_owned();
+    let (acc, vault_id) = find_vault_mut(s, p, vault)?;
+    acc.store.restore_item(&vault_id, &id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "restored": id }))
 }

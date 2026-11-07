@@ -1,0 +1,12 @@
+QT += core gui qml quick quickcontrols2 testlib dbus svg
+CONFIG += c++17 testcase
+TARGET = gui_tests
+TEMPLATE = app
+
+INCLUDEPATH += ../../src ..
+
+HEADERS += ../fakedaemon.h ../../src/backend.h ../../src/daemonclient.h ../../src/filepicker.h ../../src/kitwriter.h \
+    ../../src/theme.h ../../src/translator.h
+SOURCES += gui_tests.cpp ../../src/backend.cpp ../../src/daemonclient.cpp ../../src/kitwriter.cpp \
+    ../../src/theme.cpp ../../src/translator.cpp
+RESOURCES += ../../src/resources.qrc

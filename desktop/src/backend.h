@@ -1,21 +1,203 @@
 #pragma once
 
+#include <QJsonValue>
 #include <QObject>
+#include <QVariantList>
+#include <QVariantMap>
 
-// Placeholder for the daemon client. Task 8.1 replaces this with the JSON-RPC
-// client that talks to the omapasswd daemon over its Unix socket.
+class DaemonClient;
+class FilePicker;
+
+// Everything the window shows comes from the daemon. The backend keeps the
+// current lists and selection, and drops all of it when the vault locks, so
+// no decrypted item lingers in the GUI's memory.
 class Backend : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool locked READ locked NOTIFY lockedChanged)
+    Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+    Q_PROPERTY(bool locked READ locked NOTIFY stateChanged)
+    Q_PROPERTY(int accountCount READ accountCount NOTIFY stateChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QString syncState READ syncState NOTIFY syncChanged)
+    Q_PROPERTY(qint64 lastSync READ lastSync NOTIFY syncChanged)
+    Q_PROPERTY(QString requiredVersion READ requiredVersion NOTIFY syncChanged)
+    Q_PROPERTY(bool swapOnDisk READ swapOnDisk NOTIFY stateChanged)
+    Q_PROPERTY(bool screenLockIntegration READ screenLockIntegration NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList vaults READ vaults NOTIFY vaultsChanged)
+    Q_PROPERTY(QString currentVault READ currentVault NOTIFY vaultsChanged)
+    Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY itemsChanged)
+    Q_PROPERTY(QVariantMap selected READ selected NOTIFY selectedChanged)
+    Q_PROPERTY(bool revealed READ revealed NOTIFY selectedChanged)
+    Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
+    Q_PROPERTY(QVariantList trash READ trash NOTIFY trashChanged)
+    Q_PROPERTY(QVariantMap prompt READ prompt NOTIFY promptChanged)
+    Q_PROPERTY(QString generated READ generated NOTIFY generatedChanged)
+    Q_PROPERTY(QString totpCode READ totpCode NOTIFY totpChanged)
+    Q_PROPERTY(int totpRemaining READ totpRemaining NOTIFY totpChanged)
+    Q_PROPERTY(bool extensionConnected READ extensionConnected NOTIFY stateChanged)
+    Q_PROPERTY(QStringList missingTools READ missingTools NOTIFY stateChanged)
+    Q_PROPERTY(bool wayland READ wayland NOTIFY stateChanged)
+    Q_PROPERTY(QString daemonStartError READ daemonStartError NOTIFY connectedChanged)
+    Q_PROPERTY(QVariantMap kit READ kit NOTIFY kitChanged)
+    Q_PROPERTY(QVariantMap pairing READ pairing NOTIFY pairingChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
 
 public:
-    explicit Backend(QObject *parent = nullptr) : QObject(parent) {}
+    explicit Backend(DaemonClient *daemon, QObject *parent = nullptr);
 
+    bool connected() const;
     bool locked() const { return m_locked; }
+    int accountCount() const { return m_accountCount; }
+    bool busy() const { return m_busy; }
+    QString error() const { return m_error; }
+    QString syncState() const { return m_syncState; }
+    qint64 lastSync() const { return m_lastSync; }
+    QString requiredVersion() const { return m_requiredVersion; }
+    bool swapOnDisk() const { return m_swapOnDisk; }
+    bool screenLockIntegration() const { return m_screenLock; }
+    QVariantList vaults() const { return m_vaults; }
+    QString currentVault() const { return m_currentVault; }
+    QVariantList items() const { return m_items; }
+    QString query() const { return m_query; }
+    QVariantMap selected() const { return m_selected; }
+    bool revealed() const { return m_revealed; }
+    QVariantList history() const { return m_history; }
+    QVariantList trash() const { return m_trash; }
+    QVariantMap prompt() const { return m_prompt; }
+    QString generated() const { return m_generated; }
+    QString totpCode() const { return m_totpCode; }
+    int totpRemaining() const { return m_totpRemaining; }
+    bool extensionConnected() const { return m_extensionConnected; }
+    QStringList missingTools() const { return m_missingTools; }
+    bool wayland() const { return m_wayland; }
+    QString daemonStartError() const { return m_daemonStartError; }
+    QVariantMap kit() const { return m_kit; }
+    QVariantMap pairing() const { return m_pairing; }
+    QVariantList devices() const { return m_devices; }
+    QVariantMap settings() const { return m_settings; }
+    QVariantList integrity() const { return m_integrity; }
+
+    void setFilePicker(FilePicker *picker) { m_picker = picker; }
+
+    void setQuery(const QString &query);
+
+    Q_INVOKABLE void refreshStatus();
+    Q_INVOKABLE void unlock(const QString &password);
+    Q_INVOKABLE void unlockQuick();
+    Q_INVOKABLE void lock();
+    Q_INVOKABLE void sync();
+    Q_INVOKABLE void addAccount(const QString &server, const QString &email, const QString &password,
+                                const QString &secretKey, const QString &fingerprint);
+    Q_INVOKABLE void selectVault(const QString &vaultId);
+    Q_INVOKABLE void selectItem(const QString &vaultId, const QString &itemId);
+    Q_INVOKABLE void reveal();
+    Q_INVOKABLE void copy(const QString &field);
+    Q_INVOKABLE void saveItem(const QVariantMap &item);
+    Q_INVOKABLE QVariantMap newItem(const QString &kind) const;
+    Q_INVOKABLE void deleteSelected();
+    Q_INVOKABLE void loadHistory();
+    Q_INVOKABLE void restoreRevision(qint64 rev);
+    Q_INVOKABLE void loadTrash();
+    Q_INVOKABLE void restoreFromTrash(const QString &vaultId, const QString &itemId);
+    Q_INVOKABLE void generate(int length, bool symbols, int words);
+    Q_INVOKABLE void answerPrompt(bool approved);
+    // Answer with extra data, e.g. the master password for a passkey re-verification.
+    Q_INVOKABLE void answerPromptWith(const QVariantMap &answer);
+    Q_INVOKABLE void refreshTotp();
+    Q_INVOKABLE void clearError();
+
+    // Onboarding and devices.
+    Q_INVOKABLE void registerAccount(const QString &server, const QString &invite, const QString &email,
+                                     const QString &password, const QString &fingerprint);
+    Q_INVOKABLE void joinPairing(const QString &qrText);
+    Q_INVOKABLE void addAccountPaired(const QString &pairingId, const QString &password);
+    Q_INVOKABLE void scanQr(const QString &source);
+    Q_INVOKABLE QVariantMap parseKitQr(const QString &text) const;
+    Q_INVOKABLE void loadKit(const QString &password);
+    Q_INVOKABLE void clearKit();
+    Q_INVOKABLE void saveKitPdf();
+    Q_INVOKABLE void startPairing();
+    Q_INVOKABLE void cancelPairing();
+    Q_INVOKABLE void loadDevices();
+    Q_INVOKABLE void revokeDevice(const QString &deviceId, bool lostOrStolen);
+    Q_INVOKABLE void loadSettings();
+    Q_INVOKABLE void saveSettings(const QVariantMap &settings);
+    Q_INVOKABLE void loadIntegrity();
 
 signals:
-    void lockedChanged();
+    void connectedChanged();
+    void stateChanged();
+    void busyChanged();
+    void errorChanged();
+    void syncChanged();
+    void vaultsChanged();
+    void itemsChanged();
+    void selectedChanged();
+    void historyChanged();
+    void trashChanged();
+    void promptChanged();
+    void generatedChanged();
+    void totpChanged();
+    void copied(const QString &field, int clearAfterSeconds);
+    void saved(const QString &itemId);
+    void needsFingerprint(const QString &fingerprint);
+    void accountAdded();
+    void kitChanged();
+    void pairingChanged();
+    void devicesChanged();
+    void settingsChanged();
+    void integrityChanged();
+    void qrScanned(const QString &text);
+    void pairingJoined(const QString &pairingId, const QString &email, const QString &server);
+    void kitSaved(const QString &path);
+    void deviceRevoked(bool offerCompromisedFlow);
 
 private:
+    void onNotification(const QString &method, const QJsonValue &params);
+    void reloadAll();
+    void loadVaults();
+    void loadItems();
+    void dropDecrypted();
+    void setBusy(bool busy);
+    void setError(const QString &error);
+    void call(const QString &method, const QJsonValue &params, std::function<void(const QJsonValue &)> onOk);
+    void setKit(const QVariantMap &kit);
+    void tryStartDaemon();
+
+    DaemonClient *m_daemon;
     bool m_locked = true;
+    int m_accountCount = 0;
+    bool m_busy = false;
+    QString m_error;
+    QString m_syncState = "idle";
+    qint64 m_lastSync = 0;
+    QString m_requiredVersion;
+    bool m_swapOnDisk = false;
+    bool m_screenLock = false;
+    QVariantList m_vaults;
+    QString m_currentVault;
+    QVariantList m_items;
+    QString m_query;
+    QVariantMap m_selected;
+    bool m_revealed = false;
+    QVariantList m_history;
+    QVariantList m_trash;
+    QVariantMap m_prompt;
+    QString m_generated;
+    QString m_totpCode;
+    int m_totpRemaining = 0;
+    bool m_extensionConnected = false;
+    QStringList m_missingTools;
+    bool m_wayland = true;
+    QString m_daemonStartError;
+    bool m_triedStart = false;
+    QVariantMap m_kit;
+    QVariantMap m_pairing;
+    QVariantList m_devices;
+    QVariantMap m_settings;
+    QVariantList m_integrity;
+    FilePicker *m_picker = nullptr;
 };

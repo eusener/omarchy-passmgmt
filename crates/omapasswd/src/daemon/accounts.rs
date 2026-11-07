@@ -65,6 +65,10 @@ pub enum AccountError {
     NeedsConfirmation { fingerprint: String },
     #[error("a impressão digital confirmada não é a do servidor")]
     FingerprintMismatch,
+    #[error("convite inválido, expirado ou já usado")]
+    InviteRejected,
+    #[error("já existe uma conta com esse e-mail")]
+    EmailTaken,
     #[error(transparent)]
     Net(#[from] net::NetError),
     #[error("rede: {0}")]
@@ -260,22 +264,48 @@ pub async fn first_access(
     let record: AccountKeyRecord =
         serde_json::from_slice(&me.key_record).map_err(|e| AccountError::Invalid(e.to_string()))?;
     let (unlocked, _) = unlock_with_password(&record, req.password, &sk).map_err(|_| AccountError::BadCredentials)?;
-    let device = DeviceFile {
-        server_url: req.server_url.trim_end_matches('/').to_owned(),
-        email: req.email.trim().to_lowercase(),
-        account_id: session.account_id.clone(),
-        device_id: session.device_id.clone(),
-        secret_key: sk.to_display().to_string(),
-        server_identity: b64::encode(server_key.as_bytes()),
-        key_record: record,
-        session_token: seal_token(&unlocked, &session.session_token)?,
+    let device = finish_device(
+        data_dir,
+        &client,
+        NewDevice { server_url: req.server_url, email: req.email, sk: &sk, server_key: &server_key, record, session },
+        &unlocked,
+    )
+    .await?;
+    Ok((device, unlocked, client))
+}
+
+/// O que o dispositivo sabe ao terminar o primeiro acesso ou o cadastro.
+struct NewDevice<'a> {
+    server_url: &'a str,
+    email: &'a str,
+    sk: &'a SecretKey,
+    server_key: &'a SigningPublicKey,
+    record: AccountKeyRecord,
+    session: SessionResponse,
+}
+
+/// Grava `device.json` e publica a chave do dispositivo, certificada pela
+/// conta (os outros dispositivos a usam para autenticar a comparação na rede local).
+async fn finish_device(
+    data_dir: &Path,
+    client: &SecureClient,
+    n: NewDevice<'_>,
+    unlocked: &UnlockedAccount,
+) -> Result<DeviceFile, AccountError> {
+    let http = client.http();
+    let mut device = DeviceFile {
+        server_url: n.server_url.trim_end_matches('/').to_owned(),
+        email: n.email.trim().to_lowercase(),
+        account_id: n.session.account_id.clone(),
+        device_id: n.session.device_id.clone(),
+        secret_key: n.sk.to_display().to_string(),
+        server_identity: b64::encode(n.server_key.as_bytes()),
+        key_record: n.record,
+        session_token: seal_token(unlocked, &n.session.session_token)?,
         password_used_at: now_ms(),
         device_key: String::new(),
         device_certificate: None,
     };
-    let mut device = device;
-    // Chave do dispositivo, certificada pela conta e publicada no servidor
-    // (os outros dispositivos a usam para autenticar a comparação na rede local).
     let device_key =
         omapasswd_core::crypto::sign::SigningSecretKey::generate().map_err(|e| AccountError::Invalid(e.to_string()))?;
     let cert = omapasswd_core::crypto::device::DeviceCertificate::issue(
@@ -287,15 +317,87 @@ pub async fn first_access(
     )
     .map_err(|e| AccountError::Invalid(e.to_string()))?;
     http.put(client.url(&format!("/v1/devices/{}/certificate", device.device_id)))
-        .bearer_auth(&session.session_token)
+        .bearer_auth(&n.session.session_token)
         .json(&omapasswd_proto::api::DeviceCertificateBody {
             certificate: serde_json::to_vec(&cert).expect("serializa"),
         })
         .send()
         .await?
         .error_for_status()?;
-    device.device_key = seal_device_key(&unlocked, &device_key)?;
+    device.device_key = seal_device_key(unlocked, &device_key)?;
     device.device_certificate = Some(cert);
     save(data_dir, &device)?;
-    Ok((device, unlocked, client))
+    Ok(device)
+}
+
+/// Pedido de cadastro com convite.
+pub struct Register<'a> {
+    pub server_url: &'a str,
+    pub invite: &'a str,
+    pub email: &'a str,
+    pub password: &'a SecretString,
+    pub confirmed_fingerprint: Option<&'a str>,
+    pub device_name: &'a str,
+    /// Parâmetros da KDF; os testes usam o piso para não gastar 128 MiB.
+    pub kdf: KdfParams,
+}
+
+/// Cria a conta: as chaves nascem aqui, e o servidor recebe só as públicas,
+/// as privadas cifradas e o verificador. Como no primeiro acesso, a primeira
+/// chamada só sonda o servidor e pede a confirmação da impressão digital.
+pub async fn register(
+    data_dir: &Path,
+    req: Register<'_>,
+) -> Result<(DeviceFile, UnlockedAccount, SecureClient), AccountError> {
+    use omapasswd_core::crypto::account::{create_account, new_id};
+    use omapasswd_proto::api::{KdfParamsDto, NewVault, RegisterRequest};
+
+    let (server_key, fingerprint) = net::first_contact(req.server_url, now_ms()).await?;
+    match req.confirmed_fingerprint {
+        None => return Err(AccountError::NeedsConfirmation { fingerprint }),
+        Some(f) if f != fingerprint => return Err(AccountError::FingerprintMismatch),
+        Some(_) => {}
+    }
+    let (client, _) = SecureClient::connect(req.server_url, &server_key, now_ms()).await?;
+    let account_id = new_id().map_err(|e| AccountError::Invalid(e.to_string()))?;
+    let new = create_account(&account_id, req.password, req.kdf).map_err(|e| AccountError::Invalid(e.to_string()))?;
+    let p = new.record.kdf_params;
+    let body = RegisterRequest {
+        invite: req.invite.trim().to_owned(),
+        account_id,
+        email: req.email.trim().to_lowercase(),
+        kdf_salt: new.record.kdf_salt.0.to_vec(),
+        kdf_params: KdfParamsDto { memory_kib: p.memory_kib, iterations: p.iterations, parallelism: p.parallelism },
+        auth_secret: new.auth.expose().to_vec(),
+        key_record: serde_json::to_vec(&new.record).map_err(|e| AccountError::Invalid(e.to_string()))?,
+        personal_vault: NewVault {
+            vault_id: new.personal_vault.vault_id.clone(),
+            genesis: serde_json::to_vec(&new.personal_vault.genesis).expect("serializa"),
+            grant: serde_json::to_vec(&new.personal_vault.grant).expect("serializa"),
+        },
+        device: DeviceInfo { name: req.device_name.to_owned(), kind: "desktop".into() },
+    };
+    let r = client.http().post(client.url("/v1/accounts")).json(&body).send().await?;
+    match r.status().as_u16() {
+        200 => {}
+        403 => return Err(AccountError::InviteRejected),
+        409 => return Err(AccountError::EmailTaken),
+        s => return Err(AccountError::Server(s)),
+    }
+    let session: SessionResponse = r.json().await?;
+    let device = finish_device(
+        data_dir,
+        &client,
+        NewDevice {
+            server_url: req.server_url,
+            email: req.email,
+            sk: &new.secret_key,
+            server_key: &server_key,
+            record: new.record,
+            session,
+        },
+        &new.unlocked,
+    )
+    .await?;
+    Ok((device, new.unlocked, client))
 }

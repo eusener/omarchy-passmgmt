@@ -1,9 +1,9 @@
-QT += core gui quick quickcontrols2 testlib dbus
+QT += core gui quick quickcontrols2 testlib dbus svg
 CONFIG += c++17 testcase
 TARGET = omapasswd_tests
 TEMPLATE = app
 
 INCLUDEPATH += ../src
 
-HEADERS += ../src/backend.h ../src/theme.h ../src/translator.h
-SOURCES += omapasswd_tests.cpp ../src/backend.cpp ../src/theme.cpp ../src/translator.cpp
+HEADERS += fakedaemon.h ../src/backend.h ../src/daemonclient.h ../src/filepicker.h ../src/kitwriter.h ../src/theme.h ../src/translator.h
+SOURCES += omapasswd_tests.cpp ../src/backend.cpp ../src/daemonclient.cpp ../src/kitwriter.cpp ../src/theme.cpp ../src/translator.cpp

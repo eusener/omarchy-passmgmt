@@ -79,6 +79,8 @@ pub mod codes {
     pub const UNLOCK_FAILED: i64 = -32005;
     pub const NOT_FOUND: i64 = -32006;
     pub const SYNC: i64 = -32007;
+    /// O servidor não respondeu (rede, DNS, TLS).
+    pub const UNAVAILABLE: i64 = -32008;
 }
 
 impl Response {

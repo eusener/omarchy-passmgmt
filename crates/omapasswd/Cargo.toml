@@ -8,11 +8,14 @@ license.workspace = true
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 futures-util = "0.3.34"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 libc = "0.2.191"
 omapasswd-core = { version = "0.1.0", path = "../core" }
 omapasswd-proto = { version = "0.1.0", path = "../proto" }
+qrcode = { version = "0.14.1", default-features = false, features = ["svg", "image"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rpassword = "7.5.4"
+rqrr = "0.11.0"
 secrecy = { version = "0.10.3", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
