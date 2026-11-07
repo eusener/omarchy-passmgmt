@@ -1,0 +1,88 @@
+//! Erros da API, com corpo JSON estável e sem dados sensíveis.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use omapasswd_proto::api::ErrorBody;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ApiError {
+    #[error("não autenticado")]
+    Unauthorized,
+    #[error("sem permissão")]
+    Forbidden,
+    /// Também usado para recursos de outra conta: o servidor responde como se
+    /// eles não existissem.
+    #[error("não encontrado")]
+    NotFound,
+    #[error("conflito: {0}")]
+    Conflict(String),
+    #[error("requisição inválida: {0}")]
+    BadRequest(String),
+    #[error("limite de tentativas excedido")]
+    TooManyRequests { retry_after_secs: u64 },
+    #[error("conteúdo grande demais")]
+    PayloadTooLarge,
+    #[error("convite inválido, expirado ou já usado")]
+    InvalidInvite,
+    #[error("erro interno")]
+    Internal(String),
+}
+
+impl ApiError {
+    fn parts(&self) -> (StatusCode, &'static str) {
+        match self {
+            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+            ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            ApiError::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            ApiError::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
+            ApiError::TooManyRequests { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            ApiError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+            ApiError::InvalidInvite => (StatusCode::FORBIDDEN, "invalid_invite"),
+            ApiError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = self.parts();
+        if let ApiError::Internal(detail) = &self {
+            // O detalhe vai para o log do servidor, nunca para o cliente.
+            tracing::error!(%detail, "erro interno");
+        }
+        let message = match &self {
+            ApiError::Internal(_) => "erro interno".to_owned(),
+            other => other.to_string(),
+        };
+        let mut response = (
+            status,
+            Json(ErrorBody {
+                error: code.to_owned(),
+                message,
+            }),
+        )
+            .into_response();
+        if let ApiError::TooManyRequests { retry_after_secs } = self
+            && let Ok(v) = retry_after_secs.to_string().parse()
+        {
+            response.headers_mut().insert("retry-after", v);
+        }
+        response
+    }
+}
+
+impl From<tokio_postgres::Error> for ApiError {
+    fn from(e: tokio_postgres::Error) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}
+
+impl From<deadpool_postgres::PoolError> for ApiError {
+    fn from(e: deadpool_postgres::PoolError) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
