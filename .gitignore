@@ -1,0 +1,20 @@
+# Rust
+/target/
+# Qt / desktop
+/desktop/build/
+*.o
+*.moc
+moc_*.cpp
+qrc_*.cpp
+Makefile
+.qmake.stash
+# Extension
+/extension/node_modules/
+/extension/dist/
+# Packaging
+/pkgbuild/src/
+/pkgbuild/pkg/
+*.pkg.tar.zst
+# Local
+.env
+*.opwbackup

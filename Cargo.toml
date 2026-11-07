@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/proto",
+    "crates/omapasswd",
+    "crates/server",
+    "crates/wifi-helper",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.99"
+
+[workspace.dependencies]
+omapasswd-core = { path = "crates/core" }
+omapasswd-proto = { path = "crates/proto" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+# Argon2id e os hashes ficam lentos demais sem otimização nos testes.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3
+[profile.dev.package.libcrux-ml-dsa]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3

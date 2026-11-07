@@ -1,0 +1,36 @@
+[package]
+name = "omapasswd-core"
+description = "Núcleo do omapasswd: criptografia, modelo do cofre, sync e importadores"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+argon2 = "0.6.0"
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+ed25519-dalek = { version = "3.0.0", features = ["rand_core", "zeroize"] }
+getrandom = "0.4.3"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+libcrux-ml-dsa = "=0.0.11"
+libcrux-ml-kem = "=0.0.11"
+rand_core = "0.10.1"
+rusqlite = { version = "0.41.1", features = ["bundled", "fallible_uint"] }
+secrecy = "0.10.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+sha3 = "0.12.0"
+shake = "0.1.0"
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }
+zeroize = { version = "1.9.1", features = ["derive"] }
+zxcvbn = "3.1.1"
+
+[dev-dependencies]
+hex = "0.4.3"
+ml-dsa = "0.1.2"
+tempfile = "3.27.0"
+x-wing = "0.1.1"

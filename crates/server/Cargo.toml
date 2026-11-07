@@ -1,0 +1,30 @@
+[package]
+name = "omapasswd-server"
+description = "Servidor de sincronização auto-hospedado do omapasswd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+argon2 = "0.6.0"
+axum = "0.8.9"
+base64 = "0.23.1"
+deadpool-postgres = "0.14.2"
+getrandom = "0.4.3"
+hex = "0.4.3"
+hmac = "0.13.0"
+omapasswd-core = { version = "0.1.0", path = "../core" }
+omapasswd-proto = { version = "0.1.0", path = "../proto" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-postgres = { version = "0.7.18", features = ["with-serde_json-1"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", features = ["json"] }
+secrecy = "0.10.3"
+tower = "0.5.3"

@@ -1,0 +1,8 @@
+[package]
+name = "omapasswd-wifi-helper"
+description = "Helper privilegiado para perfis Wi-Fi do iwd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
