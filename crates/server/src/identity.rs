@@ -190,6 +190,22 @@ impl Identity {
         }
     }
 
+    /// Assina a cabeça de um log de cofre.
+    pub fn sign_head(
+        &self,
+        vault_id: &str,
+        log: &str,
+        seq: u64,
+        hash: &[u8],
+    ) -> Option<omapasswd_core::crypto::server_identity::SignedHead> {
+        self.inner
+            .read()
+            .expect("lock")
+            .identity
+            .sign_head(vault_id, log, seq, hash, now_ms())
+            .ok()
+    }
+
     pub fn document(&self) -> Option<IdentityDocument> {
         let inner = self.inner.read().expect("lock");
         // Sem certificado atestado o documento não serve para nada: 503.

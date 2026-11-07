@@ -5,4 +5,5 @@
 
 pub mod crypto;
 pub mod net;
+pub mod sync;
 pub mod vault;

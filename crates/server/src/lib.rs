@@ -9,6 +9,7 @@ pub mod admin;
 pub mod auth;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod identity;
 pub mod invites;
 pub mod pairing;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub trusted_proxies: Vec<ratelimit::Cidr>,
     pub limiter: Arc<ratelimit::RateLimiter>,
     pub identity: identity::Identity,
+    /// Notificações de cofre alterado (SSE). `None` desliga o endpoint.
+    pub events: Option<tokio::sync::broadcast::Sender<events::VaultEvent>>,
 }
 
 impl AppState {
@@ -48,6 +51,7 @@ impl AppState {
             trusted_proxies: Vec::new(),
             limiter: Arc::new(ratelimit::RateLimiter::default()),
             identity: identity::Identity::ephemeral(),
+            events: Some(tokio::sync::broadcast::channel(1024).0),
         }
     }
 }
@@ -70,6 +74,29 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/devices/{id}/certificate",
             axum::routing::put(accounts::put_certificate),
+        )
+        .route("/v1/events", get(events::stream))
+        .route("/v1/vaults", get(vaults::list).post(vaults::create))
+        .route("/v1/vaults/{vault}", axum::routing::delete(vaults::delete))
+        .route(
+            "/v1/vaults/{vault}/members",
+            get(vaults::member_entries).post(vaults::append_member),
+        )
+        .route(
+            "/v1/vaults/{vault}/grants",
+            get(vaults::grants).put(vaults::put_grant),
+        )
+        .route(
+            "/v1/vaults/{vault}/items",
+            get(vaults::item_records).post(vaults::append_item),
+        )
+        .route(
+            "/v1/vaults/{vault}/checkpoints",
+            post(vaults::put_checkpoint),
+        )
+        .route(
+            "/v1/vaults/{vault}/checkpoint",
+            get(vaults::latest_checkpoint),
         )
         .route("/v1/pairings", post(pairing::create))
         .route("/v1/pairings/{id}", get(pairing::status))

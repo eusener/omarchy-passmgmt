@@ -21,11 +21,12 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::envelope::Padding;
-use super::grant;
 use super::kdf::{self, AuthSecret, KdfParams, KdfSalt, SecretKey};
 use super::kem::{self, XWingPublicKey, XWingSecretKey};
 use super::sign::{self, SigningPublicKey, SigningSecretKey};
 use super::{CryptoError, Envelope, Purpose, Result, SymmetricKey, random_array};
+use crate::vault::grants::VaultGrant;
+use crate::vault::members::{MemberEntry, MemberOp};
 
 /// Identificador do método "senha mestra + Secret Key".
 pub const PASSWORD_METHOD: &str = "password";
@@ -136,12 +137,15 @@ pub struct UnlockedAccount {
     pub public: AccountPublicKeys,
 }
 
-/// Cofre Pessoal criado junto com a conta.
+/// Cofre Pessoal criado junto com a conta: um cofre de um membro só, com o
+/// mesmo log assinado e a mesma entrega assinada dos cofres compartilhados.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonalVault {
     pub vault_id: String,
-    /// A chave do cofre, embrulhada para a própria conta (época 0).
-    pub wrapped_key: Vec<u8>,
+    /// Entrada de criação do log de membros, assinada pela conta.
+    pub genesis: MemberEntry,
+    /// A chave do cofre (época 0) entregue à própria conta, assinada.
+    pub grant: VaultGrant,
 }
 
 /// Resultado do cadastro: o que vai ao servidor e o que fica com o usuário.
@@ -199,9 +203,32 @@ pub fn create_account(
 
     let vault_id = new_id()?;
     let vault_key = SymmetricKey::generate()?;
-    let epoch = 0u32.to_be_bytes();
-    let ctx = vault_grant_context(&vault_id, &epoch, account_id, account_id);
-    let wrapped_key = grant::seal_for(&public.kem, Purpose::VaultKeyGrant, &ctx, &vault_key)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let genesis = MemberEntry::sign(
+        &private.sign,
+        &vault_id,
+        0,
+        [0; 32],
+        account_id,
+        now,
+        0,
+        MemberOp::Create {
+            sign_key: public.sign.as_bytes().to_vec(),
+            kem_key: public.kem.as_bytes().to_vec(),
+        },
+    )?;
+    let grant = VaultGrant::issue(
+        &private.sign,
+        account_id,
+        account_id,
+        &public.kem,
+        &vault_id,
+        0,
+        &vault_key,
+    )?;
 
     Ok(NewAccount {
         record,
@@ -209,7 +236,8 @@ pub fn create_account(
         auth: derived.auth,
         personal_vault: PersonalVault {
             vault_id,
-            wrapped_key,
+            genesis,
+            grant,
         },
         unlocked: UnlockedAccount {
             account_id: account_id.to_owned(),
@@ -428,6 +456,7 @@ pub fn new_id() -> Result<String> {
 mod tests {
     use super::*;
     use crate::crypto::envelope::Padding;
+    use crate::vault::members::MemberLog;
 
     const P: KdfParams = KdfParams::FLOOR;
 
@@ -436,14 +465,15 @@ mod tests {
     }
 
     fn open_personal_vault(acct: &UnlockedAccount, vault: &PersonalVault) -> Result<SymmetricKey> {
-        let epoch = 0u32.to_be_bytes();
-        let ctx = vault_grant_context(&vault.vault_id, &epoch, &acct.account_id, &acct.account_id);
-        grant::open_with(
-            &acct.private.kem,
-            Purpose::VaultKeyGrant,
-            &ctx,
-            &vault.wrapped_key,
-        )
+        let known = acct.public.sign.clone();
+        let log = MemberLog::verify(std::slice::from_ref(&vault.genesis), |id| {
+            (id == acct.account_id).then(|| known.clone())
+        })
+        .map_err(|_| CryptoError::Signature)?;
+        vault
+            .grant
+            .accept(&log, &acct.account_id, &acct.private.kem)
+            .map_err(|_| CryptoError::Decrypt)
     }
 
     #[test]

@@ -1,7 +1,13 @@
 //! Modelo do cofre: itens, cofres, cache local, histórico e busca.
 
 pub mod cache;
+pub mod checkpoint;
+pub mod fork;
 pub mod generator;
+pub mod grants;
 pub mod item;
+pub mod itemlog;
+pub mod members;
+pub mod merge;
 pub mod search;
 pub mod store;

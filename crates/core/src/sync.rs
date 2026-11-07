@@ -1,0 +1,959 @@
+//! Sincronização offline-first com o servidor.
+//!
+//! Para cada cofre:
+//!
+//! 1. **Membros:** baixa as entradas novas do log de membros e verifica o log
+//!    inteiro a partir da criação (âncora: a chave fixada do criador).
+//! 2. **Chaves:** aceita as entregas de chave contra o log verificado e desce a
+//!    cadeia de épocas.
+//! 3. **Itens:** confere a cabeça anunciada (rollback), baixa as entradas
+//!    novas, verifica a cadeia, as assinaturas e as permissões, e aplica. Se o
+//!    item tem edição local pendente, faz o merge em três vias.
+//! 4. **Envio:** manda a fila offline (a versão mais recente de cada item),
+//!    assinando na posição seguinte à cabeça. Em 409, puxa de novo, mescla se
+//!    preciso, reassina e reenvia.
+//!
+//! Qualquer falha de integridade congela o cofre (sem leitura nem escrita de
+//! sync) e é devolvida para o app alertar o usuário.
+
+use std::collections::HashMap;
+
+use omapasswd_proto::api::{
+    CheckpointBody, GrantList, HeadConflict, ItemRecord, ItemRecords, MemberEntries, VaultSummary,
+};
+
+use crate::crypto::kem::XWingSecretKey;
+use crate::crypto::sign::{SigningPublicKey, SigningSecretKey};
+use crate::vault::cache::{Cursor, StoredItem};
+use crate::vault::checkpoint::{CHECKPOINT_EVERY, Checkpoint, verify_from_checkpoint};
+use crate::vault::grants::{VaultGrant, unwind_epochs};
+use crate::vault::item::{self, Timestamp};
+use crate::vault::itemlog::{ItemChange, ItemEntry, ItemLogVerifier};
+use crate::vault::members::{LogError, MemberEntry, MemberLog};
+use crate::vault::merge;
+use crate::vault::store::{StoreError, VaultStore};
+
+/// Erros de sincronização.
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error("rede: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("servidor respondeu {status}: {body}")]
+    Server { status: u16, body: String },
+    #[error("alerta de integridade no cofre {vault}: {reason}")]
+    Integrity { vault: String, reason: String },
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("resposta inválida do servidor: {0}")]
+    Invalid(String),
+    /// O servidor exige um cliente mais novo: o app continua offline e não envia nada.
+    #[error("atualize o omapasswd para sincronizar (o servidor exige a versão {required})")]
+    ClientOutdated { required: String },
+}
+
+/// Versão deste cliente.
+pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// `a < b` comparando versões `x.y.z` numericamente.
+pub fn version_lt(a: &str, b: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> {
+        v.split(['.', '-'])
+            .take(3)
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    };
+    parse(a) < parse(b)
+}
+
+/// Código curto das cabeças dos logs de um cofre, para conferir entre
+/// dispositivos ("Integridade"): 16 caracteres em 4 grupos.
+pub fn integrity_code(member_head: &[u8; 32], item_head: &[u8; 32]) -> String {
+    use sha2::{Digest, Sha256};
+    const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let digest = Sha256::digest([member_head.as_slice(), item_head.as_slice()].concat());
+    let chars: Vec<char> = digest
+        .iter()
+        .take(16)
+        .map(|b| ALPHABET[(*b & 31) as usize] as char)
+        .collect();
+    chars
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+impl From<crate::vault::cache::CacheError> for SyncError {
+    fn from(e: crate::vault::cache::CacheError) -> Self {
+        SyncError::Store(e.into())
+    }
+}
+
+/// Cliente da API autenticada.
+#[derive(Clone)]
+pub struct Api {
+    http: reqwest::Client,
+    base: String,
+    token: String,
+}
+
+impl Api {
+    pub fn new(http: reqwest::Client, base: &str, token: &str) -> Self {
+        Self {
+            http,
+            base: base.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+        }
+    }
+
+    async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, SyncError> {
+        let r = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        check(r)
+            .await?
+            .json()
+            .await
+            .map_err(|e| SyncError::Invalid(e.to_string()))
+    }
+
+    async fn post<B: serde::Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<reqwest::Response, SyncError> {
+        Ok(self
+            .http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await?)
+    }
+}
+
+async fn check(r: reqwest::Response) -> Result<reqwest::Response, SyncError> {
+    if r.status().is_success() {
+        Ok(r)
+    } else {
+        let status = r.status().as_u16();
+        Err(SyncError::Server {
+            status,
+            body: r.text().await.unwrap_or_default(),
+        })
+    }
+}
+
+/// O que uma rodada de sincronização fez.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SyncReport {
+    pub pulled: usize,
+    pub pushed: usize,
+    pub conflicts: usize,
+}
+
+struct VaultState {
+    members: MemberLog,
+    verifier: ItemLogVerifier,
+}
+
+/// Sincroniza os cofres de uma conta destravada.
+pub struct Syncer {
+    api: Api,
+    account_id: String,
+    sign: SigningSecretKey,
+    kem: XWingSecretKey,
+    /// Chaves de assinatura fixadas de outras contas (criadores de cofres compartilhados).
+    contacts: HashMap<String, SigningPublicKey>,
+    vaults: HashMap<String, VaultState>,
+    /// A cada quantas entradas do log de itens publicar um checkpoint.
+    pub checkpoint_every: u64,
+    /// Chave de identidade do servidor fixada: exige cabeças assinadas.
+    server_key: Option<SigningPublicKey>,
+}
+
+const MEMBERS_LOG: &str = "members";
+const ITEMS_LOG: &str = "items";
+
+impl Syncer {
+    pub fn new(api: Api, account_id: &str, sign: SigningSecretKey, kem: XWingSecretKey) -> Self {
+        Self {
+            api,
+            account_id: account_id.to_owned(),
+            sign,
+            kem,
+            contacts: HashMap::new(),
+            vaults: HashMap::new(),
+            checkpoint_every: CHECKPOINT_EVERY,
+            server_key: None,
+        }
+    }
+
+    /// Fixa a chave de identidade do servidor: a partir daí toda resposta de
+    /// log precisa trazer a cabeça assinada por ela.
+    pub fn pin_server_key(&mut self, key: SigningPublicKey) {
+        self.server_key = Some(key);
+    }
+
+    /// Fixa a chave de assinatura de outra conta (verificada pelo usuário).
+    pub fn add_contact(&mut self, account_id: &str, key: SigningPublicKey) {
+        self.contacts.insert(account_id.to_owned(), key);
+    }
+
+    /// Códigos de integridade dos cofres já verificados.
+    pub fn integrity_codes(&self) -> Vec<(String, String)> {
+        let mut out: Vec<_> = self
+            .vaults
+            .iter()
+            .map(|(id, v)| {
+                (
+                    id.clone(),
+                    integrity_code(&v.members.current().head_hash, &v.verifier.head_hash),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn known_key(&self, account_id: &str) -> Option<SigningPublicKey> {
+        if account_id == self.account_id {
+            Some(self.sign.public_key())
+        } else {
+            self.contacts.get(account_id).cloned()
+        }
+    }
+
+    /// Uma rodada completa: todos os cofres a que a conta tem acesso.
+    pub async fn sync(
+        &mut self,
+        store: &mut VaultStore,
+        now: Timestamp,
+    ) -> Result<SyncReport, SyncError> {
+        let info: omapasswd_proto::api::InfoResponse = self.api.get("/v1/info").await?;
+        if version_lt(CLIENT_VERSION, &info.min_client_version) {
+            return Err(SyncError::ClientOutdated {
+                required: info.min_client_version,
+            });
+        }
+        let summaries: Vec<VaultSummary> = self.api.get("/v1/vaults").await?;
+        let mut report = SyncReport::default();
+        for s in &summaries {
+            if store.cache().vault(&s.vault_id).is_ok_and(|v| v.frozen) {
+                continue;
+            }
+            match self.sync_vault(store, s, now, &mut report).await {
+                Err(SyncError::Integrity { vault, reason }) => {
+                    freeze(store, &vault)?;
+                    return Err(SyncError::Integrity { vault, reason });
+                }
+                other => other?,
+            }
+        }
+        Ok(report)
+    }
+
+    async fn sync_vault(
+        &mut self,
+        store: &mut VaultStore,
+        summary: &VaultSummary,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<(), SyncError> {
+        let vault_id = summary.vault_id.as_str();
+        self.sync_members(store, vault_id).await?;
+        self.sync_keys(store, vault_id, now).await?;
+        let state = self.vaults.get(vault_id).expect("membros sincronizados");
+        let head_hash = summary.items.as_ref().map(|h| h.hash.as_slice());
+        let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
+        state
+            .verifier
+            .check_head(head_seq, head_hash)
+            .map_err(|e| integrity(vault_id, e))?;
+        report.pulled += self.pull_items(store, vault_id, now, report).await?;
+        report.pushed += self.push(store, vault_id, now, report).await?;
+        Ok(())
+    }
+
+    async fn sync_members(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+    ) -> Result<(), SyncError> {
+        let mut all: Vec<MemberEntry> = store
+            .cache()
+            .log_entries_from(vault_id, MEMBERS_LOG, 0)?
+            .into_iter()
+            .map(|(_, bytes)| {
+                serde_json::from_slice(&bytes).map_err(|e| SyncError::Invalid(e.to_string()))
+            })
+            .collect::<Result<_, _>>()?;
+        let path = match all.last() {
+            Some(e) => format!("/v1/vaults/{vault_id}/members?since={}", e.seq),
+            None => format!("/v1/vaults/{vault_id}/members"),
+        };
+        let fresh: MemberEntries = self.api.get(&path).await?;
+        let fresh_head = fresh.server_head.clone();
+        let fresh: Vec<MemberEntry> = fresh
+            .entries
+            .iter()
+            .map(|b| serde_json::from_slice(&b.0).map_err(|e| SyncError::Invalid(e.to_string())))
+            .collect::<Result<_, _>>()?;
+        all.extend(fresh.iter().cloned());
+        let log = MemberLog::verify(&all, |id| self.known_key(id))
+            .map_err(|e: LogError| integrity(vault_id, e))?;
+        if let Some(key) = &self.server_key {
+            let head = check_server_head(
+                fresh_head.as_ref(),
+                key,
+                vault_id,
+                MEMBERS_LOG,
+                log.current().head_seq,
+                &log.current().head_hash,
+            )
+            .map_err(|e| integrity(vault_id, e))?;
+            store.cache().put_server_head(
+                vault_id,
+                MEMBERS_LOG,
+                head.seq,
+                &serde_json::to_vec(&head).expect("serializa"),
+                now_ms(),
+            )?;
+        }
+        for e in &fresh {
+            store.cache().append_log(
+                vault_id,
+                MEMBERS_LOG,
+                e.seq,
+                &serde_json::to_vec(e).expect("serializa"),
+            )?;
+        }
+        let verifier = match self.vaults.remove(vault_id) {
+            Some(v) => v.verifier,
+            None => match store.cache().cursor(vault_id, ITEMS_LOG)? {
+                Some(c) => {
+                    ItemLogVerifier::resume(vault_id, c.seq, c.hash.try_into().unwrap_or([0; 32]))
+                }
+                None => ItemLogVerifier::new(vault_id),
+            },
+        };
+        self.vaults.insert(
+            vault_id.to_owned(),
+            VaultState {
+                members: log,
+                verifier,
+            },
+        );
+        Ok(())
+    }
+
+    async fn sync_keys(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        _now: Timestamp,
+    ) -> Result<(), SyncError> {
+        let state = self.vaults.get(vault_id).expect("membros");
+        let grants: GrantList = self
+            .api
+            .get(&format!("/v1/vaults/{vault_id}/grants"))
+            .await?;
+        let mut best: Option<(u32, crate::crypto::SymmetricKey)> = None;
+        for g in &grants.grants {
+            let grant: VaultGrant =
+                serde_json::from_slice(&g.0).map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let key = grant
+                .accept(&state.members, &self.account_id, &self.kem)
+                .map_err(|e| integrity(vault_id, e))?;
+            if best.as_ref().is_none_or(|(e, _)| grant.epoch > *e) {
+                best = Some((grant.epoch, key));
+            }
+        }
+        let Some((epoch, key)) = best else {
+            return Err(SyncError::Invalid(format!(
+                "sem entrega de chave para o cofre {vault_id}"
+            )));
+        };
+        let keys = unwind_epochs(vault_id, epoch, key, &state.members.epoch_chains())
+            .map_err(|e| integrity(vault_id, e))?;
+        if store.cache().vault(vault_id).is_err() {
+            store.cache().put_vault(&crate::vault::cache::StoredVault {
+                vault_id: vault_id.to_owned(),
+                name_envelope: None,
+                epoch,
+                wrapped_key: None,
+                frozen: false,
+            })?;
+        }
+        for (e, k) in keys {
+            store.add_vault_key(vault_id, e, k);
+        }
+        Ok(())
+    }
+
+    /// Baixa, verifica e aplica as entradas novas. Devolve quantas aplicou.
+    async fn pull_items(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<usize, SyncError> {
+        let since = self.vaults[vault_id].verifier.head_seq;
+        let records: ItemRecords = self
+            .api
+            .get(&format!("/v1/vaults/{vault_id}/items?since={since}"))
+            .await?;
+        let server_head = records.server_head.clone();
+        let mut batch = Vec::with_capacity(records.records.len());
+        for r in records.records {
+            let entry: ItemEntry =
+                serde_json::from_slice(&r.entry).map_err(|e| SyncError::Invalid(e.to_string()))?;
+            batch.push((entry, r.envelope));
+        }
+        let gap = since == 0 && batch.first().is_some_and(|(e, _)| e.seq > 1);
+        if gap {
+            // Dispositivo novo depois de uma limpeza: verifica pelo checkpoint.
+            let body: CheckpointBody = self
+                .api
+                .get(&format!("/v1/vaults/{vault_id}/checkpoint"))
+                .await?;
+            let cp: Checkpoint = serde_json::from_slice(&body.checkpoint)
+                .map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let (retained, after): (Vec<_>, Vec<_>) =
+                batch.iter().cloned().partition(|(e, _)| e.seq <= cp.seq);
+            let state = self.vaults.get_mut(vault_id).expect("membros");
+            state.verifier = verify_from_checkpoint(&cp, &retained, &after, &state.members)
+                .map_err(|e| integrity(vault_id, e))?;
+        } else {
+            let state = self.vaults.get_mut(vault_id).expect("membros");
+            state
+                .verifier
+                .verify(&batch, &state.members)
+                .map_err(|e| integrity(vault_id, e))?;
+        }
+        let state = &self.vaults[vault_id];
+        if let Some(key) = &self.server_key {
+            let head = check_server_head(
+                server_head.as_ref(),
+                key,
+                vault_id,
+                ITEMS_LOG,
+                state.verifier.head_seq,
+                &state.verifier.head_hash,
+            )
+            .map_err(|e| integrity(vault_id, e))?;
+            store.cache().put_server_head(
+                vault_id,
+                ITEMS_LOG,
+                head.seq,
+                &serde_json::to_vec(&head).expect("serializa"),
+                now_ms(),
+            )?;
+        }
+        store.cache().set_cursor(
+            vault_id,
+            ITEMS_LOG,
+            &Cursor {
+                seq: state.verifier.head_seq,
+                hash: state.verifier.head_hash.to_vec(),
+            },
+        )?;
+        for (entry, envelope) in &batch {
+            store.cache().append_log(
+                vault_id,
+                ITEMS_LOG,
+                entry.seq,
+                &serde_json::to_vec(entry).expect("serializa"),
+            )?;
+            if apply_remote(store, entry, envelope, now)? {
+                report.conflicts += 1;
+            }
+        }
+        Ok(batch.len())
+    }
+
+    /// Publica um checkpoint com as entradas guardadas até a cabeça.
+    async fn publish_checkpoint(
+        &self,
+        store: &VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+    ) -> Result<(), SyncError> {
+        let entries: Vec<ItemEntry> = store
+            .cache()
+            .log_entries_from(vault_id, ITEMS_LOG, 0)?
+            .into_iter()
+            .filter_map(|(_, b)| serde_json::from_slice(&b).ok())
+            .collect();
+        let cp = Checkpoint::build(&self.sign, &self.account_id, vault_id, &entries, now)
+            .map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let r = self
+            .api
+            .post(
+                &format!("/v1/vaults/{vault_id}/checkpoints"),
+                &CheckpointBody {
+                    checkpoint: serde_json::to_vec(&cp).expect("serializa"),
+                },
+            )
+            .await?;
+        check(r).await?;
+        Ok(())
+    }
+
+    /// Envia a versão mais recente de cada item pendente.
+    async fn push(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<usize, SyncError> {
+        let mut pushed = 0;
+        for _round in 0..8 {
+            let mut latest: HashMap<String, crate::vault::cache::OutboxEntry> = HashMap::new();
+            for e in store
+                .cache()
+                .outbox()?
+                .into_iter()
+                .filter(|e| e.vault_id == vault_id)
+            {
+                latest.insert(e.item_id.clone(), e);
+            }
+            let Some(entry) = latest.into_values().min_by_key(|e| e.id) else {
+                return Ok(pushed);
+            };
+            let state = self.vaults.get_mut(vault_id).expect("membros");
+            let base_rev = store
+                .cache()
+                .base(vault_id, &entry.item_id)?
+                .map(|b| b.0)
+                .unwrap_or(0);
+            let change = ItemChange {
+                vault_id: vault_id.to_owned(),
+                item_id: entry.item_id.clone(),
+                rev: base_rev + 1,
+                epoch: entry.epoch,
+                author: self.account_id.clone(),
+                timestamp: now,
+                deleted: entry.deleted,
+                conflict: false,
+                envelope: entry.envelope.clone(),
+            };
+            let signed = ItemEntry::sign(
+                &self.sign,
+                &change,
+                state.verifier.head_seq + 1,
+                state.verifier.head_hash,
+            )
+            .map_err(|e| SyncError::Invalid(e.to_string()))?;
+            let r = self
+                .api
+                .post(
+                    &format!("/v1/vaults/{vault_id}/items"),
+                    &ItemRecord {
+                        entry: serde_json::to_vec(&signed).expect("serializa"),
+                        envelope: entry.envelope.clone(),
+                    },
+                )
+                .await?;
+            match r.status().as_u16() {
+                201 => {
+                    let appended: omapasswd_proto::api::AppendResponse = r
+                        .json()
+                        .await
+                        .map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    state.verifier.record_own(&signed);
+                    state
+                        .verifier
+                        .verify(&[(signed.clone(), entry.envelope.clone())], &state.members)
+                        .map_err(|e| integrity(vault_id, e))?;
+                    if let Some(key) = &self.server_key {
+                        let head = check_server_head(
+                            appended.server_head.as_ref(),
+                            key,
+                            vault_id,
+                            ITEMS_LOG,
+                            state.verifier.head_seq,
+                            &state.verifier.head_hash,
+                        )
+                        .map_err(|e| integrity(vault_id, e))?;
+                        store.cache().put_server_head(
+                            vault_id,
+                            ITEMS_LOG,
+                            head.seq,
+                            &serde_json::to_vec(&head).expect("serializa"),
+                            now_ms(),
+                        )?;
+                    }
+                    store.cache().set_cursor(
+                        vault_id,
+                        ITEMS_LOG,
+                        &Cursor {
+                            seq: state.verifier.head_seq,
+                            hash: state.verifier.head_hash.to_vec(),
+                        },
+                    )?;
+                    store.cache().append_log(
+                        vault_id,
+                        ITEMS_LOG,
+                        signed.seq,
+                        &serde_json::to_vec(&signed).expect("serializa"),
+                    )?;
+                    store.cache().dequeue_item(vault_id, &entry.item_id)?;
+                    store.cache().set_base(
+                        vault_id,
+                        &entry.item_id,
+                        change.rev,
+                        change.epoch,
+                        &entry.envelope,
+                    )?;
+                    let head = state.verifier.head_seq;
+                    let mut stored = store.cache().item(vault_id, &entry.item_id)?;
+                    if stored.envelope == entry.envelope {
+                        stored.pending = false;
+                        stored.rev = change.rev;
+                        store.cache_mut().put_item(&stored, now, false)?;
+                    }
+                    pushed += 1;
+                    if self.checkpoint_every > 0 && head.is_multiple_of(self.checkpoint_every) {
+                        self.publish_checkpoint(store, vault_id, now).await?;
+                    }
+                }
+                409 => {
+                    let _: HeadConflict = r
+                        .json()
+                        .await
+                        .map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    self.pull_items(store, vault_id, now, report).await?;
+                }
+                _ => {
+                    check(r).await?;
+                }
+            }
+        }
+        Ok(pushed)
+    }
+}
+
+/// Aplica uma entrada remota verificada. Devolve `true` se houve conflito.
+fn apply_remote(
+    store: &mut VaultStore,
+    entry: &ItemEntry,
+    envelope: &[u8],
+    now: Timestamp,
+) -> Result<bool, SyncError> {
+    let vault_id = &entry.vault_id;
+    let item_id = &entry.item_id;
+    let deleted_at = entry.deleted.then_some(entry.timestamp);
+    let remote = StoredItem {
+        vault_id: vault_id.clone(),
+        item_id: item_id.clone(),
+        rev: entry.rev,
+        epoch: entry.epoch,
+        envelope: envelope.to_vec(),
+        deleted_at,
+        pending: false,
+    };
+    let pending = store
+        .cache()
+        .outbox()?
+        .into_iter()
+        .any(|o| &o.vault_id == vault_id && &o.item_id == item_id);
+    let current = store.cache().item(vault_id, item_id).ok();
+    // A própria alteração voltando do servidor: só atualiza a base.
+    if current.as_ref().is_some_and(|c| c.envelope == envelope) {
+        store
+            .cache()
+            .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+        return Ok(false);
+    }
+    if !pending || entry.deleted {
+        if !pending {
+            store.cache_mut().put_item(&remote, now, entry.conflict)?;
+            store
+                .cache()
+                .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+        }
+        return Ok(false);
+    }
+
+    // Edição local pendente: merge em três vias.
+    let local_stored = current.expect("pendente implica item local");
+    let local = store.open_item(
+        vault_id,
+        item_id,
+        local_stored.epoch,
+        &local_stored.envelope,
+    )?;
+    let remote_item = store.open_item(vault_id, item_id, entry.epoch, envelope)?;
+    let base_item = match store.cache().base(vault_id, item_id)? {
+        Some((_, e, env)) => store.open_item(vault_id, item_id, e, &env)?,
+        None => remote_item.clone(),
+    };
+    let merged = merge::merge(&base_item, &local, &remote_item).map_err(StoreError::from)?;
+    // A versão remota vira a atual (arquiva a local; marcada se a local perdeu).
+    store
+        .cache_mut()
+        .put_item(&remote, now, merged.conflict && !merged.local_won)?;
+    store
+        .cache()
+        .set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+    store.cache().dequeue_item(vault_id, item_id)?;
+    if item::encode(&merged.item) != item::encode(&remote_item) {
+        // O resultado do merge é uma edição local nova (arquiva a remota; marcada se ela perdeu).
+        let (epoch, sealed) = store.seal_item(vault_id, &merged.item)?;
+        store.cache_mut().put_item(
+            &StoredItem {
+                envelope: sealed.clone(),
+                epoch,
+                pending: true,
+                rev: entry.rev,
+                ..remote.clone()
+            },
+            now,
+            merged.conflict && merged.local_won,
+        )?;
+        store.cache().enqueue(&crate::vault::cache::OutboxEntry {
+            id: 0,
+            vault_id: vault_id.clone(),
+            item_id: item_id.clone(),
+            base_rev: Some(entry.rev),
+            epoch,
+            envelope: sealed,
+            deleted: false,
+            created_at: now,
+        })?;
+    }
+    Ok(merged.conflict)
+}
+
+/// Confere a cabeça assinada pelo servidor contra a cabeça que o cliente
+/// acabou de verificar. Uma cabeça mais adiante só quer dizer que chegou algo
+/// depois da consulta; atrás, ou igual com outro hash, é adulteração.
+pub fn check_server_head(
+    encoded: Option<&omapasswd_proto::api::EncodedBytes>,
+    key: &SigningPublicKey,
+    vault_id: &str,
+    log: &str,
+    verified_seq: u64,
+    verified_hash: &[u8; 32],
+) -> Result<crate::crypto::server_identity::SignedHead, String> {
+    let encoded = encoded.ok_or("resposta sem a cabeça assinada pelo servidor")?;
+    let head: crate::crypto::server_identity::SignedHead =
+        serde_json::from_slice(&encoded.0).map_err(|_| "cabeça assinada malformada".to_owned())?;
+    head.verify(key)
+        .map_err(|_| "cabeça com assinatura inválida".to_owned())?;
+    if head.vault_id != vault_id || head.log != log {
+        return Err("cabeça assinada de outro cofre ou log".into());
+    }
+    if head.seq < verified_seq
+        || (head.seq == verified_seq && head.hash.as_slice() != verified_hash.as_slice())
+    {
+        return Err(format!(
+            "a cabeça assinada (seq {}) não corresponde ao log verificado (seq {verified_seq})",
+            head.seq
+        ));
+    }
+    Ok(head)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn freeze(store: &mut VaultStore, vault_id: &str) -> Result<(), SyncError> {
+    if let Ok(mut v) = store.cache().vault(vault_id) {
+        v.frozen = true;
+        store.cache().put_vault(&v)?;
+    }
+    Ok(())
+}
+
+fn integrity(vault: &str, e: impl std::fmt::Display) -> SyncError {
+    SyncError::Integrity {
+        vault: vault.to_owned(),
+        reason: e.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Notificações e consulta periódica
+// ---------------------------------------------------------------------------
+
+use std::time::Duration;
+
+use futures_util::StreamExt;
+
+/// Intervalo máximo entre sincronizações quando não há notificação.
+pub const POLL_INTERVAL: Duration = Duration::from_secs(300);
+
+/// Por que o laço acordou.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wake {
+    /// O servidor avisou que este cofre mudou.
+    Changed(String),
+    /// Passou o intervalo sem aviso.
+    Poll,
+    /// O canal de notificações não está disponível (proxy derrubando, servidor sem SSE).
+    Unavailable,
+}
+
+impl Api {
+    /// Espera um aviso de cofre alterado por até `timeout`.
+    pub async fn wait_for_change(&self, timeout: Duration) -> Wake {
+        let request = self
+            .http
+            .get(format!("{}/v1/events", self.base))
+            .bearer_auth(&self.token)
+            .header("accept", "text/event-stream")
+            .send();
+        let fut = async {
+            let Ok(response) = request.await else {
+                return Wake::Unavailable;
+            };
+            if !response.status().is_success() {
+                return Wake::Unavailable;
+            }
+            let mut stream = response.bytes_stream();
+            let mut buffer = String::new();
+            while let Some(chunk) = stream.next().await {
+                let Ok(chunk) = chunk else {
+                    return Wake::Unavailable;
+                };
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                while let Some(end) = buffer.find("\n\n") {
+                    let event: String = buffer.drain(..end + 2).collect();
+                    if let Some(vault) = parse_vault_event(&event) {
+                        return Wake::Changed(vault);
+                    }
+                }
+            }
+            Wake::Unavailable
+        };
+        tokio::time::timeout(timeout, fut)
+            .await
+            .unwrap_or(Wake::Poll)
+    }
+}
+
+fn parse_vault_event(block: &str) -> Option<String> {
+    let mut is_vault = false;
+    let mut data = None;
+    for line in block.lines() {
+        if let Some(v) = line.strip_prefix("event:") {
+            is_vault = v.trim() == "vault";
+        } else if let Some(d) = line.strip_prefix("data:") {
+            data = Some(d.trim().to_owned());
+        }
+    }
+    if !is_vault {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&data?).ok()?;
+    value.get("vault_id")?.as_str().map(str::to_owned)
+}
+
+/// Uma volta do laço de sincronização: espera um aviso (ou o intervalo) e
+/// sincroniza. Sem SSE, cai para consulta a cada `poll_interval`.
+pub struct SyncLoop {
+    pub poll_interval: Duration,
+}
+
+impl Default for SyncLoop {
+    fn default() -> Self {
+        Self {
+            poll_interval: POLL_INTERVAL,
+        }
+    }
+}
+
+impl SyncLoop {
+    pub async fn tick(
+        &self,
+        api: &Api,
+        syncer: &mut Syncer,
+        store: &mut VaultStore,
+        now: impl Fn() -> Timestamp,
+    ) -> Result<(Wake, SyncReport), SyncError> {
+        let wake = api.wait_for_change(self.poll_interval).await;
+        if wake == Wake::Unavailable {
+            tokio::time::sleep(self.poll_interval).await;
+        }
+        let report = syncer.sync(store, now()).await?;
+        Ok((wake, report))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_head_must_be_present_signed_and_consistent() {
+        use crate::crypto::server_identity::ServerIdentity;
+        use omapasswd_proto::api::EncodedBytes;
+        let id = ServerIdentity::generate().unwrap();
+        let key = id.public_key();
+        let enc = |h: &crate::crypto::server_identity::SignedHead| {
+            EncodedBytes(serde_json::to_vec(h).unwrap())
+        };
+        assert!(
+            check_server_head(None, &key, "v", "items", 0, &[0; 32]).is_err(),
+            "sem cabeça é recusado"
+        );
+        let ok = id.sign_head("v", "items", 3, &[5; 32], 1).unwrap();
+        assert!(check_server_head(Some(&enc(&ok)), &key, "v", "items", 3, &[5; 32]).is_ok());
+        assert!(
+            check_server_head(Some(&enc(&ok)), &key, "v", "items", 2, &[4; 32]).is_ok(),
+            "cabeça adiante é normal"
+        );
+        assert!(
+            check_server_head(Some(&enc(&ok)), &key, "v", "items", 4, &[6; 32]).is_err(),
+            "cabeça atrás é rollback"
+        );
+        assert!(
+            check_server_head(Some(&enc(&ok)), &key, "v", "items", 3, &[9; 32]).is_err(),
+            "mesma seq, outro hash"
+        );
+        assert!(check_server_head(Some(&enc(&ok)), &key, "outro", "items", 3, &[5; 32]).is_err());
+        let other = ServerIdentity::generate().unwrap();
+        assert!(
+            check_server_head(
+                Some(&enc(&ok)),
+                &other.public_key(),
+                "v",
+                "items",
+                3,
+                &[5; 32]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn versions_and_integrity_codes() {
+        assert!(version_lt("0.1.0", "0.2.0"));
+        assert!(version_lt("0.9.9", "1.0.0"));
+        assert!(!version_lt("1.0.0", "1.0.0"));
+        assert!(!version_lt("1.10.0", "1.9.0"));
+        let code = integrity_code(&[1; 32], &[2; 32]);
+        assert_eq!(code.len(), 19);
+        assert_eq!(code, integrity_code(&[1; 32], &[2; 32]));
+        assert_ne!(code, integrity_code(&[1; 32], &[3; 32]));
+    }
+
+    #[test]
+    fn parses_server_sent_events() {
+        let block = "event: vault\ndata: {\"vault_id\":\"abc\",\"log\":\"items\",\"seq\":3}\n\n";
+        assert_eq!(parse_vault_event(block), Some("abc".into()));
+        assert_eq!(parse_vault_event(": keep-alive\n\n"), None);
+        assert_eq!(parse_vault_event("event: other\ndata: {}\n\n"), None);
+    }
+}

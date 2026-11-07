@@ -27,6 +27,9 @@ pub enum ApiError {
     InvalidInvite,
     #[error("serviço ainda não está pronto")]
     Unavailable,
+    /// A cabeça do log mudou: devolve a atual para o cliente refazer.
+    #[error("a cabeça do log mudou")]
+    HeadConflict(Option<omapasswd_proto::api::LogHead>),
     #[error("erro interno")]
     Internal(String),
 }
@@ -43,6 +46,7 @@ impl ApiError {
             ApiError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             ApiError::InvalidInvite => (StatusCode::FORBIDDEN, "invalid_invite"),
             ApiError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            ApiError::HeadConflict(_) => (StatusCode::CONFLICT, "head_conflict"),
             ApiError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -51,6 +55,13 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = self.parts();
+        if let ApiError::HeadConflict(head) = self {
+            let body = omapasswd_proto::api::HeadConflict {
+                error: code.to_owned(),
+                head,
+            };
+            return (status, Json(body)).into_response();
+        }
         if let ApiError::Internal(detail) = &self {
             // O detalhe vai para o log do servidor, nunca para o cliente.
             tracing::error!(%detail, "erro interno");

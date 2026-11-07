@@ -101,7 +101,8 @@ pub fn register_request(invite: &str, email: &str) -> (RegisterRequest, NewAccou
         key_record: serde_json::to_vec(&new.record).unwrap(),
         personal_vault: NewVault {
             vault_id: new.personal_vault.vault_id.clone(),
-            grant: new.personal_vault.wrapped_key.clone(),
+            genesis: serde_json::to_vec(&new.personal_vault.genesis).unwrap(),
+            grant: serde_json::to_vec(&new.personal_vault.grant).unwrap(),
         },
         device: DeviceInfo {
             name: "desktop de teste".into(),

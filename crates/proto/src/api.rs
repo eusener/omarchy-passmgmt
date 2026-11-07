@@ -44,7 +44,10 @@ pub struct DeviceInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewVault {
     pub vault_id: String,
-    /// Entrega da chave do cofre para a própria conta (época 0).
+    /// Entrada de criação do log de membros (`MemberEntry` em JSON), assinada.
+    #[serde(with = "crate::b64")]
+    pub genesis: Vec<u8>,
+    /// Entrega da chave da época 0 (`VaultGrant` em JSON), assinada.
     #[serde(with = "crate::b64")]
     pub grant: Vec<u8>,
 }
@@ -225,4 +228,102 @@ pub struct PairingFetchRequest {
 pub struct PairingFetchResponse {
     #[serde(default, with = "crate::b64::option")]
     pub response: Option<Vec<u8>>,
+}
+
+/// Cabeça de um log: última sequência e hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogHead {
+    pub seq: u64,
+    #[serde(with = "crate::b64")]
+    pub hash: Vec<u8>,
+}
+
+/// `GET /v1/vaults`: cofres a que a conta tem acesso.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultSummary {
+    pub vault_id: String,
+    pub permission: String,
+    pub members: LogHead,
+    /// `None` enquanto o cofre não tem itens.
+    pub items: Option<LogHead>,
+}
+
+/// `POST /v1/vaults`: cofre novo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateVaultRequest {
+    pub vault: NewVault,
+}
+
+/// Entradas do log de membros (`MemberEntry` em JSON).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberEntries {
+    pub entries: Vec<EncodedBytes>,
+    /// Cabeça do log assinada pelo servidor (`SignedHead` em JSON).
+    #[serde(default)]
+    pub server_head: Option<EncodedBytes>,
+}
+
+/// `POST /v1/vaults/{id}/members`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppendMemberEntry {
+    #[serde(with = "crate::b64")]
+    pub entry: Vec<u8>,
+}
+
+/// Entregas de chave para a conta autenticada (`VaultGrant` em JSON).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantList {
+    pub grants: Vec<EncodedBytes>,
+}
+
+/// `PUT /v1/vaults/{id}/grants`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutGrant {
+    #[serde(with = "crate::b64")]
+    pub grant: Vec<u8>,
+}
+
+/// Uma entrada do log de itens com o envelope cifrado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRecord {
+    /// `ItemEntry` em JSON, assinada pelo autor.
+    #[serde(with = "crate::b64")]
+    pub entry: Vec<u8>,
+    #[serde(with = "crate::b64")]
+    pub envelope: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRecords {
+    pub records: Vec<ItemRecord>,
+    /// Cabeça do log assinada pelo servidor (`SignedHead` em JSON).
+    #[serde(default)]
+    pub server_head: Option<EncodedBytes>,
+}
+
+/// Resposta 409: a cabeça mudou; o cliente refaz sobre a nova e reassina.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadConflict {
+    pub error: String,
+    pub head: Option<LogHead>,
+}
+
+/// Resposta 201 de um envio: a nova cabeça assinada pelo servidor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppendResponse {
+    #[serde(default)]
+    pub server_head: Option<EncodedBytes>,
+}
+
+/// Bytes em base64url, para listas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EncodedBytes(#[serde(with = "crate::b64")] pub Vec<u8>);
+
+/// `POST /v1/vaults/{id}/checkpoints` e `GET /v1/vaults/{id}/checkpoint`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointBody {
+    /// `Checkpoint` em JSON, assinado.
+    #[serde(with = "crate::b64")]
+    pub checkpoint: Vec<u8>,
 }

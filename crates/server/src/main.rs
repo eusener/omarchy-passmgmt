@@ -159,6 +159,24 @@ async fn serve() -> ExitCode {
             limiter.sweep(std::time::Duration::from_secs(3600));
         }
     });
+    // Limpeza diária do log de itens (só antes do checkpoint mais recente).
+    let prune_pool = state.pool.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(86_400));
+        loop {
+            tick.tick().await;
+            match omapasswd_server::vaults::prune(
+                &prune_pool,
+                omapasswd_server::identity::now_ms(),
+                Default::default(),
+            )
+            .await
+            {
+                Ok(n) => tracing::info!(removidas = n, "limpeza do log de itens"),
+                Err(e) => tracing::error!(%e, "limpeza do log de itens falhou"),
+            }
+        }
+    });
     let app = router(state);
     if let Err(e) = axum::serve(
         listener,

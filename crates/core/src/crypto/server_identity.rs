@@ -161,6 +161,81 @@ impl ServerIdentity {
     }
 }
 
+/// Cabeça de um log de cofre, assinada pelo servidor em cada resposta.
+/// Duas cabeças assinadas incompatíveis para o mesmo cofre são prova de que
+/// o servidor mostrou versões diferentes a dispositivos diferentes (fork).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedHead {
+    pub vault_id: String,
+    /// `members` ou `items`.
+    pub log: String,
+    pub seq: u64,
+    #[serde(with = "b64")]
+    pub hash: Vec<u8>,
+    pub timestamp: i64,
+    #[serde(with = "b64")]
+    pub signature: Vec<u8>,
+}
+
+fn head_message(vault_id: &str, log: &str, seq: u64, hash: &[u8], timestamp: i64) -> Vec<u8> {
+    let mut m = Vec::new();
+    for p in [
+        vault_id.as_bytes(),
+        log.as_bytes(),
+        &seq.to_be_bytes(),
+        hash,
+        &timestamp.to_be_bytes(),
+    ] {
+        m.extend_from_slice(&(p.len() as u32).to_be_bytes());
+        m.extend_from_slice(p);
+    }
+    m
+}
+
+impl SignedHead {
+    /// Confere a assinatura com a chave do servidor (fixada ou da rotação aceita).
+    pub fn verify(&self, server_key: &SigningPublicKey) -> std::result::Result<(), IdentityError> {
+        let sig = CompositeSignature::from_bytes(&self.signature)?;
+        server_key
+            .verify(
+                Purpose::ServerHead,
+                &head_message(
+                    &self.vault_id,
+                    &self.log,
+                    self.seq,
+                    &self.hash,
+                    self.timestamp,
+                ),
+                &sig,
+            )
+            .map_err(|_| IdentityError::Invalid)
+    }
+}
+
+impl ServerIdentity {
+    pub fn sign_head(
+        &self,
+        vault_id: &str,
+        log: &str,
+        seq: u64,
+        hash: &[u8],
+        now: i64,
+    ) -> Result<SignedHead> {
+        let sig = self.key.sign(
+            Purpose::ServerHead,
+            &head_message(vault_id, log, seq, hash, now),
+        )?;
+        Ok(SignedHead {
+            vault_id: vault_id.into(),
+            log: log.into(),
+            seq,
+            hash: hash.to_vec(),
+            timestamp: now,
+            signature: sig.as_bytes().to_vec(),
+        })
+    }
+}
+
 /// Resultado de uma conexão conferida.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verified {
@@ -414,6 +489,18 @@ mod tests {
             verify(&id.public_key(), &future, &cert, NOW),
             Err(IdentityError::StaleAttestation)
         );
+    }
+
+    #[test]
+    fn signed_heads_verify_only_with_the_server_key() {
+        let id = ServerIdentity::generate().unwrap();
+        let head = id.sign_head("v", "items", 3, &[7; 32], NOW).unwrap();
+        assert!(head.verify(&id.public_key()).is_ok());
+        let other = ServerIdentity::generate().unwrap();
+        assert!(head.verify(&other.public_key()).is_err());
+        let mut tampered = head.clone();
+        tampered.seq = 4;
+        assert!(tampered.verify(&id.public_key()).is_err());
     }
 
     #[test]

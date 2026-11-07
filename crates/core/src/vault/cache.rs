@@ -457,6 +457,20 @@ impl Cache {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Entradas com `seq >= from`, em ordem.
+    pub fn log_entries_from(
+        &self,
+        vault_id: &str,
+        log: &str,
+        from: u64,
+    ) -> Result<Vec<(u64, Vec<u8>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT seq, entry FROM logs WHERE vault_id = ?1 AND log = ?2 AND seq >= ?3 ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![vault_id, log, from], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn set_cursor(&self, vault_id: &str, log: &str, cursor: &Cursor) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO cursors (vault_id, log, seq, hash) VALUES (?1, ?2, ?3, ?4)",
@@ -549,6 +563,15 @@ impl Cache {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Remove da fila todas as alterações pendentes de um item.
+    pub fn dequeue_item(&self, vault_id: &str, item_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM outbox WHERE vault_id = ?1 AND item_id = ?2",
+            params![vault_id, item_id],
+        )?;
+        Ok(())
     }
 
     pub fn dequeue(&self, id: i64) -> Result<()> {

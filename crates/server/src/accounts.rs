@@ -116,22 +116,7 @@ pub async fn register(
             "já existe uma conta com esse e-mail ou id".into(),
         ));
     }
-    let vault_id = &req.personal_vault.vault_id;
-    tx.execute(
-        "INSERT INTO vaults (vault_id, created_by) VALUES ($1, $2)",
-        &[vault_id, &req.account_id],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO vault_members (vault_id, account_id, permission) VALUES ($1, $2, 'manage')",
-        &[vault_id, &req.account_id],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO vault_grants (vault_id, epoch, recipient, grant_data) VALUES ($1, 0, $2, $3)",
-        &[vault_id, &req.account_id, &req.personal_vault.grant],
-    )
-    .await?;
+    crate::vaults::create_vault(&tx, &req.account_id, &record, &req.personal_vault).await?;
     let device_id = add_device(&tx, &req.account_id, &req.device.name, &req.device.kind).await?;
     let token = auth::create_session(&tx, &req.account_id, &device_id).await?;
     tx.commit().await?;
