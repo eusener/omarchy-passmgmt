@@ -1,0 +1,7 @@
+{
+  "name": "dev.omapasswd.native",
+  "description": "omapasswd",
+  "path": "/usr/lib/omapasswd/native-host",
+  "type": "stdio",
+  "allowed_extensions": ["extension@omapasswd.dev"]
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Compila e instala o pacote do omapasswd, e ativa o serviço nesta sessão.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT/pkgbuild"
+makepkg -fsi
+systemctl --user daemon-reload
+systemctl --user enable --now omapasswd.socket
+omapasswd status

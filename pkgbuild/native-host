@@ -1,0 +1,5 @@
+#!/bin/sh
+# Ponto de entrada que os navegadores executam pelo native messaging. Eles
+# passam a origem da extensão como argumento; o omapasswd fala com o daemon
+# no papel de native-host, que só enxerga os itens do site da aba.
+exec /usr/bin/omapasswd native-host "$@"

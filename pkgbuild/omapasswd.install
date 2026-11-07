@@ -1,0 +1,16 @@
+post_install() {
+    # O serviço local sobe por ativação de socket na sessão de cada usuário.
+    systemctl --global enable omapasswd.socket >/dev/null 2>&1
+    echo ":: Para começar a usar agora, nesta sessão:"
+    echo "   systemctl --user start omapasswd.socket"
+}
+
+post_upgrade() {
+    systemctl --global enable omapasswd.socket >/dev/null 2>&1
+    echo ":: Reinicie o serviço para usar a versão nova:"
+    echo "   systemctl --user restart omapasswd.service"
+}
+
+pre_remove() {
+    systemctl --global disable omapasswd.socket >/dev/null 2>&1
+}

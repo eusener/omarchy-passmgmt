@@ -1,0 +1,93 @@
+# Pacote do omapasswd para o Omarchy (Arch Linux): CLI e daemon, app desktop,
+# helper de Wi-Fi, extensão de navegador e a integração com o sistema.
+#
+# O Rust (cargo, pelo rustup) e o Node (npm) não estão em makedepends: no
+# Omarchy eles costumam vir do rustup e do mise, fora do pacman, e listá-los
+# faria o makepkg exigir pacotes duplicados. O prepare() confere os dois.
+
+pkgname=omapasswd
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Gerenciador de senhas auto-hospedado com criptografia pós-quântica"
+arch=('x86_64')
+url="https://github.com/eusener/omapasswd"
+license=('MIT')
+depends=(
+    'gcc-libs' 'glibc' 'sqlite'
+    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland'
+    'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
+)
+makedepends=('qt6-base' 'qt6-declarative' 'qt6-svg')
+optdepends=(
+    'avahi: comparar a integridade com outros dispositivos na rede local'
+    'grim: ler QR codes da tela'
+    'slurp: ler QR codes da tela'
+    'ffmpeg: ler QR codes pela câmera'
+    'hyprland: travar o cofre junto com o bloqueio de tela do Omarchy'
+)
+install=omapasswd.install
+options=('!lto' '!debug')
+
+# Constrói direto da árvore do repositório, onde este PKGBUILD mora.
+_root="$(realpath "$startdir/..")"
+
+prepare() {
+    export PATH="$HOME/.cargo/bin:$PATH"
+    command -v cargo >/dev/null || { echo "cargo não encontrado: instale o Rust (rustup ou pacote rust)"; return 1; }
+    command -v npm >/dev/null || { echo "npm não encontrado: instale o Node (mise ou pacote npm)"; return 1; }
+}
+
+build() {
+    export PATH="$HOME/.cargo/bin:$PATH"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    cd "$_root"
+    cargo build --release --locked -p omapasswd -p omapasswd-wifi-helper
+
+    mkdir -p "$srcdir/desktop"
+    cd "$srcdir/desktop"
+    qmake6 "$_root/desktop/omapasswd.pro"
+    make -j"$(nproc)"
+
+    cd "$_root/extension"
+    npm ci --no-audit --no-fund
+    npm run build
+}
+
+package() {
+    cd "$_root"
+    install -Dm755 "$srcdir/target/release/omapasswd" "$pkgdir/usr/bin/omapasswd"
+    install -Dm755 "$srcdir/desktop/omapasswd-gui" "$pkgdir/usr/bin/omapasswd-gui"
+    install -Dm755 "$srcdir/target/release/omapasswd-wifi-helper" "$pkgdir/usr/lib/omapasswd/omapasswd-wifi-helper"
+    install -Dm755 pkgbuild/native-host "$pkgdir/usr/lib/omapasswd/native-host"
+
+    install -Dm644 pkgbuild/omapasswd.desktop "$pkgdir/usr/share/applications/omapasswd.desktop"
+    install -Dm644 pkgbuild/omapasswd-quick.desktop "$pkgdir/usr/share/applications/omapasswd-quick.desktop"
+    install -Dm644 pkgbuild/omapasswd.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/omapasswd.svg"
+
+    install -Dm644 pkgbuild/omapasswd.socket "$pkgdir/usr/lib/systemd/user/omapasswd.socket"
+    install -Dm644 pkgbuild/omapasswd.service "$pkgdir/usr/lib/systemd/user/omapasswd.service"
+    install -Dm644 pkgbuild/dev.omapasswd.policy "$pkgdir/usr/share/polkit-1/actions/dev.omapasswd.policy"
+
+    # Native messaging: cada navegador procura o manifest na própria pasta.
+    local chromium_dirs=(
+        etc/chromium/native-messaging-hosts
+        etc/opt/chrome/native-messaging-hosts
+        # O Brave não documenta a pasta do sistema; as duas usadas por
+        # outros projetos recebem o manifest.
+        etc/opt/brave.com/brave/native-messaging-hosts
+        etc/opt/brave/native-messaging-hosts
+    )
+    local dir
+    for dir in "${chromium_dirs[@]}"; do
+        install -Dm644 pkgbuild/native-messaging/chromium.json "$pkgdir/$dir/dev.omapasswd.native.json"
+    done
+    install -Dm644 pkgbuild/native-messaging/firefox.json \
+        "$pkgdir/usr/lib/mozilla/native-messaging-hosts/dev.omapasswd.native.json"
+
+    # A extensão, para carregar no navegador (Chromium: "Carregar sem compactação").
+    install -d "$pkgdir/usr/share/omapasswd/extension"
+    cp -r extension/dist/chromium extension/dist/firefox "$pkgdir/usr/share/omapasswd/extension/"
+    find "$pkgdir/usr/share/omapasswd/extension" -type f -exec chmod 644 {} +
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
