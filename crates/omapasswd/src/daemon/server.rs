@@ -60,14 +60,16 @@ pub async fn serve(listener: UnixListener, daemon: Daemon) {
         let Ok((stream, _)) = listener.accept().await else {
             continue;
         };
-        let peer_uid = stream.peer_cred().map(|c| c.uid()).unwrap_or(u32::MAX);
+        let cred = stream.peer_cred().ok();
+        let peer_uid = cred.as_ref().map(|c| c.uid()).unwrap_or(u32::MAX);
+        let peer_pid = cred.and_then(|c| c.pid());
         if !authorize_peer(peer_uid, own_uid) {
             tracing::warn!(peer_uid, "conexão de outro usuário recusada");
             continue;
         }
         let daemon = daemon.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle(stream, daemon).await {
+            if let Err(e) = handle(stream, daemon, peer_pid).await {
                 tracing::debug!(%e, "conexão encerrada");
             }
         });
@@ -89,7 +91,7 @@ impl Drop for GuiGuard {
     }
 }
 
-async fn handle(stream: UnixStream, daemon: Daemon) -> std::io::Result<()> {
+async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> std::io::Result<()> {
     let (read, mut write_half) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let mut role: Option<Role> = None;
@@ -99,7 +101,7 @@ async fn handle(stream: UnixStream, daemon: Daemon) -> std::io::Result<()> {
         tokio::select! {
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
-                let response = respond(&daemon, &mut role, &line).await;
+                let response = respond(&daemon, &mut role, peer_pid, &line).await;
                 if role == Some(Role::Gui) && _gui.is_none() {
                     daemon.prompts.gui_connections.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     _gui = Some(GuiGuard(daemon.prompts.gui_connections.clone()));
@@ -115,7 +117,7 @@ async fn handle(stream: UnixStream, daemon: Daemon) -> std::io::Result<()> {
     }
 }
 
-async fn respond(daemon: &Daemon, role: &mut Option<Role>, line: &str) -> Response {
+async fn respond(daemon: &Daemon, role: &mut Option<Role>, peer_pid: Option<i32>, line: &str) -> Response {
     let request: Request = match serde_json::from_str(line) {
         Ok(r) => r,
         Err(e) => return Response::err(Value::Null, codes::PARSE, format!("JSON inválido: {e}")),
@@ -142,7 +144,7 @@ async fn respond(daemon: &Daemon, role: &mut Option<Role>, line: &str) -> Respon
             format!("{} não é permitido para esta conexão", request.method),
         );
     }
-    match daemon.call(r, &request.method, &request.params).await {
+    match daemon.call_from(r, peer_pid, &request.method, &request.params).await {
         Ok(v) => Response::ok(request.id, v),
         Err(e) => Response::err(request.id, e.code, e.message),
     }

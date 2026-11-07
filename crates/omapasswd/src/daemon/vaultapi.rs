@@ -1,0 +1,337 @@
+//! Métodos de cofre do daemon: listar, buscar, ler, criar, editar, apagar,
+//! gerar e resolver referências `opw://`.
+//!
+//! Listagens e buscas nunca trazem segredos; `get` só os revela com
+//! `reveal: true`. Segredos novos entram pelos parâmetros do método (que o CLI
+//! preenche a partir da entrada padrão, do prompt ou do gerador), nunca pela
+//! linha de comando.
+
+use omapasswd_core::vault::generator::{self, PassphraseOptions, PasswordOptions};
+use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl};
+use omapasswd_core::vault::reference::{self, Reference};
+use omapasswd_core::vault::search::{self, Filters};
+use omapasswd_core::vault::totp::Totp;
+use omapasswd_proto::ipc::codes;
+use serde_json::{Value, json};
+
+use super::accounts::now_ms;
+use super::session::{MethodError, MethodResult, OpenAccount, Session};
+
+fn err(code: i64, msg: impl Into<String>) -> MethodError {
+    MethodError::new(code, msg)
+}
+
+/// Contas consideradas: todas, ou só a indicada em `account` (e-mail ou id),
+/// que o CLI envia depois de `omapasswd account switch`.
+fn accounts_for<'a>(s: &'a Session, p: &Value) -> impl Iterator<Item = &'a OpenAccount> {
+    let wanted = p.get("account").and_then(Value::as_str).map(str::to_owned);
+    s.accounts
+        .values()
+        .filter(move |a| wanted.as_deref().is_none_or(|w| a.device.email == w || a.device.account_id == w))
+}
+
+/// Nome de exibição de um cofre (o Pessoal não tem nome cifrado no servidor).
+fn vault_name(acc: &OpenAccount, vault_id: &str) -> String {
+    acc.store.vault_name(vault_id).unwrap_or_else(|_| "Pessoal".into())
+}
+
+/// Localiza um cofre por nome ou id entre as contas abertas.
+fn find_vault<'a>(s: &'a Session, p: &Value, wanted: &str) -> Result<(&'a OpenAccount, String), MethodError> {
+    let mut hits = Vec::new();
+    for acc in accounts_for(s, p) {
+        for id in acc.store.vault_ids() {
+            if id == wanted || vault_name(acc, &id).eq_ignore_ascii_case(wanted) {
+                hits.push((acc, id));
+            }
+        }
+    }
+    match hits.len() {
+        0 => Err(err(codes::NOT_FOUND, format!("cofre não encontrado: {wanted}"))),
+        1 => Ok(hits.remove(0)),
+        _ => Err(err(codes::INVALID_PARAMS, format!("mais de um cofre chamado {wanted}; use o id"))),
+    }
+}
+
+fn find_vault_mut<'a>(
+    s: &'a mut Session,
+    p: &Value,
+    wanted: &str,
+) -> Result<(&'a mut OpenAccount, String), MethodError> {
+    let (acc_id, vault_id) = {
+        let (acc, id) = find_vault(s, p, wanted)?;
+        (acc.device.account_id.clone(), id)
+    };
+    Ok((s.accounts.get_mut(&acc_id).expect("conta existe"), vault_id))
+}
+
+fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
+    let (username, urls) = match &item.data {
+        ItemData::Login(l) => (Some(l.username.clone()), l.urls.iter().map(|u| u.url.clone()).collect::<Vec<_>>()),
+        _ => (None, vec![]),
+    };
+    json!({
+        "vault_id": vault_id,
+        "vault": vault_name(acc, vault_id),
+        "id": item.id,
+        "title": item.title,
+        "kind": item.kind(),
+        "username": username,
+        "urls": urls,
+        "tags": item.tags,
+        "favorite": item.favorite,
+        "has_totp": matches!(&item.data, ItemData::Login(l) if l.totp.is_some()),
+    })
+}
+
+/// Item completo em JSON; segredos substituídos se `reveal` for falso.
+fn full(item: &Item, reveal: bool) -> Value {
+    let mut v = serde_json::to_value(item).expect("serializa");
+    if !reveal {
+        for path in [
+            &["data", "password"][..],
+            &["data", "totp"],
+            &["data", "cvv"],
+            &["data", "pin"],
+            &["data", "private_key"],
+            &["data", "number"],
+        ] {
+            let mut cur = &mut v;
+            for (i, key) in path.iter().enumerate() {
+                if i + 1 == path.len() {
+                    if let Some(x) = cur.get_mut(*key)
+                        && !x.is_null()
+                    {
+                        *x = json!("••••••");
+                    }
+                } else if let Some(next) = cur.get_mut(*key) {
+                    cur = next;
+                } else {
+                    break;
+                }
+            }
+        }
+        if let Some(fields) = v.get_mut("fields").and_then(Value::as_array_mut) {
+            for f in fields.iter_mut().filter(|f| f["kind"] == "hidden") {
+                f["value"] = json!("••••••");
+            }
+        }
+    }
+    v
+}
+
+pub fn vaults(s: &Session, p: &Value) -> MethodResult {
+    let mut out = Vec::new();
+    for acc in accounts_for(s, p) {
+        for id in acc.store.vault_ids() {
+            out.push(json!({ "account_id": acc.device.account_id, "email": acc.device.email, "vault_id": id, "name": vault_name(acc, &id) }));
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+pub fn list(s: &Session, p: &Value) -> MethodResult {
+    let only = p.get("vault").and_then(Value::as_str);
+    let mut out = Vec::new();
+    for acc in accounts_for(s, p) {
+        for id in acc.store.vault_ids() {
+            if let Some(w) = only
+                && w != id
+                && !vault_name(acc, &id).eq_ignore_ascii_case(w)
+            {
+                continue;
+            }
+            for item in acc.store.list_items(&id).map_err(|e| err(codes::INTERNAL, e.to_string()))? {
+                out.push(summary(acc, &id, &item));
+            }
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+pub fn search_items(s: &Session, p: &Value) -> MethodResult {
+    let query = p.get("query").and_then(Value::as_str).unwrap_or_default();
+    let mut all: Vec<(&OpenAccount, String, Item)> = Vec::new();
+    for acc in accounts_for(s, p) {
+        for id in acc.store.vault_ids() {
+            for item in acc.store.list_items(&id).map_err(|e| err(codes::INTERNAL, e.to_string()))? {
+                all.push((acc, id.clone(), item));
+            }
+        }
+    }
+    let hits = search::search(all.iter().map(|(_, v, i)| (v.as_str(), i)), query, &Filters::default());
+    Ok(Value::Array(
+        hits.iter()
+            .filter_map(|h| all.iter().find(|(_, v, i)| *v == h.vault_id && i.id == h.item_id))
+            .map(|(acc, v, i)| summary(acc, v, i))
+            .collect(),
+    ))
+}
+
+fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount, String, Item), MethodError> {
+    let wanted = p.get("item").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?;
+    let candidates: Vec<(&OpenAccount, String)> = match p.get("vault").and_then(Value::as_str) {
+        Some(v) => vec![find_vault(s, p, v)?],
+        None => accounts_for(s, p).flat_map(|a| a.store.vault_ids().into_iter().map(move |id| (a, id))).collect(),
+    };
+    let mut found: Vec<(&OpenAccount, String, Item)> = Vec::new();
+    for (acc, vault) in candidates {
+        let items = acc.store.list_items(&vault).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+        match reference::pick_item(&items, wanted) {
+            Ok(i) => found.push((acc, vault.clone(), i.clone())),
+            Err(reference::ReferenceError::Ambiguous { candidates, .. }) => {
+                return Err(err(
+                    codes::INVALID_PARAMS,
+                    format!("mais de um item chamado {wanted}; use o id: {}", candidates.join(", ")),
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    match found.len() {
+        0 => Err(err(codes::NOT_FOUND, format!("item não encontrado: {wanted}"))),
+        1 => Ok(found.remove(0)),
+        _ => Err(err(
+            codes::INVALID_PARAMS,
+            format!(
+                "mais de um item chamado {wanted}; use o id: {}",
+                found.iter().map(|f| f.2.id.clone()).collect::<Vec<_>>().join(", ")
+            ),
+        )),
+    }
+}
+
+pub fn get(s: &Session, p: &Value) -> MethodResult {
+    let (_, vault, item) = item_of(s, p)?;
+    let reveal = p.get("reveal").and_then(Value::as_bool).unwrap_or(false);
+    Ok(json!({ "vault_id": vault, "item": full(&item, reveal) }))
+}
+
+/// `read`/`resolve`: o valor de uma referência `opw://`.
+pub fn read(s: &Session, p: &Value) -> MethodResult {
+    let text =
+        p.get("reference").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe a referência"))?;
+    let r = Reference::parse(text).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
+    let (acc, vault) = find_vault(s, p, &r.vault)?;
+    let items = acc.store.list_items(&vault).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    let item = reference::pick_item(&items, &r.item).map_err(|e| err(codes::NOT_FOUND, e.to_string()))?;
+    let value = if matches!(r.field.to_lowercase().as_str(), "totp" | "otp") {
+        current_totp(item)?
+    } else {
+        reference::field_value(item, &r.field).map_err(|e| err(codes::NOT_FOUND, e.to_string()))?
+    };
+    Ok(json!(value))
+}
+
+fn current_totp(item: &Item) -> Result<String, MethodError> {
+    let ItemData::Login(Login { totp: Some(t), .. }) = &item.data else {
+        return Err(err(codes::NOT_FOUND, "o item não tem código 2FA"));
+    };
+    let totp = Totp::parse(t).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(totp.code_at((now_ms() / 1000) as u64))
+}
+
+pub fn totp(s: &Session, p: &Value) -> MethodResult {
+    let (_, _, item) = item_of(s, p)?;
+    let code = current_totp(&item)?;
+    let ItemData::Login(Login { totp: Some(t), .. }) = &item.data else { unreachable!() };
+    let remaining = Totp::parse(t).map(|t| t.remaining((now_ms() / 1000) as u64)).unwrap_or(0);
+    Ok(json!({ "code": code, "remaining": remaining }))
+}
+
+/// `create`: `{vault, kind: "login"|"note", title, username?, password?, url?, notes?, totp?}`.
+pub fn create(s: &mut Session, p: &Value) -> MethodResult {
+    let vault_name = p.get("vault").and_then(Value::as_str).unwrap_or("Pessoal");
+    let title = p
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| err(codes::INVALID_PARAMS, "informe o título"))?;
+    let (acc, vault) = find_vault_mut(s, p, vault_name)?;
+    let now = now_ms();
+    let id = omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let data = match p.get("kind").and_then(Value::as_str).unwrap_or("login") {
+        "login" => ItemData::Login(Login {
+            username: text("username"),
+            password: text("password"),
+            urls: p
+                .get("url")
+                .and_then(Value::as_str)
+                .map(|u| vec![LoginUrl { url: u.into(), exact_host: false, allow_http: false }])
+                .unwrap_or_default(),
+            totp: p.get("totp").and_then(Value::as_str).map(str::to_owned),
+            recovery_codes: vec![],
+        }),
+        "note" => ItemData::SecureNote,
+        other => return Err(err(codes::INVALID_PARAMS, format!("tipo não suportado pelo terminal: {other}"))),
+    };
+    let mut item = Item::new(id.clone(), title.into(), data, now);
+    item.notes = text("notes");
+    acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "vault_id": vault, "id": id }))
+}
+
+/// `edit`: campos opcionais `title`, `username`, `password`, `url`, `notes`, `totp`.
+pub fn edit(s: &mut Session, p: &Value) -> MethodResult {
+    let (acc_id, vault, mut item) = {
+        let (acc, vault, item) = item_of(s, p)?;
+        (acc.device.account_id.clone(), vault, item)
+    };
+    let get = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_owned);
+    if let Some(t) = get("title") {
+        item.title = t;
+    }
+    if let Some(n) = get("notes") {
+        item.notes = n;
+    }
+    if let ItemData::Login(l) = &mut item.data {
+        if let Some(u) = get("username") {
+            l.username = u;
+        }
+        if let Some(pw) = get("password") {
+            l.password = pw;
+        }
+        if let Some(url) = get("url") {
+            l.urls = vec![LoginUrl { url, exact_host: false, allow_http: false }];
+        }
+        if let Some(t) = get("totp") {
+            Totp::parse(&t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
+            l.totp = Some(t);
+        }
+    }
+    let now = now_ms();
+    item.updated_at = now;
+    let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "vault_id": vault, "id": item.id }))
+}
+
+pub fn delete(s: &mut Session, p: &Value) -> MethodResult {
+    let (acc_id, vault, item) = {
+        let (acc, vault, item) = item_of(s, p)?;
+        (acc.device.account_id.clone(), vault, item)
+    };
+    let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    acc.store.trash_item(&vault, &item.id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "vault_id": vault, "id": item.id, "trashed": true }))
+}
+
+/// `generate`: `{kind: "password"|"passphrase"|"pin", length?, words?, symbols?, separator?}`.
+pub fn generate(p: &Value) -> MethodResult {
+    let n = |k: &str| p.get(k).and_then(Value::as_u64).map(|v| v as usize);
+    let value = match p.get("kind").and_then(Value::as_str).unwrap_or("password") {
+        "passphrase" => generator::passphrase(&PassphraseOptions {
+            words: n("words").unwrap_or(5),
+            separator: p.get("separator").and_then(Value::as_str).unwrap_or("-").into(),
+            ..Default::default()
+        }),
+        "pin" => generator::pin(n("length").unwrap_or(6)),
+        _ => generator::password(&PasswordOptions {
+            length: n("length").unwrap_or(20),
+            symbols: p.get("symbols").and_then(Value::as_bool).unwrap_or(true),
+            ..Default::default()
+        }),
+    }
+    .map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
+    Ok(json!(value.as_str()))
+}

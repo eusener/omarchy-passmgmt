@@ -9,5 +9,7 @@ pub mod item;
 pub mod itemlog;
 pub mod members;
 pub mod merge;
+pub mod reference;
 pub mod search;
 pub mod store;
+pub mod totp;

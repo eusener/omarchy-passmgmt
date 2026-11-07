@@ -85,13 +85,13 @@
 
 ## 7. Integração com o terminal (cli)
 
-- [ ] 7.1 Implementar a resolução de referências `opw://cofre/item/campo` (nome ou id, erro de ambiguidade listando candidatos). Verificar com testes unitários e com `omapasswd read` contra um daemon de teste.
-- [ ] 7.2 Implementar a autorização por sessão de terminal (SID + TTY + `starttime` do líder, aprovação na GUI, 10 minutos sem uso, revogada ao travar). Verificar com testes: o mesmo terminal reaproveita a aprovação, um processo de outra sessão pede de novo e travar revoga.
-- [ ] 7.3 Implementar `list`, `get`, `search`, `create`, `edit`, `delete`, `generate`, `lock`, `unlock`, `status`, `sync` e `account list|add|switch`, com `--json`, códigos de saída 0/1 e erros na saída de erro. Verificar com testes de CLI (assert_cmd) para cada comando.
-- [ ] 7.4 Implementar `omapasswd run` com `--env-file`, referências em variáveis e mascaramento dos valores na saída do filho (`--no-masking` para desligar). Verificar com um teste que roda `env`, confere que o valor chega ao filho e aparece como `<oculto>` no terminal, e que o `.env` fica intacto.
-- [ ] 7.5 Implementar o desbloqueio pelo terminal: prompt da GUI com sessão gráfica, leitura sem eco num TTY e falha imediata sem os dois. Verificar com testes que forçam a ausência de TTY e de `WAYLAND_DISPLAY`.
-- [ ] 7.6 Garantir que `create` e `edit` não aceitam segredos por argumento (só stdin, prompt ou `--generate-password`). Verificar com um teste em que `--password=xyz` é rejeitado.
-- [ ] 7.7 Implementar `omapasswd skill install` com a skill embutida (orientação, não controle de acesso) e documentar o CLI no README (tabela de comandos). Verificar instalando num diretório temporário.
+- [x] 7.1 Implementar a resolução de referências `opw://cofre/item/campo` (nome ou id, erro de ambiguidade listando candidatos). Verificar com testes unitários e com `omapasswd read` contra um daemon de teste.
+- [x] 7.2 Implementar a autorização por sessão de terminal (SID + TTY + `starttime` do líder, aprovação na GUI, 10 minutos sem uso, revogada ao travar). Verificar com testes: o mesmo terminal reaproveita a aprovação, um processo de outra sessão pede de novo e travar revoga.
+- [x] 7.3 Implementar `list`, `get`, `search`, `create`, `edit`, `delete`, `generate`, `lock`, `unlock`, `status`, `sync` e `account list|add|switch`, com `--json`, códigos de saída 0/1 e erros na saída de erro. Verificar com testes de CLI (assert_cmd) para cada comando.
+- [x] 7.4 Implementar `omapasswd run` com `--env-file`, referências em variáveis e mascaramento dos valores na saída do filho (`--no-masking` para desligar). Verificar com um teste que roda `env`, confere que o valor chega ao filho e aparece como `<oculto>` no terminal, e que o `.env` fica intacto.
+- [x] 7.5 Implementar o desbloqueio pelo terminal: prompt da GUI com sessão gráfica, leitura sem eco num TTY e falha imediata sem os dois. Verificar com testes que forçam a ausência de TTY e de `WAYLAND_DISPLAY`.
+- [x] 7.6 Garantir que `create` e `edit` não aceitam segredos por argumento (só stdin, prompt ou `--generate-password`). Verificar com um teste em que `--password=xyz` é rejeitado.
+- [x] 7.7 Implementar `omapasswd skill install` com a skill embutida (orientação, não controle de acesso) e documentar o CLI no README (tabela de comandos). Verificar instalando num diretório temporário.
 
 ## 8. App desktop (desktop-app)
 
@@ -122,7 +122,7 @@
 
 ## 11. Códigos 2FA (totp)
 
-- [ ] 11.1 Implementar o TOTP (RFC 6238, SHA-1, SHA-256 e SHA-512, de 6 a 8 dígitos, período configurável) e o parser de `otpauth://`. Verificar com os vetores de teste da RFC 6238.
+- [x] 11.1 Implementar o TOTP (RFC 6238, SHA-1, SHA-256 e SHA-512, de 6 a 8 dígitos, período configurável) e o parser de `otpauth://`. Verificar com os vetores de teste da RFC 6238.
 - [ ] 11.2 Implementar os códigos de recuperação com a marcação de usados. Verificar com testes do modelo.
 - [ ] 11.3 Implementar a leitura de QR da tela (`grim` + `slurp` + `rqrr`) e de arquivo de imagem, com erro claro quando faltar ferramenta. Verificar com um teste de decodificação de imagem fixa e manualmente pela GUI.
 - [ ] 11.4 Implementar o alerta de desvio de relógio maior que 30 segundos, a partir do cabeçalho `Date` do servidor. Verificar com um teste que usa um relógio injetado.

@@ -12,3 +12,5 @@ pub mod quick;
 pub mod roles;
 pub mod server;
 pub mod session;
+pub mod terminal;
+pub mod vaultapi;

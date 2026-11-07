@@ -2,22 +2,10 @@
 
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
+use omapasswd::cli::{self, Cli, Command};
 use omapasswd::daemon::{server, session::Daemon};
 use omapasswd::paths;
-
-#[derive(Parser)]
-#[command(name = "omapasswd", version, about = "Gerenciador de senhas do Omarchy")]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Roda o daemon local (normalmente iniciado pelo systemd).
-    Daemon,
-}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -26,7 +14,16 @@ async fn main() -> ExitCode {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("OMAPASSWD_LOG").unwrap_or_else(|_| "info".into()))
         .with_writer(std::io::stderr)
         .init();
-    match Cli::parse().command {
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) => {
+            // Ajuda e versão saem com 0; erros de uso, com 1 (não o 2 padrão do clap).
+            let code = if e.use_stderr() { 1 } else { 0 };
+            let _ = e.print();
+            return ExitCode::from(code);
+        }
+    };
+    match cli.command {
         Command::Daemon => {
             let failed = omapasswd::daemon::harden::harden_process();
             if !failed.is_empty() {
@@ -72,5 +69,13 @@ async fn main() -> ExitCode {
             server::serve(listener, daemon).await;
             ExitCode::SUCCESS
         }
+        other => match cli::execute(other).await {
+            Ok(0) => ExitCode::SUCCESS,
+            Ok(code) => ExitCode::from(code.clamp(1, 255) as u8),
+            Err(e) => {
+                eprintln!("omapasswd: {}", e.0);
+                ExitCode::FAILURE
+            }
+        },
     }
 }

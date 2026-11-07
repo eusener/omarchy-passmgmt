@@ -120,6 +120,8 @@ pub struct Session {
     pub screen_lock_integration: bool,
     /// Tempo até limpar a área de transferência.
     pub clipboard_clear: Duration,
+    /// Sessões de terminal aprovadas e quando foram usadas pela última vez.
+    pub cli_approvals: HashMap<super::terminal::TerminalId, Instant>,
     /// Comparação na rede local.
     pub lan: super::lan::LanStatus,
     pub lan_port: u16,
@@ -213,6 +215,7 @@ impl Daemon {
                 auto_lock: super::autolock::DEFAULT_AUTO_LOCK,
                 screen_lock_integration: false,
                 clipboard_clear: super::clipboard::DEFAULT_CLEAR_AFTER,
+                cli_approvals: HashMap::new(),
                 lan: super::lan::LanStatus { enabled: true, ..Default::default() },
                 lan_port: omapasswd_core::lan::PORT,
                 quick_enabled: false,
@@ -225,6 +228,46 @@ impl Daemon {
             authorizer: super::quick::Authorizer::Polkit,
             prompts: super::prompts::Prompts::default(),
         }
+    }
+
+    /// Despacha um método de uma conexão, com a aprovação do terminal quando
+    /// o papel é o CLI.
+    pub async fn call_from(&self, role: Role, peer_pid: Option<i32>, method: &str, p: &Value) -> MethodResult {
+        if role == Role::Cli && super::terminal::NEEDS_APPROVAL.contains(&method) {
+            self.approve_terminal(peer_pid).await?;
+        }
+        self.call(role, method, p).await
+    }
+
+    async fn approve_terminal(&self, pid: Option<i32>) -> Result<(), MethodError> {
+        use super::terminal;
+        let id = pid.and_then(terminal::terminal_of);
+        {
+            let mut s = self.session.lock().await;
+            if s.locked() {
+                return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+            }
+            if let Some(id) = &id
+                && let Some(last) = s.cli_approvals.get_mut(id)
+                && terminal::still_valid(*last, Instant::now())
+            {
+                *last = Instant::now();
+                return Ok(());
+            }
+        }
+        let terminal =
+            id.as_ref().map(|t| terminal::leader_name(t.sid)).unwrap_or_else(|| "processo sem terminal".into());
+        let answer = self
+            .ask("cli.approve", json!({ "terminal": terminal, "tty": id.as_ref().map(|t| t.tty) }))
+            .await
+            .map_err(|e| MethodError::new(codes::DENIED, e.to_string()))?;
+        if !super::prompts::approved(&answer) {
+            return Err(MethodError::new(codes::DENIED, "acesso do terminal negado"));
+        }
+        if let Some(id) = id {
+            self.session.lock().await.cli_approvals.insert(id, Instant::now());
+        }
+        Ok(())
     }
 
     /// Despacha um método já autorizado para o papel.
@@ -282,7 +325,40 @@ impl Daemon {
                 Ok(Value::Array(list))
             }
             "account.add" => self.add_account(params(p)?).await,
+            "vaults" | "list" | "search" | "get" | "read" | "resolve" | "totp" | "create" | "edit" | "delete" => {
+                use super::vaultapi as api;
+                let mut s = self.session.lock().await;
+                if s.locked() {
+                    return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+                }
+                match method {
+                    "vaults" => api::vaults(&s, p),
+                    "list" => api::list(&s, p),
+                    "search" => api::search_items(&s, p),
+                    "get" => api::get(&s, p),
+                    "read" | "resolve" => api::read(&s, p),
+                    "totp" => api::totp(&s, p),
+                    "create" => api::create(&mut s, p),
+                    "edit" => api::edit(&mut s, p),
+                    _ => api::delete(&mut s, p),
+                }
+            }
+            "generate" => super::vaultapi::generate(p),
             "unlock.quick" => self.unlock_quick().await,
+            "unlock.prompt" => {
+                // Pede à GUI que destrave (ela chama `unlock` e responde ao pedido).
+                if !self.session.lock().await.locked() {
+                    return Ok(json!({ "locked": false }));
+                }
+                let answer = self
+                    .ask("unlock", json!({ "requested_by": role }))
+                    .await
+                    .map_err(|e| MethodError::new(codes::DENIED, e.to_string()))?;
+                if self.session.lock().await.locked() || !super::prompts::approved(&answer) {
+                    return Err(MethodError::new(codes::LOCKED, "cofre continua travado"));
+                }
+                Ok(json!({ "locked": false }))
+            }
             "lan.compare" => {
                 let addr: std::net::SocketAddr = p
                     .get("addr")
@@ -402,6 +478,7 @@ impl Daemon {
     pub async fn lock(&self, reason: &str) {
         let mut s = self.session.lock().await;
         s.accounts.clear();
+        s.cli_approvals.clear();
         let _ = self.events.send(Event { method: "locked".into(), params: json!({ "reason": reason }) });
     }
 

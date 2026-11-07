@@ -7,6 +7,7 @@ use omapasswd_proto::ipc::Role;
 const COMMON: &[&str] = &["hello", "ping", "status", "lock", "unlock"];
 
 const CLI: &[&str] = &[
+    "unlock.prompt",
     "vaults",
     "list",
     "get",
