@@ -1,0 +1,14 @@
+# HTTPS automático (Let's Encrypt) para o domínio do .env. Com DOMAIN=localhost
+# o Caddy usa a própria CA interna, útil para testar.
+# O Caddy 2.10+ já negocia a troca de chaves híbrida pós-quântica
+# X25519MLKEM768 por padrão.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy server:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

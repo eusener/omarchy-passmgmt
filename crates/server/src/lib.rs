@@ -9,6 +9,7 @@ pub mod admin;
 pub mod auth;
 pub mod db;
 pub mod error;
+pub mod identity;
 pub mod invites;
 pub mod pairing;
 pub mod ratelimit;
@@ -36,6 +37,7 @@ pub struct AppState {
     /// Proxies cujo `X-Forwarded-For` é confiável (`TRUSTED_PROXIES`).
     pub trusted_proxies: Vec<ratelimit::Cidr>,
     pub limiter: Arc<ratelimit::RateLimiter>,
+    pub identity: identity::Identity,
 }
 
 impl AppState {
@@ -45,6 +47,7 @@ impl AppState {
             min_client_version: MIN_CLIENT_VERSION.to_owned(),
             trusted_proxies: Vec::new(),
             limiter: Arc::new(ratelimit::RateLimiter::default()),
+            identity: identity::Identity::ephemeral(),
         }
     }
 }
@@ -54,6 +57,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/info", get(info))
+        .route("/v1/identity", get(identity_document))
         .route("/v1/accounts", post(accounts::register))
         .route("/v1/prelogin", post(accounts::prelogin))
         .route("/v1/login", post(accounts::login))
@@ -61,7 +65,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/session/logout", post(accounts::logout))
         .route("/v1/account", get(accounts::me))
         .route("/v1/devices", get(accounts::devices))
+        .route("/v1/devices/revocations", get(accounts::revocations))
         .route("/v1/devices/{id}/revoke", post(accounts::revoke_device))
+        .route(
+            "/v1/devices/{id}/certificate",
+            axum::routing::put(accounts::put_certificate),
+        )
         .route("/v1/pairings", post(pairing::create))
         .route("/v1/pairings/{id}", get(pairing::status))
         .route("/v1/pairings/{id}/offer", get(pairing::offer))
@@ -93,6 +102,17 @@ async fn info(State(state): State<AppState>) -> Json<InfoResponse> {
         protocols: vec![PROTOCOL_VERSION],
         min_client_version: state.min_client_version.clone(),
     })
+}
+
+/// `GET /v1/identity`: chave pública, rotações e atestação dos certificados TLS.
+async fn identity_document(
+    State(state): State<AppState>,
+) -> Result<Json<omapasswd_core::crypto::server_identity::IdentityDocument>, error::ApiError> {
+    state
+        .identity
+        .document()
+        .map(Json)
+        .ok_or(error::ApiError::Unavailable)
 }
 
 /// Registra método, caminho (sem query string), status e duração. Nunca

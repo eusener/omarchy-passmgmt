@@ -18,7 +18,9 @@ uso: omapasswd-server admin <comando>
   account list                              lista contas (e-mail, criação, armazenamento)
   account disable E-MAIL|ID                 impede login e sincronização
   account enable E-MAIL|ID                  reativa uma conta desativada
-  account delete E-MAIL|ID --yes            apaga a conta e os cofres só dela";
+  account delete E-MAIL|ID --yes            apaga a conta e os cofres só dela
+  identity show                             impressão digital da chave do servidor
+  identity rotate                           troca a chave (assinada pela anterior)";
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdminError {

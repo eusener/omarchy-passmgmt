@@ -1,0 +1,8 @@
+target/
+**/node_modules/
+extension/dist/
+desktop/build/
+.git/
+.claude/
+deploy/backups/
+deploy/.env

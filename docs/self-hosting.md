@@ -1,0 +1,108 @@
+# Auto-hospedando o servidor do omapasswd
+
+O servidor guarda só dados cifrados e assinados pelos seus dispositivos. Mesmo assim, ele precisa de HTTPS, de backup e de atualizações. Este guia cobre uma VPS ou um homelab com Docker.
+
+## Requisitos
+
+- Docker com o plugin Compose.
+- Um domínio apontando para a máquina (registro A/AAAA), com as portas 80 e 443 acessíveis. Para homelab sem porta aberta, veja "Homelab" abaixo.
+- 1 GB de RAM e alguns GB de disco bastam para uso pessoal.
+
+## Primeira instalação
+
+```sh
+git clone <este repositório> omapasswd
+cd omapasswd/deploy
+cp .env.example .env
+$EDITOR .env      # DOMAIN e POSTGRES_PASSWORD (openssl rand -base64 32)
+docker compose up -d
+docker compose ps # os quatro serviços devem estar "running"
+```
+
+O Caddy obtém o certificado do Let's Encrypt sozinho na primeira requisição. Confira:
+
+```sh
+curl https://SEU-DOMINIO/healthz          # ok
+echo | openssl s_client -connect SEU-DOMINIO:443 -groups X25519MLKEM768 2>&1 | grep group
+# Negotiated TLS1.3 group: X25519MLKEM768   (troca de chaves pós-quântica híbrida)
+```
+
+## Convites e contas
+
+O cadastro só é possível com convite:
+
+```sh
+docker compose exec server omapasswd-server admin invite create --ttl 7d --note "eu"
+docker compose exec server omapasswd-server admin invite revoke OPI-XXXXXX-…
+docker compose exec server omapasswd-server admin account list
+docker compose exec server omapasswd-server admin account disable eu@exemplo.com
+docker compose exec server omapasswd-server admin account delete eu@exemplo.com --yes
+```
+
+O administrador vê e-mails, datas e espaço ocupado. Ele não consegue ler nenhum item.
+
+## Backup
+
+O serviço `backup` grava todo dia, em `BACKUP_DIR` (padrão `deploy/backups/`):
+
+- `omapasswd-AAAAMMDDTHHMMSSZ.dump`: o banco inteiro (`pg_dump`, formato custom);
+- `data-AAAAMMDDTHHMMSSZ.tar.gz`: a pasta de dados do servidor, que guarda a chave de identidade dele.
+
+Arquivos com mais de `BACKUP_RETENTION_DAYS` dias (padrão 14) são apagados. Para um backup na hora:
+
+```sh
+docker compose exec backup sh /usr/local/bin/omapasswd-backup once
+```
+
+**Copie os backups para fora da máquina** (outro disco, outro lugar). Eles só têm dados cifrados, mas perder a máquina e os backups juntos significa depender só dos backups locais dos seus dispositivos.
+
+### Restaurar
+
+```sh
+docker compose stop server
+./restore.sh backups/omapasswd-20261107T183351Z.dump
+docker compose start server
+```
+
+Para restaurar também a chave de identidade do servidor, que evita o alerta de "identidade alterada" nos clientes:
+
+```sh
+docker compose run --rm -v "$PWD/backups:/backups" --entrypoint sh server \
+  -c 'tar -C /data -xzf /backups/data-AAAAMMDDTHHMMSSZ.tar.gz'
+```
+
+## Atualizar
+
+```sh
+git pull
+docker compose build server
+docker compose up -d
+```
+
+As migrações do banco rodam sozinhas na subida e só andam para frente. Faça um backup antes de atualizar. Se o servidor exigir uma versão de cliente mais nova, os apps continuam funcionando offline e avisam que precisam ser atualizados para sincronizar.
+
+## Homelab
+
+**Desafio DNS (sem abrir as portas 80/443):** use uma imagem do Caddy com o plugin do seu provedor de DNS e configure `tls { dns <provedor> … }` no `Caddyfile`. Assim o Let's Encrypt valida pelo DNS.
+
+**Certificado autoassinado ou CA interna:** funciona. No primeiro acesso, o app mostra a impressão digital da chave de identidade do servidor. Confira com:
+
+```sh
+docker compose exec server omapasswd-server admin identity show
+```
+
+Depois de confirmada, a chave fica fixada no app, como no `known_hosts` do SSH. A conexão só é aceita se o servidor provar que tem essa chave na mesma sessão TLS, então um certificado autoassinado não abre espaço para interceptação.
+
+**Acesso só pela VPN (Tailscale, WireGuard):** use o endereço da VPN em `DOMAIN` e um certificado da própria VPN ou autoassinado, como acima.
+
+## Migrar para outro servidor
+
+1. No servidor antigo, faça um backup (`omapasswd-backup once`).
+2. No novo, suba o compose, restaure o `.dump` e o `data-*.tar.gz` e aponte o DNS.
+3. Os apps continuam sincronizando: o endereço e a chave de identidade são os mesmos.
+
+Se o servidor antigo foi perdido sem backup, crie as contas de novo e restaure em cada dispositivo o backup local automático, que só precisa da senha mestra e da Secret Key.
+
+## Proxy reverso próprio
+
+Para usar outro proxy no lugar do Caddy, remova o serviço `caddy` e exponha `server:8080` só para o proxy. Ajuste `TRUSTED_PROXIES` no serviço `server` para o IP ou a rede do proxy. Só esses endereços podem informar o IP real do cliente em `X-Forwarded-For`, que é usado no limite de tentativas.

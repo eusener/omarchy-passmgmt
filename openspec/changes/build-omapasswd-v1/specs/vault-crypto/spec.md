@@ -54,7 +54,7 @@ Clientes MUST conectar ao servidor apenas por TLS 1.3 com validação de certifi
 - **THEN** o cliente recusa a conexão e mostra o erro ao usuário, sem oferecer a opção de ignorá-lo
 
 ### Requirement: Chave de identidade do servidor
-O servidor MUST ter um par de chaves de assinatura híbrido (Ed25519 + ML-DSA), cuja chave pública o cliente fixa no primeiro acesso, como o `known_hosts` do SSH, depois de mostrar a impressão digital e obter confirmação. A impressão digital MUST constar no Emergency Kit. Em toda conexão, o servidor MUST provar a posse da chave assinando um valor vinculado à sessão TLS.
+O servidor MUST ter um par de chaves de assinatura híbrido (Ed25519 + ML-DSA), cuja chave pública o cliente fixa no primeiro acesso, como o `known_hosts` do SSH, depois de mostrar a impressão digital e obter confirmação. A impressão digital MUST constar no Emergency Kit. O servidor MUST atestar, assinando com essa chave, os certificados TLS que apresenta, e o cliente MUST aceitar uma conexão só se o certificado dela estiver numa atestação válida e recente da chave fixada.
 
 #### Scenario: Primeiro acesso
 - **WHEN** o usuário conecta pela primeira vez e confere a impressão digital mostrada pelo app com a impressa pelo comando de administração do servidor
@@ -69,15 +69,15 @@ O servidor MUST ter um par de chaves de assinatura híbrido (Ed25519 + ML-DSA), 
 - **THEN** os clientes passam a fixar a nova chave sem intervenção
 
 ### Requirement: Certificado TLS autoassinado no homelab
-Quando o certificado TLS não for confiável pelo sistema, o cliente MUST aceitar a conexão apenas se o servidor provar, na mesma sessão TLS, a posse da chave de identidade fixada. Sem chave fixada, MUST aceitá-la só no primeiro acesso, com a confirmação da impressão digital.
+Quando o certificado TLS não for confiável pelo sistema, o cliente MUST aceitar a conexão apenas se o certificado apresentado estiver atestado pela chave de identidade fixada. Sem chave fixada, MUST aceitá-la só no primeiro acesso, com a confirmação da impressão digital.
 
 #### Scenario: Homelab sem domínio público
-- **WHEN** o servidor usa um certificado autoassinado e prova a posse da chave fixada vinculada àquela sessão TLS
+- **WHEN** o servidor usa um certificado autoassinado atestado pela chave fixada
 - **THEN** a conexão é aceita
 
 #### Scenario: Interceptação com outro certificado
-- **WHEN** um intermediário apresenta o próprio certificado autoassinado, sem a chave de identidade do servidor
-- **THEN** a prova falha, e o cliente recusa a conexão
+- **WHEN** um intermediário apresenta o próprio certificado, autoassinado ou emitido indevidamente por uma CA, e repassa as respostas do servidor real
+- **THEN** o certificado dele não está em nenhuma atestação, e o cliente recusa a conexão antes de enviar credenciais
 
 ### Requirement: Emergency Kit
 Ao criar uma conta, o sistema MUST gerar um Emergency Kit com o endereço do servidor, o e-mail da conta e a Secret Key, oferecido para salvar em PDF ou imprimir, com espaço para anotar a senha mestra à mão.

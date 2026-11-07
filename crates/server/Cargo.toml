@@ -15,16 +15,20 @@ hex = "0.4.3"
 hmac = "0.13.0"
 omapasswd-core = { version = "0.1.0", path = "../core" }
 omapasswd-proto = { version = "0.1.0", path = "../proto" }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-postgres = { version = "0.7.18", features = ["with-serde_json-1"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+rcgen = "0.14.10"
 reqwest = { version = "0.13.5", features = ["json"] }
 secrecy = "0.10.3"
+tempfile = "3.27.0"
 tower = "0.5.3"

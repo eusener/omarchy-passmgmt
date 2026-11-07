@@ -36,7 +36,7 @@ Todo uso de chave tem um **propósito** (`purpose.rs`), com um byte e um rótulo
 | 7 | `unlock-method` | metadados de método de desbloqueio |
 | 8 | `backup` | backup cifrado |
 | 9 | `device-link` | pareamento de dispositivo por QR |
-| 10 | `server-tls-binding` | prova de identidade do servidor vinculada ao TLS |
+| 10 | `server-tls-attestation` | atestação dos certificados TLS pela chave de identidade do servidor |
 | 11 | `server-head` | cabeça de log assinada pelo servidor |
 | 12 | `server-key-rotation` | troca da chave de identidade do servidor |
 | 13 | `device-key` | certificado de chave de dispositivo |

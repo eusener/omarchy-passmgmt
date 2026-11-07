@@ -6,6 +6,7 @@
 //! possa evoluir sem ambiguidade.
 
 pub mod account;
+pub mod device;
 pub mod envelope;
 pub mod grant;
 pub mod kdf;
@@ -14,6 +15,7 @@ pub mod key;
 pub mod pairing;
 pub mod purpose;
 pub mod recovery;
+pub mod server_identity;
 pub mod sign;
 
 pub use envelope::Envelope;

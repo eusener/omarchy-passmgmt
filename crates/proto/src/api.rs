@@ -123,6 +123,9 @@ pub struct DeviceSummary {
     pub created_at: i64,
     pub last_seen_at: i64,
     pub current: bool,
+    /// `DeviceCertificate` em JSON, assinado pela conta.
+    #[serde(default, with = "crate::b64::option")]
+    pub certificate: Option<Vec<u8>>,
 }
 
 /// `POST /v1/devices/{id}/revoke`.
@@ -131,6 +134,42 @@ pub struct RevokeDeviceRequest {
     /// "roubado ou perdido": o cliente oferece o fluxo de conta comprometida.
     #[serde(default)]
     pub lost_or_stolen: bool,
+    /// `DeviceRevocation` em JSON, assinada pela conta.
+    #[serde(default, with = "crate::b64::option")]
+    pub revocation: Option<Vec<u8>>,
+}
+
+/// `PUT /v1/devices/{id}/certificate`: o dispositivo publica a própria chave certificada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceCertificateBody {
+    #[serde(with = "crate::b64")]
+    pub certificate: Vec<u8>,
+}
+
+/// `GET /v1/devices/revocations`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevocationList {
+    #[serde(with = "b64_list")]
+    pub revocations: Vec<Vec<u8>>,
+}
+
+mod b64_list {
+    use serde::{Deserialize, Deserializer, Serializer, ser::SerializeSeq};
+
+    pub fn serialize<S: Serializer>(v: &[Vec<u8>], s: S) -> Result<S::Ok, S::Error> {
+        let mut seq = s.serialize_seq(Some(v.len()))?;
+        for b in v {
+            seq.serialize_element(&crate::b64::encode(b))?;
+        }
+        seq.end()
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<u8>>, D::Error> {
+        Vec::<String>::deserialize(d)?
+            .iter()
+            .map(|t| crate::b64::decode(t).map_err(serde::de::Error::custom))
+            .collect()
+    }
 }
 
 /// `POST /v1/pairings`: o dispositivo logado publica a chave efêmera.

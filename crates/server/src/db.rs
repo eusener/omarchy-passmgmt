@@ -12,6 +12,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/0001_init.sql")),
     (2, include_str!("../migrations/0002_server_meta.sql")),
     (3, include_str!("../migrations/0003_pairing_fetch.sql")),
+    (4, include_str!("../migrations/0004_device_revocations.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -24,12 +24,12 @@ async fn migrations_are_idempotent() {
     let s = common::start().await;
     // Rodar de novo não reaplica nem falha.
     let v = omapasswd_server::db::migrate(&s.pool).await.unwrap();
-    assert_eq!(v, 3);
+    assert_eq!(v, 4);
     let client = s.pool.get().await.unwrap();
     let n: i64 = client
         .query_one("SELECT count(*) FROM schema_migrations", &[])
         .await
         .unwrap()
         .get(0);
-    assert_eq!(n, 3);
+    assert_eq!(n, 4);
 }

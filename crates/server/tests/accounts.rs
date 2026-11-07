@@ -354,6 +354,7 @@ async fn revoked_device_loses_access_immediately() {
         .bearer_auth(&home.session_token)
         .json(&RevokeDeviceRequest {
             lost_or_stolen: true,
+            revocation: None,
         })
         .send()
         .await

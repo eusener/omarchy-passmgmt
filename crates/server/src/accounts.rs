@@ -5,8 +5,9 @@ use axum::extract::{Path, State};
 use omapasswd_core::crypto::account::AccountKeyRecord;
 use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::api::{
-    AccountResponse, DeviceSummary, KdfParamsDto, LoginRequest, PreloginRequest, PreloginResponse,
-    RegisterRequest, RevokeDeviceRequest, SessionResponse,
+    AccountResponse, DeviceCertificateBody, DeviceSummary, KdfParamsDto, LoginRequest,
+    PreloginRequest, PreloginResponse, RegisterRequest, RevocationList, RevokeDeviceRequest,
+    SessionResponse,
 };
 
 use crate::AppState;
@@ -329,7 +330,8 @@ pub async fn devices(
         .query(
             "SELECT device_id, name, kind,
                     (extract(epoch FROM created_at) * 1000)::bigint,
-                    (extract(epoch FROM last_seen_at) * 1000)::bigint
+                    (extract(epoch FROM last_seen_at) * 1000)::bigint,
+                    certificate
              FROM devices WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at",
             &[&auth.account_id],
         )
@@ -345,6 +347,7 @@ pub async fn devices(
                     kind: r.get(2),
                     created_at: r.get(3),
                     last_seen_at: r.get(4),
+                    certificate: r.get(5),
                 }
             })
             .collect(),
@@ -375,10 +378,70 @@ pub async fn revoke_device(
     if n != 1 {
         return Err(ApiError::NotFound);
     }
+    if let Some(rev) = &req.revocation {
+        let parsed: omapasswd_core::crypto::device::DeviceRevocation = serde_json::from_slice(rev)
+            .map_err(|_| ApiError::BadRequest("revogação inválida".into()))?;
+        if parsed.device_id != device_id || parsed.account_id != auth.account_id {
+            return Err(ApiError::BadRequest(
+                "revogação de outro dispositivo".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO device_revocations (account_id, device_id, revocation) VALUES ($1, $2, $3)
+             ON CONFLICT (account_id, device_id) DO UPDATE SET revocation = excluded.revocation",
+            &[&auth.account_id, &device_id, rev],
+        )
+        .await?;
+    }
     tx.execute("DELETE FROM sessions WHERE device_id = $1", &[&device_id])
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// `PUT /v1/devices/{id}/certificate`: só o próprio dispositivo publica a sua chave.
+pub async fn put_certificate(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(device_id): Path<String>,
+    Json(body): Json<DeviceCertificateBody>,
+) -> ApiResult<()> {
+    if device_id != auth.device_id {
+        return Err(ApiError::Forbidden);
+    }
+    let cert: omapasswd_core::crypto::device::DeviceCertificate =
+        serde_json::from_slice(&body.certificate)
+            .map_err(|_| ApiError::BadRequest("certificado inválido".into()))?;
+    if cert.device_id != device_id || cert.account_id != auth.account_id {
+        return Err(ApiError::BadRequest(
+            "certificado de outro dispositivo".into(),
+        ));
+    }
+    let client = state.pool.get().await?;
+    client
+        .execute(
+            "UPDATE devices SET public_key = $2, certificate = $3 WHERE device_id = $1",
+            &[&device_id, &cert.public_key, &body.certificate],
+        )
+        .await?;
+    Ok(())
+}
+
+/// `GET /v1/devices/revocations`: revogações assinadas da conta.
+pub async fn revocations(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> ApiResult<Json<RevocationList>> {
+    let client = state.pool.get().await?;
+    let rows = client
+        .query(
+            "SELECT revocation FROM device_revocations WHERE account_id = $1 ORDER BY created_at",
+            &[&auth.account_id],
+        )
+        .await?;
+    Ok(Json(RevocationList {
+        revocations: rows.iter().map(|r| r.get(0)).collect(),
+    }))
 }
 
 /// Hash de um token, exposto para testes de que o banco não guarda o token.

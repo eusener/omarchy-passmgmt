@@ -25,6 +25,8 @@ pub enum ApiError {
     PayloadTooLarge,
     #[error("convite inválido, expirado ou já usado")]
     InvalidInvite,
+    #[error("serviço ainda não está pronto")]
+    Unavailable,
     #[error("erro interno")]
     Internal(String),
 }
@@ -40,6 +42,7 @@ impl ApiError {
             ApiError::TooManyRequests { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             ApiError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             ApiError::InvalidInvite => (StatusCode::FORBIDDEN, "invalid_invite"),
+            ApiError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             ApiError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
