@@ -17,6 +17,7 @@ public:
                   const QString &filterPattern, Callback callback) override;
     void openFile(const QString &title, const QString &filterName, const QStringList &filterPatterns,
                   Callback callback) override;
+    void openFolder(const QString &title, Callback callback) override;
 
 private slots:
     void onResponse(uint response, const QVariantMap &results);

@@ -135,6 +135,17 @@ A Watchtower, na barra lateral, lista as senhas vazadas, as reutilizadas (agrupa
 - **Quando:** ao salvar um login com senha nova (se ela aparece em vazamentos, o app avisa antes de concluir e oferece gerar outra), uma vez por semana com o cofre destravado (se estiver travado na hora, logo depois do desbloqueio) e no botão "Checar agora".
 - **Desligar:** em Configurações › Verificar senhas vazadas. Desligada, nenhuma consulta é feita; reutilizadas, fracas e logins sem 2FA continuam sendo analisados localmente.
 
+## Importar, exportar e backups
+
+A tela "Importar e backups" traz os itens de outros gerenciadores e cuida das cópias de segurança.
+
+- **Importar:** `.1pux` do 1Password (logins, senhas, cartões, notas, identidades, documentos, chaves SSH, roteadores, TOTP e anexos), CSV do Apple Senhas, JSON não cifrado do Bitwarden (as pastas viram tags) e qualquer CSV, com a associação de cada coluna a um campo. A prévia mostra quantos itens de cada tipo entram, quais viram Nota segura por não ter equivalente (com todos os campos preservados) e quais já existem no cofre (mesmo título, site e usuário), para pular, mesclar ou importar mesmo assim. Cancelar não grava nada. O arquivo importado nunca é alterado; no fim, o app lembra de apagá-lo.
+- **Exportar** a conta ou um cofre: um `.opwbackup` cifrado com uma senha escolhida (XChaCha20-Poly1305 em blocos de 64 KiB, chave Argon2id), que restaura itens, anexos e histórico em qualquer conta, ou um JSON em claro, que pede a senha mestra de novo e mostra o aviso de risco. A gravação é atômica e o arquivo fica com modo 0600.
+- **Backup automático:** toda semana, com o cofre destravado (ou logo no próximo desbloqueio), uma cópia cifrada de cada conta vai para `~/.local/share/omapasswd/backups/` ou para a pasta escolhida, mantendo as 8 últimas. Ela abre só com a senha mestra e a Secret Key do Emergency Kit, sem servidor e sem outra senha. "Verificar backup" decifra o mais recente em memória; depois de 90 dias sem verificação, o app lembra.
+- **Sem servidor:** `omapasswd backup decrypt <arquivo> --out dados.json` decifra um backup (de senha ou do Kit) direto no terminal, sem daemon. O JSON sai em claro: apague-o depois.
+
+Backups antigos continuam exigindo o Emergency Kit da época em que foram feitos (por exemplo, depois do fluxo de conta comprometida ou de uma troca de senha mestra).
+
 ## Extensão de navegador
 
 A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha gerada em cadastros e pergunta se quer salvar um login novo ou atualizar uma senha alterada. Ela fala só com o app local (native messaging pelo `omapasswd native-host`) e não guarda segredos no navegador.

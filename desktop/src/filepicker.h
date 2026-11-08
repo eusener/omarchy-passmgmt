@@ -19,4 +19,6 @@ public:
                           const QString &filterPattern, Callback callback) = 0;
     virtual void openFile(const QString &title, const QString &filterName, const QStringList &filterPatterns,
                           Callback callback) = 0;
+    // A folder instead of a file (the backup folder).
+    virtual void openFolder(const QString &title, Callback callback) { callback({}); Q_UNUSED(title) }
 };

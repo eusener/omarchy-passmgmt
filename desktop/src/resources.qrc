@@ -7,6 +7,7 @@
         <file alias="IntegrityPage.qml">IntegrityPage.qml</file>
         <file alias="WifiPage.qml">WifiPage.qml</file>
         <file alias="WatchtowerPage.qml">WatchtowerPage.qml</file>
+        <file alias="DataPage.qml">DataPage.qml</file>
         <file alias="WifiQrDialog.qml">WifiQrDialog.qml</file>
         <file alias="VaultPage.qml">VaultPage.qml</file>
         <file alias="ThemedDialog.qml">ThemedDialog.qml</file>

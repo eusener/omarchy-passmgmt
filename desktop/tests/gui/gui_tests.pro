@@ -5,7 +5,7 @@ TEMPLATE = app
 
 INCLUDEPATH += ../../src ..
 
-HEADERS += ../fakedaemon.h ../../src/backend.h ../../src/daemonclient.h ../../src/filepicker.h ../../src/kitwriter.h \
+HEADERS += ../fakedaemon.h ../fakepicker.h ../../src/backend.h ../../src/daemonclient.h ../../src/filepicker.h ../../src/kitwriter.h \
     ../../src/theme.h ../../src/translator.h
 SOURCES += gui_tests.cpp ../../src/backend.cpp ../../src/daemonclient.cpp ../../src/kitwriter.cpp \
     ../../src/theme.cpp ../../src/translator.cpp

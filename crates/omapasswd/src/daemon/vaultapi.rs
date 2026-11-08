@@ -36,7 +36,11 @@ fn vault_name(acc: &OpenAccount, vault_id: &str) -> String {
 }
 
 /// Localiza um cofre por nome ou id entre as contas abertas.
-fn find_vault<'a>(s: &'a Session, p: &Value, wanted: &str) -> Result<(&'a OpenAccount, String), MethodError> {
+pub(crate) fn find_vault<'a>(
+    s: &'a Session,
+    p: &Value,
+    wanted: &str,
+) -> Result<(&'a OpenAccount, String), MethodError> {
     let mut hits = Vec::new();
     for acc in accounts_for(s, p) {
         for id in acc.store.vault_ids() {

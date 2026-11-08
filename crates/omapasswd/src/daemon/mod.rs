@@ -3,11 +3,13 @@
 
 pub mod accounts;
 pub mod autolock;
+pub mod backups;
 pub mod clipboard;
 pub mod compromised;
 pub mod devices;
 pub mod extension;
 pub mod harden;
+pub mod import;
 pub mod lan;
 pub mod libfido2;
 pub mod omarchy_lock;

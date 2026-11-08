@@ -1,4 +1,8 @@
 {
+  "%1: last backup %2 · %n copy(ies) · last verified %3": {
+    "one": "%1: last backup %2 · %n copy · last verified %3",
+    "other": "%1: last backup %2 · %n copies · last verified %3"
+  },
   "%n already configured": {
     "one": "%n already configured",
     "other": "%n already configured"
@@ -7,9 +11,21 @@
     "one": "%n already up to date",
     "other": "%n already up to date"
   },
+  "%n attachment(s)": {
+    "one": "%n attachment",
+    "other": "%n attachments"
+  },
   "%n configured": {
     "one": "%n configured",
     "other": "%n configured"
+  },
+  "%n item(s) already exist in this vault (same title, website and username):": {
+    "one": "%n item already exists in this vault (same title, website and username):",
+    "other": "%n items already exist in this vault (same title, website and username):"
+  },
+  "%n item(s) will be imported:": {
+    "one": "%n item will be imported:",
+    "other": "%n items will be imported:"
   },
   "%n minutes": {
     "one": "%n minute",
@@ -51,6 +67,14 @@
     "one": "Back up %n network",
     "other": "Back up %n networks"
   },
+  "Exported %n item(s) as plain JSON to %1. Delete it when you are done.": {
+    "one": "Exported %n item as plain JSON to %1. Delete it when you are done.",
+    "other": "Exported %n items as plain JSON to %1. Delete it when you are done."
+  },
+  "Exported %n item(s) to the encrypted backup %1.": {
+    "one": "Exported %n item to the encrypted backup %1.",
+    "other": "Exported %n items to the encrypted backup %1."
+  },
   "It appears %Ln time(s) in known data breaches, so attackers try it first. Generate a new password instead?": {
     "one": "It appears %Ln time in known data breaches, so attackers try it first. Generate a new password instead?",
     "other": "It appears %Ln times in known data breaches, so attackers try it first. Generate a new password instead?"
@@ -71,6 +95,10 @@
     "one": "Restore %n network",
     "other": "Restore %n networks"
   },
+  "Restored %n item(s) with their history and attachments.": {
+    "one": "Restored %n item with its history and attachments.",
+    "other": "Restored %n items with their history and attachments."
+  },
   "Same password in %n item(s)": {
     "one": "Same password in %n item",
     "other": "Same password in %n items"
@@ -78,5 +106,13 @@
   "Seen %Ln time(s) in data breaches. Change it on the site and here.": {
     "one": "Seen %Ln time in data breaches. Change it on the site and here.",
     "other": "Seen %Ln times in data breaches. Change it on the site and here."
+  },
+  "The latest backup is intact: %n item(s) decrypted and checked.": {
+    "one": "The latest backup is intact: %n item decrypted and checked.",
+    "other": "The latest backup is intact: %n items decrypted and checked."
+  },
+  "This CSV has %n row(s). Choose what each column holds; passwords are hidden in the sample.": {
+    "one": "This CSV has %n row. Choose what each column holds; passwords are hidden in the sample.",
+    "other": "This CSV has %n rows. Choose what each column holds; passwords are hidden in the sample."
   }
 }

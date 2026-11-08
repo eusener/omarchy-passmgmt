@@ -60,6 +60,7 @@ async fn main() -> ExitCode {
                     lan_daemon.session.lock().await.lan.last_error = Some(e.to_string());
                 }
             });
+            tokio::spawn(omapasswd::daemon::backups::run_weekly(daemon.clone(), std::time::Duration::from_secs(3600)));
             tokio::spawn(omapasswd::daemon::watchtower::run_weekly(
                 daemon.clone(),
                 std::time::Duration::from_secs(3600),

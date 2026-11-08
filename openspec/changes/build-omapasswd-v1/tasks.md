@@ -173,12 +173,12 @@
 
 ## 18. Importação, exportação e backup (data-import)
 
-- [ ] 18.1 Implementar o importador `.1pux` (logins, notas, cartões, identidades, TOTP, chaves SSH e anexos). Verificar com um arquivo de exemplo inventado nos testes.
-- [ ] 18.2 Implementar os importadores do CSV do Apple Senhas, do JSON do Bitwarden e do CSV genérico com mapeamento de colunas. Verificar com arquivos de exemplo para cada um.
-- [ ] 18.3 Implementar a prévia (contagem por tipo, itens convertidos em nota, cofre de destino), a detecção de duplicatas (pular, mesclar ou importar) e o lembrete de apagar a exportação. Verificar com um teste em que reimportar com "pular duplicatas" não cria itens.
-- [ ] 18.4 Implementar a exportação `.opwbackup` cifrada com senha (STREAM, gravação atômica) com restauração, e o JSON em claro com nova confirmação da senha mestra. Verificar com um teste de exportar e restaurar num servidor de teste novo, comparando todos os itens, anexos e históricos.
-- [ ] 18.5 Implementar o backup local automático semanal (chave derivada da senha mestra e da Secret Key, 8 cópias, execução no próximo desbloqueio se estiver travado), a verificação de backup e o lembrete de 90 dias. Verificar com um teste que restaura sem servidor só com senha e Secret Key, e com um teste da rotação de 8 cópias.
-- [ ] 18.6 Implementar os assistentes de importação, exportação e backups na GUI, com o seletor de arquivos via portal. Verificar pelo harness com um seletor falso injetado.
+- [x] 18.1 Implementar o importador `.1pux` (logins, notas, cartões, identidades, TOTP, chaves SSH e anexos). Verificar com um arquivo de exemplo inventado nos testes.
+- [x] 18.2 Implementar os importadores do CSV do Apple Senhas, do JSON do Bitwarden e do CSV genérico com mapeamento de colunas. Verificar com arquivos de exemplo para cada um.
+- [x] 18.3 Implementar a prévia (contagem por tipo, itens convertidos em nota, cofre de destino), a detecção de duplicatas (pular, mesclar ou importar) e o lembrete de apagar a exportação. Verificar com um teste em que reimportar com "pular duplicatas" não cria itens.
+- [x] 18.4 Implementar a exportação `.opwbackup` cifrada com senha (STREAM, gravação atômica) com restauração, e o JSON em claro com nova confirmação da senha mestra. Verificar com um teste de exportar e restaurar num servidor de teste novo, comparando todos os itens, anexos e históricos.
+- [x] 18.5 Implementar o backup local automático semanal (chave derivada da senha mestra e da Secret Key, 8 cópias, execução no próximo desbloqueio se estiver travado), a verificação de backup e o lembrete de 90 dias. Verificar com um teste que restaura sem servidor só com senha e Secret Key, e com um teste da rotação de 8 cópias.
+- [x] 18.6 Implementar os assistentes de importação, exportação e backups na GUI, com o seletor de arquivos via portal. Verificar pelo harness com um seletor falso injetado.
 
 ## 19. Verificação integrada
 

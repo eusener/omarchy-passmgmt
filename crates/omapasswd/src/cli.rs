@@ -120,6 +120,9 @@ pub enum Command {
     /// Agente SSH.
     #[command(subcommand)]
     Ssh(SshCommand),
+    /// Backups `.opwbackup`, sem servidor nem daemon.
+    #[command(subcommand)]
+    Backup(BackupCommand),
     /// Abre a janela principal.
     Open,
     /// Abre a busca flutuante (para um atalho global do Hyprland).
@@ -206,6 +209,18 @@ pub struct RunArgs {
     no_masking: bool,
     #[arg(last = true, required = true)]
     command: Vec<String>,
+}
+
+#[derive(Subcommand)]
+pub enum BackupCommand {
+    /// Decifra um backup num JSON em claro: pede a senha do backup ou, num
+    /// backup automático, a senha mestra e a Secret Key do Emergency Kit.
+    Decrypt {
+        file: std::path::PathBuf,
+        /// Onde gravar o JSON (modo 0600).
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -679,6 +694,45 @@ pub async fn execute(command: Command) -> R<i32> {
         Command::Run(args) => return run(args).await,
         Command::Open => return Err(exec_gui(&[])),
         Command::Quick => return Err(exec_gui(&["--quick"])),
+        Command::Backup(BackupCommand::Decrypt { file, out }) => {
+            use omapasswd_core::backup;
+            let bytes = std::fs::read(&file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
+            let kind = backup::kind(&bytes).map_err(|e| CliError(e.to_string()))?;
+            // Sem terminal, as respostas vêm uma por linha na entrada padrão.
+            let mut lines = Vec::new();
+            if !std::io::stdin().is_terminal() {
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s).map_err(|e| CliError(e.to_string()))?;
+                lines = s.lines().map(str::to_owned).rev().collect();
+            }
+            let mut ask = |what: &str| -> R<zeroize::Zeroizing<String>> {
+                match lines.pop() {
+                    Some(l) => Ok(zeroize::Zeroizing::new(l)),
+                    None => rpassword::prompt_password(format!("{what}: "))
+                        .map(zeroize::Zeroizing::new)
+                        .map_err(|e| CliError(e.to_string())),
+                }
+            };
+            let plain = match kind {
+                backup::Kind::Password => {
+                    let pw = secrecy::SecretString::from(ask("Senha do backup")?.to_string());
+                    backup::open(&bytes, backup::Secret::Password(&pw))
+                }
+                backup::Kind::Kit { .. } => {
+                    let pw = secrecy::SecretString::from(ask("Senha mestra")?.to_string());
+                    let sk = omapasswd_core::crypto::kdf::SecretKey::parse(&ask("Secret Key (OP1-…)")?)
+                        .map_err(|e| CliError(format!("Secret Key: {e}")))?;
+                    backup::open(&bytes, backup::Secret::Kit { password: &pw, secret_key: &sk })
+                }
+            }
+            .map_err(|e| CliError(e.to_string()))?;
+            let contents = backup::unpack(&plain).map_err(|e| CliError(e.to_string()))?;
+            crate::daemon::backups::write_atomic(&out, &crate::daemon::backups::plain_json(&contents))
+                .map_err(|e| CliError(format!("{}: {e}", out.display())))?;
+            let items: usize = contents.manifest.accounts.iter().flat_map(|a| &a.vaults).map(|v| v.items.len()).sum();
+            println!("{items} itens e {} anexos em {}", contents.attachments.len(), out.display());
+            eprintln!("Atenção: o arquivo está em claro. Apague-o quando terminar.");
+        }
         Command::Ssh(SshCommand::Setup { yes }) => {
             let path =
                 std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".ssh/config");

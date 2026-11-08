@@ -73,6 +73,12 @@ void PortalFilePicker::openFile(const QString &title, const QString &filterName,
     request("OpenFile", title, options, std::move(callback));
 }
 
+void PortalFilePicker::openFolder(const QString &title, Callback callback) {
+    QVariantMap options;
+    options.insert("directory", true);
+    request("OpenFile", title, options, std::move(callback));
+}
+
 void PortalFilePicker::request(const QString &method, const QString &title, QVariantMap options, Callback callback) {
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) {

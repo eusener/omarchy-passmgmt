@@ -19,6 +19,7 @@
 
 #include "backend.h"
 #include "fakedaemon.h"
+#include "fakepicker.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -87,6 +88,7 @@ class GuiTests : public QObject {
 
     QTemporaryDir m_lang;
     FakeDaemon *m_daemon = nullptr;
+    FakePicker *m_picker = nullptr;
     Backend *m_backend = nullptr;
     Theme *m_theme = nullptr;
     Translator *m_translator = nullptr;
@@ -120,6 +122,8 @@ class GuiTests : public QObject {
         m_daemon = new FakeDaemon;
         setup(*m_daemon);
         m_backend = new Backend(m_daemon);
+        m_picker = new FakePicker;
+        m_backend->setFilePicker(m_picker);
         m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, "/nonexistent/hyprctl");
         m_translator = new Translator(m_lang.path() + "/language");
         QCoreApplication::installTranslator(m_translator);
@@ -146,11 +150,13 @@ class GuiTests : public QObject {
             QCoreApplication::removeTranslator(m_translator);
         delete m_engine;
         delete m_backend;
+        delete m_picker;
         delete m_daemon;
         delete m_theme;
         delete m_translator;
         m_engine = nullptr;
         m_backend = nullptr;
+        m_picker = nullptr;
         m_daemon = nullptr;
         m_theme = nullptr;
         m_translator = nullptr;
@@ -843,6 +849,163 @@ private slots:
         QVERIFY(find("watchtowerClean")->isVisible());
         QVERIFY(!find("navWatchtower")->property("text").toString().contains("("));
         shot("watchtower-off");
+    }
+
+    void importExportAndBackupWizards() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
+                                             QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}}};
+            d.results["settings"] = QJsonObject{{"backups", true}, {"backup_dir", ""}, {"auto_lock_minutes", 10}};
+            d.results["backups.status"] = QJsonObject{
+                {"enabled", true}, {"dir", "/home/ana/.local/share/omapasswd/backups"}, {"keep", 8}, {"verify_reminder", true},
+                {"accounts", QJsonArray{QJsonObject{{"email", "ana@exemplo.com"}, {"last_backup", 1762600000000.0},
+                                                    {"copies", 3}, {"last_verified", QJsonValue()}}}}};
+        });
+        QMetaObject::invokeMethod(find("navData"), "clicked");
+        QTRY_VERIFY(find("dataPage"));
+        QTRY_VERIFY(find("verifyReminder") && find("verifyReminder")->isVisible());
+        QVERIFY(find("backupDir")->property("text").toString().contains("/home/ana/.local/share/omapasswd/backups"));
+        shot("data");
+
+        // CSV genérico: mapear as colunas, ver a prévia, mesclar duplicatas.
+        m_picker->path = "/home/ana/Downloads/planilha.csv";
+        m_daemon->results["import.preview"] = QJsonObject{
+            {"needs_mapping", true}, {"format", "csv"}, {"file_name", "planilha.csv"}, {"rows", 2},
+            {"headers", QJsonArray{"Nome", "Site", "Login", "Senha", "Extra"}},
+            {"sample", QJsonArray{QJsonArray{"Banco Exemplo", "https://banco.exemplo.net", "ana.silva", "••••••", "agência 1"}}},
+            {"suggested", QJsonArray{QJsonObject{{"role", "title"}}, QJsonObject{{"role", "url"}}, QJsonObject{{"role", "username"}},
+                                     QJsonObject{{"role", "password"}}, QJsonObject{{"role", "field"}, {"label", "Extra"}}}}};
+        QMetaObject::invokeMethod(find("importButton"), "clicked");
+        QVERIFY(m_picker->asked.last().contains("*.1pux"));
+        QObject *dialog = find<QObject>("importDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("step").toString(), QString("mapping"));
+        QTRY_VERIFY(find("mapColumn_4"));
+        shot("import-mapping");
+        QMetaObject::invokeMethod(find("mapColumn_4"), "activated", Q_ARG(int, 8));
+        m_daemon->results["import.preview"] = QJsonObject{
+            {"id", "imp1"}, {"format", "csv"}, {"file_name", "planilha.csv"}, {"vault", "v1"},
+            {"counts", QJsonObject{{"total", 2}, {"by_kind", QJsonObject{{"login", 2}}}, {"attachments", 0}}},
+            {"converted", QJsonArray{}}, {"duplicates", QJsonArray{"Banco Exemplo"}}};
+        QMetaObject::invokeMethod(find("importNext"), "clicked");
+        const QJsonArray mapping = lastParams("import.preview").toObject().value("mapping").toArray();
+        QCOMPARE(mapping.size(), 5);
+        QCOMPARE(mapping[4].toObject(), (QJsonObject{{"role", "ignore"}}));
+        QCOMPARE(mapping[0].toObject(), (QJsonObject{{"role", "title"}}));
+        QTRY_COMPARE(dialog->property("step").toString(), QString("preview"));
+        QTRY_VERIFY(find("importDuplicates")->isVisible());
+        shot("import-preview");
+        find("dupMerge")->setProperty("checked", true);
+        m_daemon->results["import.commit"] = QJsonObject{{"created", 1}, {"merged", 1}, {"skipped", 0}, {"attachments", 0},
+                                                         {"path", "/home/ana/Downloads/planilha.csv"}, {"file_name", "planilha.csv"}};
+        QMetaObject::invokeMethod(find("importNext"), "clicked");
+        QCOMPARE(lastParams("import.commit").toObject(),
+                 (QJsonObject{{"id", "imp1"}, {"vault", "v1"}, {"duplicates", "merge"}}));
+        QTRY_COMPARE(dialog->property("step").toString(), QString("done"));
+        QVERIFY(find("importDeleteReminder")->property("text").toString().contains("/home/ana/Downloads/planilha.csv"));
+        shot("import-done");
+        QMetaObject::invokeMethod(find("importNext"), "clicked");
+        QTRY_VERIFY(!dialog->property("opened").toBool());
+        QVERIFY(!m_daemon->called("import.cancel"));
+
+        // .1pux com item sem equivalente; cancelar descarta a importação.
+        m_picker->path = "/home/ana/Downloads/1PasswordExport.1pux";
+        m_daemon->results["import.preview"] = QJsonObject{
+            {"id", "imp2"}, {"format", "one_pux"}, {"file_name", "1PasswordExport.1pux"}, {"vault", "v1"},
+            {"counts", QJsonObject{{"total", 3}, {"by_kind", QJsonObject{{"login", 1}, {"secure_note", 1}, {"ssh_key", 1}}}, {"attachments", 1}}},
+            {"converted", QJsonArray{QJsonObject{{"title", "Passaporte"}, {"from", "Passaporte"}}}}, {"duplicates", QJsonArray{}}};
+        QMetaObject::invokeMethod(find("importButton"), "clicked");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(find("importConverted")->isVisible());
+        QVERIFY(!find("importDuplicates")->isVisible());
+        shot("import-1pux");
+        QMetaObject::invokeMethod(dialog, "reject");
+        QTRY_VERIFY(m_daemon->called("import.cancel"));
+        QCOMPARE(lastParams("import.cancel").toObject().value("id").toString(), QString("imp2"));
+
+        // Exportar em claro: aviso e senha mestra.
+        QMetaObject::invokeMethod(find("exportButton"), "clicked");
+        QObject *exportDialog = find<QObject>("exportDialog");
+        QTRY_VERIFY(exportDialog->property("opened").toBool());
+        find("exportPlain")->setProperty("checked", true);
+        QTRY_VERIFY(find("exportPlainWarning")->isVisible());
+        QVERIFY(!find("exportGo")->isEnabled());
+        find("exportMaster")->setProperty("text", "senha mestra");
+        QTRY_VERIFY(find("exportGo")->isEnabled());
+        shot("export-plain");
+        m_picker->path = "/home/ana/omapasswd.json";
+        m_daemon->results["export.json"] = QJsonObject{{"items", 12}, {"attachments", 1}, {"path", "/home/ana/omapasswd.json"}};
+        QMetaObject::invokeMethod(find("exportGo"), "clicked");
+        QCOMPARE(lastParams("export.json").toObject(),
+                 (QJsonObject{{"path", "/home/ana/omapasswd.json"}, {"master_password", "senha mestra"}}));
+        QVERIFY(m_picker->asked.last().endsWith("*.json"));
+        QTRY_VERIFY(!exportDialog->property("opened").toBool());
+        QTRY_VERIFY(find("dataMessage")->isVisible());
+
+        // Exportar cifrado, só um cofre: a senha precisa de 8 caracteres e de confirmação.
+        QMetaObject::invokeMethod(find("exportButton"), "clicked");
+        QTRY_VERIFY(exportDialog->property("opened").toBool());
+        find("exportScope")->setProperty("currentIndex", 2);
+        find("exportPassword")->setProperty("text", "curta");
+        find("exportConfirm")->setProperty("text", "curta");
+        QVERIFY(!find("exportGo")->isEnabled());
+        find("exportPassword")->setProperty("text", "senha do backup");
+        QVERIFY(!find("exportGo")->isEnabled());
+        find("exportConfirm")->setProperty("text", "senha do backup");
+        QTRY_VERIFY(find("exportGo")->isEnabled());
+        m_picker->path = "/home/ana/familia.opwbackup";
+        m_daemon->results["export.backup"] = QJsonObject{{"items", 4}, {"attachments", 0}, {"path", "/home/ana/familia.opwbackup"}};
+        QMetaObject::invokeMethod(find("exportGo"), "clicked");
+        QCOMPARE(lastParams("export.backup").toObject(),
+                 (QJsonObject{{"path", "/home/ana/familia.opwbackup"}, {"password", "senha do backup"}, {"vault", "v2"}}));
+        QVERIFY(m_picker->asked.last().endsWith(".opwbackup:*.opwbackup"));
+        QTRY_VERIFY(!exportDialog->property("opened").toBool());
+
+        // Backups: agora, verificar e trocar a pasta.
+        QMetaObject::invokeMethod(find("backupNow"), "clicked");
+        QTRY_VERIFY(m_daemon->called("backups.run"));
+        m_daemon->results["backups.verify"] = QJsonArray{QJsonObject{{"ok", true}, {"items", 12}, {"account_id", "a1"}}};
+        QMetaObject::invokeMethod(find("verifyBackup"), "clicked");
+        QTRY_VERIFY(find("dataPage")->property("message").toString().contains("12"));
+        QVERIFY(!find("dataPage")->property("messageIsError").toBool());
+        m_picker->folder = "/mnt/backup/omapasswd";
+        m_daemon->results["settings.set"] = QJsonObject{{"backups", true}, {"backup_dir", "/mnt/backup/omapasswd"}};
+        QMetaObject::invokeMethod(find("backupFolder"), "clicked");
+        QCOMPARE(lastParams("settings.set").toObject().value("backup_dir").toString(), QString("/mnt/backup/omapasswd"));
+
+        // Restaurar um backup automático: senha mestra e Secret Key.
+        m_picker->path = "/mnt/backup/omapasswd/omapasswd-2026-11-01T090000.000Z.opwbackup";
+        m_daemon->results["backup.inspect"] = QJsonObject{{"kind", "kit"}, {"account_id", "a1"}};
+        QMetaObject::invokeMethod(find("restoreButton"), "clicked");
+        QObject *restore = find<QObject>("restoreDialog");
+        QTRY_VERIFY(restore->property("opened").toBool());
+        QVERIFY(find("restoreMaster")->isVisible());
+        QVERIFY(!find("restorePassword")->isVisible());
+        QVERIFY(!find("restoreGo")->isEnabled());
+        find("restoreMaster")->setProperty("text", "senha mestra");
+        find("restoreSecret")->setProperty("text", "OP1-ABCDE-FGHJK-MNPQR-STVWX-YZ012-345");
+        QTRY_VERIFY(find("restoreGo")->isEnabled());
+        shot("restore-kit");
+        m_daemon->results["backup.restore"] = QJsonObject{{"items", 12}, {"attachments", 1}, {"vaults", QJsonArray{}}};
+        QMetaObject::invokeMethod(find("restoreGo"), "clicked");
+        const QJsonObject r = lastParams("backup.restore").toObject();
+        QCOMPARE(r.value("master_password").toString(), QString("senha mestra"));
+        QCOMPARE(r.value("secret_key").toString(), QString("OP1-ABCDE-FGHJK-MNPQR-STVWX-YZ012-345"));
+        QVERIFY(!r.contains("password"));
+        QTRY_VERIFY(!restore->property("opened").toBool());
+        shot("restore-done");
+
+        // Senha errada: o erro aparece no próprio diálogo.
+        m_daemon->results["backup.inspect"] = QJsonObject{{"kind", "password"}};
+        QMetaObject::invokeMethod(find("restoreButton"), "clicked");
+        QTRY_VERIFY(restore->property("opened").toBool());
+        QVERIFY(find("restorePassword")->isVisible());
+        find("restorePassword")->setProperty("text", "errada");
+        m_daemon->errors["backup.restore"] = "senha incorreta ou arquivo corrompido";
+        QMetaObject::invokeMethod(find("restoreGo"), "clicked");
+        QTRY_COMPARE(restore->property("error").toString(), QString("senha incorreta ou arquivo corrompido"));
+        QVERIFY(restore->property("opened").toBool());
     }
 
     void wifiBackupRestoreQrAndDenied() {

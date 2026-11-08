@@ -50,6 +50,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
     Q_PROPERTY(QVariantMap wifi READ wifi NOTIFY wifiChanged)
     Q_PROPERTY(QVariantMap watchtower READ watchtower NOTIFY watchtowerChanged)
+    Q_PROPERTY(QVariantMap backups READ backups NOTIFY backupsChanged)
     Q_PROPERTY(bool watchtowerChecking READ watchtowerChecking NOTIFY watchtowerChanged)
     Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
     Q_PROPERTY(QVariantList pendingShares READ pendingShares NOTIFY pendingSharesChanged)
@@ -99,6 +100,7 @@ public:
     QVariantList integrity() const { return m_integrity; }
     QVariantMap wifi() const { return m_wifi; }
     QVariantMap watchtower() const { return m_watchtower; }
+    QVariantMap backups() const { return m_backups; }
     bool watchtowerChecking() const { return m_watchtowerChecking; }
 
     void setFilePicker(FilePicker *picker) { m_picker = picker; }
@@ -194,6 +196,21 @@ public:
     Q_INVOKABLE void ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored);
     // Before saving a login with a new password: is it in a known breach?
     Q_INVOKABLE void checkBreach(const QString &password);
+    // Import: pick the file, preview (mapping is null until the user maps a
+    // generic CSV), then commit or cancel.
+    Q_INVOKABLE void pickImportFile();
+    Q_INVOKABLE void previewImport(const QString &path, const QVariant &mapping, const QString &vaultId);
+    Q_INVOKABLE void commitImport(const QString &id, const QString &vaultId, const QString &duplicates);
+    Q_INVOKABLE void cancelImport(const QString &id);
+    // Export: "backup" (password chosen now) or "json" (master password again).
+    Q_INVOKABLE void exportData(const QString &format, const QString &vaultId, const QString &secret);
+    Q_INVOKABLE void loadBackups();
+    Q_INVOKABLE void runBackup();
+    Q_INVOKABLE void verifyBackups();
+    Q_INVOKABLE void chooseBackupFolder();
+    Q_INVOKABLE void pickRestoreFile();
+    Q_INVOKABLE void restoreBackup(const QString &path, const QString &password, const QString &masterPassword,
+                                   const QString &secretKey);
     // Compromised account flow: new Secret Key, keys and Emergency Kit.
     Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
@@ -225,6 +242,16 @@ signals:
     void wifiFailed(const QString &message, bool denied);
     void wifiQrReady(const QString &ssid, const QString &svg);
     void watchtowerChanged();
+    void importPreviewed(const QString &path, const QVariantMap &preview);
+    void importDone(const QVariantMap &result);
+    void importFailed(const QString &message);
+    void exportDone(const QString &format, const QVariantMap &result);
+    void exportFailed(const QString &message);
+    void backupsChanged();
+    void backupsVerified(const QVariantList &results);
+    void restoreInspected(const QString &path, const QVariantMap &kind);
+    void restoreDone(const QVariantMap &result);
+    void restoreFailed(const QString &message);
     // count: occurrences in breaches; -1 when unknown (check off or offline).
     void breachChecked(int count);
     void qrScanned(const QString &text);
@@ -299,6 +326,7 @@ private:
     QVariantList m_integrity;
     QVariantMap m_wifi;
     QVariantMap m_watchtower;
+    QVariantMap m_backups;
     bool m_watchtowerChecking = false;
     QVariantMap m_members;
     QVariantList m_pendingShares;

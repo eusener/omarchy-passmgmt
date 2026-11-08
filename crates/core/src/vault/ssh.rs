@@ -65,6 +65,41 @@ pub fn import(text: &str, passphrase: Option<&str>) -> Result<SshKey, SshError> 
     to_item(&key)
 }
 
+/// Importa uma chave de outro gerenciador: OpenSSH, PKCS#8 (`BEGIN PRIVATE
+/// KEY`, Ed25519 ou RSA) ou PKCS#1 (`BEGIN RSA PRIVATE KEY`), sem senha.
+pub fn import_any(text: &str) -> Result<SshKey, SshError> {
+    use rsa::pkcs1::DecodeRsaPrivateKey;
+    use rsa::pkcs8::DecodePrivateKey;
+    let text = text.trim();
+    if text.contains("BEGIN OPENSSH PRIVATE KEY") {
+        return import(text, None);
+    }
+    let invalid = |e: &dyn std::fmt::Display| SshError::Invalid(e.to_string());
+    let key = if text.contains("BEGIN RSA PRIVATE KEY") {
+        let rsa = rsa::RsaPrivateKey::from_pkcs1_pem(text).map_err(|e| invalid(&e))?;
+        PrivateKey::from(RsaKeypair::try_from(rsa).map_err(|e| invalid(&e))?)
+    } else if text.contains("BEGIN PRIVATE KEY") {
+        if let Ok(rsa) = rsa::RsaPrivateKey::from_pkcs8_pem(text) {
+            PrivateKey::from(RsaKeypair::try_from(rsa).map_err(|e| invalid(&e))?)
+        } else {
+            // PKCS#8 de Ed25519 (RFC 8410): a semente de 32 bytes fecha a estrutura.
+            let body: String = text.lines().filter(|l| !l.starts_with("-----")).collect();
+            let der = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, body.trim())
+                .map_err(|e| invalid(&e))?;
+            const PREFIX: [u8; 16] =
+                [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+            if der.len() != 48 || der[..16] != PREFIX {
+                return Err(SshError::Unsupported("formato de chave privada".into()));
+            }
+            let seed: [u8; 32] = der[16..].try_into().expect("32 bytes");
+            PrivateKey::from(ssh_key::private::Ed25519Keypair::from_seed(&seed))
+        }
+    } else {
+        return Err(SshError::Unsupported("formato de chave privada".into()));
+    };
+    to_item(&key)
+}
+
 /// A chave pública no formato do protocolo (o "blob" que o agente lista).
 pub fn public_blob(item: &SshKey) -> Result<Vec<u8>, SshError> {
     let key = PublicKey::from_openssh(&item.public_key).map_err(|e| SshError::Invalid(e.to_string()))?;

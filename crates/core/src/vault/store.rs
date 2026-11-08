@@ -417,26 +417,38 @@ impl VaultStore {
         bytes: &[u8],
         now: Timestamp,
     ) -> Result<AttachmentRef> {
+        let mut item = self.get_item(vault_id, item_id)?;
+        let reference = self.store_attachment(vault_id, file_name, mime_type, bytes)?;
+        item.attachments.push(reference.clone());
+        item.updated_at = now;
+        self.save_item(vault_id, &item, now)?;
+        Ok(reference)
+    }
+
+    /// Cifra e guarda um anexo sem mexer em item nenhum (importação e
+    /// restauração, que gravam o item já com as referências, numa revisão só).
+    pub fn store_attachment(
+        &mut self,
+        vault_id: &str,
+        file_name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<AttachmentRef> {
         Self::check_attachment_size(bytes.len() as u64)?;
         self.ensure_not_frozen(vault_id)?;
-        let mut item = self.get_item(vault_id, item_id)?;
         let (epoch, key) = self.current_key(vault_id)?;
         let id = crate::crypto::account::new_id()?;
         let env = with_item_context(vault_id, &id, epoch, |ctx| {
             Envelope::seal(key, Purpose::Attachment, ctx, bytes, Padding::Bucket256)
         })?;
         self.cache.put_attachment(&id, vault_id, env.as_bytes())?;
-        let reference = AttachmentRef {
+        Ok(AttachmentRef {
             id,
             file_name: file_name.to_owned(),
             mime_type: mime_type.to_owned(),
             size: bytes.len() as u64,
             epoch,
-        };
-        item.attachments.push(reference.clone());
-        item.updated_at = now;
-        self.save_item(vault_id, &item, now)?;
-        Ok(reference)
+        })
     }
 
     /// Decifra um anexo.

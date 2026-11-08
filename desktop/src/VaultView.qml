@@ -160,6 +160,7 @@ Item {
                     active: root.page === "watchtower"
                     onClicked: root.page = "watchtower"
                 }
+                SidebarEntry { objectName: "navData"; text: qsTr("Import & backup"); active: root.page === "data"; onClicked: root.page = "data" }
                 SidebarEntry { objectName: "navWifi"; text: qsTr("Wi-Fi"); active: root.page === "wifi"; onClicked: root.page = "wifi" }
                 SidebarEntry { objectName: "navIntegrity"; text: qsTr("Integrity"); active: root.page === "integrity"; onClicked: root.page = "integrity" }
                 SidebarEntry { text: qsTr("Settings"); active: root.page === "settings"; onClicked: root.page = "settings" }
@@ -271,7 +272,7 @@ Item {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : root.page === "wifi" ? 4 : root.page === "watchtower" ? 5 : 0
+                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : root.page === "wifi" ? 4 : root.page === "data" ? 5 : root.page === "watchtower" ? 6 : 0
 
                 RowLayout {
                     spacing: 0
@@ -340,6 +341,7 @@ Item {
                 Loader { active: root.page === "integrity"; sourceComponent: IntegrityPage {} }
                 Loader { active: root.page === "vault"; sourceComponent: VaultPage { vaultId: root.pageVault } }
                 Loader { active: root.page === "wifi"; sourceComponent: WifiPage {} }
+                Loader { active: root.page === "data"; sourceComponent: DataPage {} }
                 Loader {
                     active: root.page === "watchtower"
                     sourceComponent: WatchtowerPage { onFixItem: (vaultId, itemId) => root.fixItem(vaultId, itemId) }

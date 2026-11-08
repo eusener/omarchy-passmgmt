@@ -195,6 +195,8 @@ pub struct Session {
     pub settings: super::settings::Settings,
     /// Cargas de pareamento recebidas, à espera da senha mestra.
     pub pending_pairings: HashMap<String, omapasswd_core::crypto::pairing::PairingPayload>,
+    /// Importações lidas e ainda não gravadas (com segredos: somem ao travar).
+    pub imports: HashMap<String, super::import::Pending>,
     failed_unlocks: u32,
     retry_after: Option<Instant>,
 }
@@ -231,7 +233,7 @@ pub(crate) fn pick_account_mut<'a>(s: &'a mut Session, p: &Value) -> Result<&'a 
 
 /// Parâmetros da KDF para contas novas. Os testes de integração usam o piso
 /// (`OMAPASSWD_TEST_KDF_FLOOR=1`) para não gastar 128 MiB por cadastro.
-fn kdf_for_new_accounts() -> omapasswd_core::crypto::kdf::KdfParams {
+pub(crate) fn kdf_for_new_accounts() -> omapasswd_core::crypto::kdf::KdfParams {
     use omapasswd_core::crypto::kdf::KdfParams;
     if cfg!(debug_assertions) && std::env::var_os("OMAPASSWD_TEST_KDF_FLOOR").is_some() {
         KdfParams::FLOOR
@@ -356,6 +358,7 @@ impl Daemon {
                 quick_enabled: settings.quick_unlock,
                 settings,
                 pending_pairings: HashMap::new(),
+                imports: HashMap::new(),
                 quick: None,
                 quick_ttl: super::quick::QUICK_TTL,
                 failed_unlocks: 0,
@@ -705,6 +708,28 @@ impl Daemon {
             }
             "ssh.generate" => super::ssh_keys::generate(self, p).await,
             "ssh.import" => super::ssh_keys::import(self, p).await,
+            "import.preview" => super::import::preview(&mut *self.session.lock().await, p),
+            "import.commit" => {
+                let r = super::import::commit(&mut *self.session.lock().await, p);
+                if r.is_ok() {
+                    let _ = self.events.send(Event { method: "vaults_changed".into(), params: json!(null) });
+                }
+                r
+            }
+            "import.cancel" => super::import::cancel(&mut *self.session.lock().await, p),
+            "export.backup" => super::backups::export_backup(&*self.session.lock().await, p),
+            "export.json" => super::backups::export_json(&*self.session.lock().await, p),
+            "backup.inspect" => super::backups::inspect(p),
+            "backup.restore" => super::backups::restore(self, p).await,
+            "backups.status" => super::backups::status(&*self.session.lock().await),
+            "backups.run" => {
+                let r = super::backups::run_now(&*self.session.lock().await);
+                if r.is_ok() {
+                    let _ = self.events.send(Event { method: "backups_changed".into(), params: json!(null) });
+                }
+                r
+            }
+            "backups.verify" => super::backups::verify(&*self.session.lock().await),
             "watchtower" => super::watchtower::report(&*self.session.lock().await),
             "watchtower.check" => {
                 super::watchtower::check(self, p.get("force").and_then(Value::as_bool).unwrap_or(false)).await
@@ -860,6 +885,7 @@ impl Daemon {
     pub async fn lock(&self, reason: &str) {
         let mut s = self.session.lock().await;
         s.accounts.clear();
+        s.imports.clear();
         s.cli_approvals.clear();
         s.ssh_approvals.clear();
         let _ = self.events.send(Event { method: "locked".into(), params: json!({ "reason": reason }) });
@@ -919,6 +945,9 @@ impl Daemon {
             s.quick = super::quick::QuickUnlock::new(s.accounts.values().map(|a| (&a.device, &a.unlocked)), ttl);
         }
         let _ = self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": opened }) });
+        // Backup semanal que venceu com o cofre travado: roda agora.
+        let daemon = self.clone();
+        tokio::spawn(async move { super::backups::run_if_due(&daemon, accounts::now_ms()).await });
         Ok(json!({ "unlocked": opened }))
     }
 

@@ -42,6 +42,9 @@ ssh-encoding = { version = "0.2.0", features = ["alloc"] }
 ssh-signature = { package = "signature", version = "2.2.0" }
 ssh-key = { version = "0.6.7", features = ["ed25519", "rsa", "p256", "encryption", "getrandom", "std"] }
 rsa = { version = "0.9", features = ["sha2"] }
+zip = { version = "9.4.2", default-features = false, features = ["deflate"] }
+csv = "1.4.0"
+tar = "0.4.46"
 
 [features]
 # Autenticador FIDO2 em software, para os testes do daemon e do servidor.

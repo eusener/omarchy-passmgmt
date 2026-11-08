@@ -21,6 +21,8 @@ pub struct Settings {
     pub breach_check: bool,
     /// Backup automático cifrado do cofre.
     pub backups: bool,
+    /// Pasta dos backups automáticos (vazia: `~/.local/share/omapasswd/backups`).
+    pub backup_dir: String,
     /// Comparação de integridade com outros dispositivos na rede local.
     pub lan_compare: bool,
 }
@@ -33,6 +35,7 @@ impl Default for Settings {
             quick_unlock: false,
             breach_check: true,
             backups: true,
+            backup_dir: String::new(),
             lan_compare: true,
         }
     }
@@ -60,6 +63,9 @@ impl Settings {
         }
         if !(5..=300).contains(&self.clipboard_clear_secs) {
             return Err("a limpeza da área de transferência vai de 5 a 300 segundos");
+        }
+        if !self.backup_dir.trim().is_empty() && !Path::new(self.backup_dir.trim()).is_absolute() {
+            return Err("a pasta dos backups precisa ser um caminho absoluto");
         }
         Ok(())
     }

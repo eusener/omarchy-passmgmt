@@ -142,6 +142,8 @@ void Backend::dropDecrypted() {
     m_securityKeys.clear();
     m_wifi.clear();
     m_watchtower.clear();
+    m_backups.clear();
+    emit backupsChanged();
     emit wifiChanged();
     emit watchtowerChanged();
     emit securityKeysChanged();
@@ -170,6 +172,9 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         refreshStatus();
     } else if (method == "unlocked") {
         refreshStatus();
+    } else if (method == "backups_changed") {
+        if (!m_backups.isEmpty())
+            loadBackups();
     } else if (method == "watchtower_changed") {
         if (!m_watchtower.isEmpty())
             loadWatchtower();
@@ -906,6 +911,165 @@ void Backend::loadWifiQr(const QString &vaultId, const QString &itemId) {
     call("wifi.qr", QJsonObject{{"vault_id", vaultId}, {"id", itemId}}, [this](const QJsonValue &r) {
         const QJsonObject o = r.toObject();
         emit wifiQrReady(o.value("ssid").toString(), o.value("svg").toString());
+    });
+}
+
+// ---- Import, export and backups ----
+
+void Backend::pickImportFile() {
+    if (!m_picker)
+        return;
+    m_picker->openFile(tr("Import from another password manager"), tr("1Password, Apple Passwords, Bitwarden or CSV"),
+                       {"*.1pux", "*.csv", "*.json"}, [this](const QString &path) {
+                           if (!path.isEmpty())
+                               previewImport(path, QVariant(), QString());
+                       });
+}
+
+void Backend::previewImport(const QString &path, const QVariant &mapping, const QString &vaultId) {
+    QJsonObject p{{"path", path}, {"vault", vaultId.isEmpty() ? writableVault() : vaultId}};
+    if (mapping.isValid() && !mapping.isNull())
+        p.insert("mapping", QJsonValue::fromVariant(mapping));
+    setBusy(true);
+    m_daemon->call("import.preview", p, [this, path](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            emit importFailed(error);
+            return;
+        }
+        emit importPreviewed(path, r.toObject().toVariantMap());
+    });
+}
+
+void Backend::commitImport(const QString &id, const QString &vaultId, const QString &duplicates) {
+    setBusy(true);
+    m_daemon->call("import.commit", QJsonObject{{"id", id}, {"vault", vaultId}, {"duplicates", duplicates}},
+                   [this](const QJsonValue &r, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           emit importFailed(error);
+                           return;
+                       }
+                       loadItems();
+                       emit importDone(r.toObject().toVariantMap());
+                   });
+}
+
+void Backend::cancelImport(const QString &id) {
+    m_daemon->call("import.cancel", QJsonObject{{"id", id}}, [](const QJsonValue &, const QString &, int) {});
+}
+
+void Backend::exportData(const QString &format, const QString &vaultId, const QString &secret) {
+    if (!m_picker)
+        return;
+    const bool json = format == "json";
+    const QString name = QStringLiteral("omapasswd-%1.%2")
+                             .arg(QDate::currentDate().toString(Qt::ISODate), json ? "json" : "opwbackup");
+    m_picker->saveFile(json ? tr("Export as plain JSON") : tr("Export encrypted backup"), name,
+                       json ? tr("JSON file") : tr("omapasswd backup"), json ? "*.json" : "*.opwbackup",
+                       [this, json, format, vaultId, secret](const QString &path) {
+                           if (path.isEmpty())
+                               return;
+                           QJsonObject p{{"path", path}, {json ? "master_password" : "password", secret}};
+                           if (!vaultId.isEmpty())
+                               p.insert("vault", vaultId);
+                           setBusy(true);
+                           m_daemon->call(json ? "export.json" : "export.backup", p,
+                                          [this, format](const QJsonValue &r, const QString &error, int) {
+                                              setBusy(false);
+                                              if (!error.isEmpty()) {
+                                                  emit exportFailed(error);
+                                                  return;
+                                              }
+                                              emit exportDone(format, r.toObject().toVariantMap());
+                                          });
+                       });
+}
+
+void Backend::loadBackups() {
+    m_daemon->call("backups.status", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        if (!error.isEmpty())
+            return;
+        m_backups = r.toObject().toVariantMap();
+        emit backupsChanged();
+    });
+}
+
+void Backend::runBackup() {
+    setBusy(true);
+    m_daemon->call("backups.run", QJsonValue(), [this](const QJsonValue &, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty())
+            setError(error);
+        loadBackups();
+    });
+}
+
+void Backend::verifyBackups() {
+    setBusy(true);
+    m_daemon->call("backups.verify", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        loadBackups();
+        emit backupsVerified(r.toArray().toVariantList());
+    });
+}
+
+void Backend::chooseBackupFolder() {
+    if (!m_picker)
+        return;
+    m_picker->openFolder(tr("Folder for automatic backups"), [this](const QString &path) {
+        if (path.isEmpty())
+            return;
+        QVariantMap s = m_settings;
+        s.insert("backup_dir", path);
+        call("settings.set", QJsonObject::fromVariantMap(s), [this](const QJsonValue &r) {
+            m_settings = r.toObject().toVariantMap();
+            emit settingsChanged();
+            loadBackups();
+        });
+    });
+}
+
+void Backend::pickRestoreFile() {
+    if (!m_picker)
+        return;
+    m_picker->openFile(tr("Restore a backup"), tr("omapasswd backup"), {"*.opwbackup"}, [this](const QString &path) {
+        if (path.isEmpty())
+            return;
+        m_daemon->call("backup.inspect", QJsonObject{{"path", path}},
+                       [this, path](const QJsonValue &r, const QString &error, int) {
+                           if (!error.isEmpty()) {
+                               emit restoreFailed(error);
+                               return;
+                           }
+                           emit restoreInspected(path, r.toObject().toVariantMap());
+                       });
+    });
+}
+
+void Backend::restoreBackup(const QString &path, const QString &password, const QString &masterPassword,
+                            const QString &secretKey) {
+    QJsonObject p{{"path", path}};
+    if (!password.isEmpty())
+        p.insert("password", password);
+    if (!masterPassword.isEmpty())
+        p.insert("master_password", masterPassword);
+    if (!secretKey.isEmpty())
+        p.insert("secret_key", secretKey);
+    setBusy(true);
+    m_daemon->call("backup.restore", p, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            emit restoreFailed(error);
+            return;
+        }
+        loadVaults();
+        loadItems();
+        emit restoreDone(r.toObject().toVariantMap());
     });
 }
 
