@@ -147,9 +147,9 @@
 
 ## 14. Provedor de passkeys (passkey-provider)
 
-- [ ] 14.1 Implementar no `core` a criação de credencial (P-256 e Ed25519), `authenticatorData` (UP, BE e BS, contador 0, AAGUID), atestação `none` em CBOR e a asserção, com UV só para desbloqueio completo há menos de 5 minutos. Verificar com testes que validam a saída com `webauthn-rs` como RP e com um teste de UV com relógio injetado.
-- [ ] 14.2 Implementar o shim no MAIN world, a validação do RP ID contra a origem e a PSL no background, `crossOrigin`/`topOrigin` e a Permissions Policy em iframes. Verificar com testes que recusam RP ID de outro domínio, RP ID `com.br` e iframe sem permissão.
-- [ ] 14.3 Implementar a confirmação na própria aba (top layer, com checagem de visibilidade), a reverificação quando o site exige UV, a opção "Usar outro dispositivo" e as passkeys no menu inline. Verificar com testes Playwright contra uma página RP local: cadastro, login, fallback sem `NotAllowedError` e reverificação.
+- [x] 14.1 Implementar no `core` a criação de credencial (P-256 e Ed25519), `authenticatorData` (UP, BE e BS, contador 0, AAGUID), atestação `none` em CBOR e a asserção, com UV só para desbloqueio completo há menos de 5 minutos. Verificar com testes que validam a saída com `webauthn-rs` como RP e com um teste de UV com relógio injetado.
+- [x] 14.2 Implementar o shim no MAIN world, a validação do RP ID contra a origem e a PSL no background, `crossOrigin`/`topOrigin` e a Permissions Policy em iframes. Verificar com testes que recusam RP ID de outro domínio, RP ID `com.br` e iframe sem permissão.
+- [x] 14.3 Implementar a confirmação na própria aba (top layer, com checagem de visibilidade), a reverificação quando o site exige UV, a opção "Usar outro dispositivo" e as passkeys no menu inline. Verificar com testes Playwright contra uma página RP local: cadastro, login, fallback sem `NotAllowedError` e reverificação.
 - [ ] 14.4 Verificar manualmente o cadastro e o login com passkey em pelo menos dois sites reais (por exemplo, github.com e webauthn.io) e registrar o resultado no README.
 
 ## 15. Agente SSH (ssh-agent)

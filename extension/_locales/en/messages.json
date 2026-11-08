@@ -127,5 +127,26 @@
   },
   "copied": {
     "message": "Copied. The password is cleared from the clipboard in 30 s."
+  },
+  "passkeyRow": {
+    "message": "Passkey"
+  },
+  "passkeyLocked": {
+    "message": "Unlock omapasswd to use passkeys on $1."
+  },
+  "passkeySaveHeading": {
+    "message": "Save a passkey for $1 on $2?"
+  },
+  "passkeySaveDetail": {
+    "message": "It's kept in your vault and syncs to your other devices."
+  },
+  "passkeySave": {
+    "message": "Save passkey"
+  },
+  "passkeyUseHeading": {
+    "message": "Sign in to $1 with a passkey"
+  },
+  "useOtherDevice": {
+    "message": "Use another device"
   }
 }

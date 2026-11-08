@@ -24,7 +24,8 @@ describe("manifest for the extension's features", () => {
   it("injects the content script in every frame and exposes only the menu and the save bar", () => {
     const m = manifest("chromium", "1.0.0") as Record<string, any>;
     expect(m.content_scripts[0]).toMatchObject({ all_frames: true, matches: ["<all_urls>"], js: ["content.js"] });
-    expect(m.web_accessible_resources[0].resources).toEqual(["menu.html", "save.html"]);
+    expect(m.web_accessible_resources[0].resources).toEqual(["menu.html", "save.html", "passkey.html"]);
+    expect(m.content_scripts[1]).toMatchObject({ js: ["webauthn.js"], world: "MAIN", run_at: "document_start" });
     expect(m.commands["fill-login"].suggested_key.default).toBe("Ctrl+Shift+L");
     expect(m.action.default_popup).toBe("popup.html");
   });

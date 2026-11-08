@@ -288,7 +288,7 @@ pub fn hmac_secret(
 }
 
 /// Codificação CBOR mínima para `authData` e `attestationObject`.
-mod cbor {
+pub(crate) mod cbor {
     fn head(out: &mut Vec<u8>, major: u8, n: u64) {
         let m = major << 5;
         match n {
@@ -304,7 +304,6 @@ mod cbor {
             }
         }
     }
-    #[cfg_attr(not(feature = "soft-authenticator"), allow(dead_code))]
     pub fn int(out: &mut Vec<u8>, v: i64) {
         if v >= 0 { head(out, 0, v as u64) } else { head(out, 1, (-1 - v) as u64) }
     }

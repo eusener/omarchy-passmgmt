@@ -10,6 +10,7 @@ pub mod itemlog;
 pub mod matching;
 pub mod members;
 pub mod merge;
+pub mod passkey;
 pub mod reference;
 pub mod search;
 pub mod sharing;

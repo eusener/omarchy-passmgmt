@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="ui.css">
+<style>
+  body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; height: 100vh; overflow: hidden; }
+  h1 { font-size: 14px; margin: 0; line-height: 1.4; }
+  #list { display: flex; flex-direction: column; max-height: 120px; overflow: auto; border-radius: 6px; background: var(--panel); }
+  #list:empty { display: none; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: auto; }
+  .actions .left { margin-right: auto; }
+</style></head>
+<body>
+  <div class="brand"><span class="logo"></span>omapasswd</div>
+  <h1 id="heading"></h1>
+  <div id="detail" class="muted"></div>
+  <select id="vault" hidden></select>
+  <div id="list"></div>
+  <div id="error" class="error"></div>
+  <div class="actions">
+    <button class="flat left" id="other" data-i18n="useOtherDevice"></button>
+    <button class="flat" id="cancel" data-i18n="cancel"></button>
+    <button class="primary" id="accept" hidden></button>
+  </div>
+  <script src="passkey.js"></script>
+</body></html>

@@ -9,45 +9,7 @@ use omapasswd::daemon::{server, session::Daemon};
 use omapasswd_proto::ipc::{Role, codes};
 use serde_json::{Value, json};
 use support::PASSWORD;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-
-struct Port {
-    to_host: DuplexStream,
-    from_host: DuplexStream,
-    next: u64,
-}
-
-impl Port {
-    fn open(socket: std::path::PathBuf) -> Port {
-        let (to_host, host_in) = tokio::io::duplex(1 << 20);
-        let (host_out, from_host) = tokio::io::duplex(1 << 20);
-        tokio::spawn(omapasswd::native_host::relay(host_in, host_out, socket));
-        Port { to_host, from_host, next: 1 }
-    }
-
-    async fn send(&mut self, msg: &Value) {
-        let bytes = serde_json::to_vec(msg).unwrap();
-        self.to_host.write_all(&(bytes.len() as u32).to_ne_bytes()).await.unwrap();
-        self.to_host.write_all(&bytes).await.unwrap();
-    }
-
-    async fn recv(&mut self) -> Value {
-        let mut len = [0u8; 4];
-        self.from_host.read_exact(&mut len).await.unwrap();
-        let mut buf = vec![0u8; u32::from_ne_bytes(len) as usize];
-        self.from_host.read_exact(&mut buf).await.unwrap();
-        serde_json::from_slice(&buf).unwrap()
-    }
-
-    async fn call(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next;
-        self.next += 1;
-        self.send(&json!({ "id": id, "method": method, "params": params })).await;
-        let r = self.recv().await;
-        assert_eq!(r["id"], json!(id));
-        r
-    }
-}
+use support::native::Port;
 
 fn error_code(r: &Value) -> i64 {
     r["error"]["code"].as_i64().unwrap_or_else(|| panic!("esperava erro: {r}"))

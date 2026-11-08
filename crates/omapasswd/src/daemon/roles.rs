@@ -36,7 +36,9 @@ const NATIVE_HOST: &[&str] = &[
     "update_login",
     "generate",
     "passkey.create",
+    "passkey.list",
     "passkey.get",
+    "reverify",
     "unlock.prompt",
 ];
 

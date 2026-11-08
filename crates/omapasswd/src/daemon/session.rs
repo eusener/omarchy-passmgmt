@@ -162,6 +162,9 @@ impl SyncFailure {
 /// O estado compartilhado por todas as conexões.
 pub struct Session {
     pub data_dir: PathBuf,
+    /// Último desbloqueio completo (senha, chave FIDO2 ou autenticação do
+    /// sistema), em ms: a verificação do usuário das passkeys vale por 5 minutos.
+    pub full_unlock_at: i64,
     pub accounts: HashMap<String, OpenAccount>,
     /// Última chamada que conta como atividade.
     pub last_activity: Instant,
@@ -349,6 +352,7 @@ impl Daemon {
                 quick: None,
                 quick_ttl: super::quick::QUICK_TTL,
                 failed_unlocks: 0,
+                full_unlock_at: 0,
                 retry_after: None,
             })),
             events: broadcast::channel(256).0,
@@ -659,6 +663,26 @@ impl Daemon {
                 }
             }
             "generate" => super::vaultapi::generate(p),
+            "passkey.create" | "passkey.list" | "passkey.get" => {
+                let mut s = self.session.lock().await;
+                match method {
+                    "passkey.create" => super::passkeys::create(&mut s, p),
+                    "passkey.list" => super::passkeys::list(&s, p),
+                    _ => super::passkeys::get(&s, p),
+                }
+            }
+            "reverify" => {
+                // A autenticação do sistema (senha do usuário ou digital) renova a
+                // verificação do usuário das passkeys. Fora do lock: espera o usuário.
+                if self.session.lock().await.locked() {
+                    return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+                }
+                if !self.authorizer.authorize().await {
+                    return Err(MethodError::new(codes::DENIED, "verificação negada"));
+                }
+                self.session.lock().await.full_unlock_at = accounts::now_ms();
+                Ok(json!({ "verified": true }))
+            }
             "suggest" | "fill" | "check_login" | "save_targets" | "save_login" | "update_login" => {
                 use super::extension as ext;
                 let mut s = self.session.lock().await;
@@ -868,6 +892,7 @@ impl Daemon {
         s.failed_unlocks = 0;
         s.retry_after = None;
         s.last_activity = Instant::now();
+        s.full_unlock_at = accounts::now_ms();
         if s.quick_enabled {
             let ttl = s.quick_ttl;
             s.quick = super::quick::QuickUnlock::new(s.accounts.values().map(|a| (&a.device, &a.unlocked)), ttl);
@@ -910,6 +935,7 @@ impl Daemon {
             s.accounts.insert(device.account_id.clone(), OpenAccount::open(device, unlocked, cache));
         }
         s.last_activity = Instant::now();
+        s.full_unlock_at = accounts::now_ms();
         let _ =
             self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": ids, "quick": true }) });
         Ok(json!({ "unlocked": ids }))
@@ -1008,6 +1034,8 @@ impl Daemon {
         let mut s = self.session.lock().await;
         s.accounts.insert(account_id.clone(), OpenAccount::open(device, unlocked, cache));
         s.last_activity = Instant::now();
+        // Cadastro e primeiro acesso usam a senha mestra: desbloqueio completo.
+        s.full_unlock_at = accounts::now_ms();
         let _ = self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": [account_id] }) });
         Ok(())
     }

@@ -9,6 +9,7 @@ import browser from "webextension-polyfill";
 import { fillCard, fillIdentity, fillLogin, fillNewPassword, setValue } from "./fill";
 import { type DetectedForm, type Field, type FieldRole, detectForms, formFor, menuKind } from "./forms";
 import { checkVisible } from "./visibility";
+import { policyDecision, policyFeature } from "../webauthn/rp";
 
 type MenuKind = NonNullable<ReturnType<typeof menuKind>>;
 
@@ -26,6 +27,7 @@ let menu: OpenMenu | null = null;
 // Filling moves focus between fields; that must not reopen the menu.
 let quietUntil = 0;
 let bar: HTMLElement | null = null;
+let passkeyPrompt: HTMLElement | null = null;
 const MENU_WIDTH = 320;
 
 function hostElement(tag: string): { host: HTMLElement; frame: HTMLIFrameElement } {
@@ -194,8 +196,66 @@ function showBar(offerId: string): void {
   bar = host;
 }
 
+// Passkey prompt, only in the top frame (the request may come from an iframe).
+function showPasskeyPrompt(promptId: string): void {
+  if (window !== window.top) return;
+  passkeyPrompt?.remove();
+  const { host, frame } = hostElement("omapasswd-passkey");
+  const width = Math.min(400, window.innerWidth - 24);
+  Object.assign(host.style, { top: "16px", left: `${Math.max(12, (window.innerWidth - width) / 2)}px`, width: `${width}px`, height: "250px" });
+  frame.src = browser.runtime.getURL(`passkey.html#${promptId}`);
+  host.showPopover();
+  passkeyPrompt = host;
+}
+
+// Requests from the page's world (src/webauthn/shim.ts).
+window.addEventListener("message", (e) => {
+  if (e.source !== window || e.data?.type !== "omapasswd-webauthn-request") return;
+  const { id, kind, options, mediation, abort } = e.data;
+  const target = location.origin === "null" ? "*" : location.origin;
+  const reply = (r: Record<string, unknown>) => window.postMessage({ type: "omapasswd-webauthn-response", id, ...r }, target);
+  if (abort) {
+    browser.runtime.sendMessage({ type: "webauthn.abort", id }).catch(() => {});
+    return;
+  }
+  // In an iframe the page must have granted publickey-credentials-get/create.
+  const policy = (document as any).featurePolicy ?? (document as any).permissionsPolicy;
+  let allows: boolean | undefined = policy?.allowsFeature ? policy.allowsFeature(policyFeature(kind)) : undefined;
+  if (allows === undefined && window !== window.top) {
+    try {
+      // Same-origin frames are allowed by default.
+      if (window.top!.location.origin === location.origin) allows = true;
+    } catch {
+      /* cross-origin: let the browser enforce its own policy */
+    }
+  }
+  const decision = policyDecision(window === window.top, allows);
+  if (decision === "refuse") {
+    reply({ error: { name: "NotAllowedError", message: "The page has not allowed passkeys in this frame." } });
+    return;
+  }
+  if (decision === "native") {
+    reply({ fallback: true });
+    return;
+  }
+  browser.runtime
+    .sendMessage({ type: "webauthn", id, kind, options, mediation })
+    .then((r: any) => reply(r ?? { fallback: true }))
+    .catch(() => reply({ fallback: true }));
+});
+
 browser.runtime.onMessage.addListener((msg: any): any => {
   switch (msg?.type) {
+    case "passkey.prompt":
+      showPasskeyPrompt(msg.promptId);
+      return;
+    case "passkey.prompt.close":
+      passkeyPrompt?.remove();
+      passkeyPrompt = null;
+      return;
+    case "passkey.prompt.verify":
+      if (!passkeyPrompt) return Promise.resolve({ ok: false, reason: "closed" });
+      return Promise.resolve(checkVisible(passkeyPrompt, { minSize: 24, corners: true }));
     case "verify":
       return Promise.resolve(verify(msg.sessionId));
     case "apply":

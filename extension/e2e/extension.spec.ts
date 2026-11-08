@@ -417,3 +417,163 @@ test("popup: locked vault offers unlocking, then lists the site's logins", async
     await stop(env);
   }
 });
+
+// ---- Passkeys ----
+
+import { createHash, verify as verifySignature } from "node:crypto";
+
+function passkeyPrompt(page: Page) {
+  return page.frameLocator("omapasswd-passkey iframe");
+}
+
+function checkAssertion(reg: any, a: any): boolean {
+  const msg = Buffer.concat([Buffer.from(a.authData, "base64url"), createHash("sha256").update(a.clientData).digest()]);
+  return verifySignature("sha256", msg, { key: Buffer.from(reg.spki, "base64url"), format: "der", type: "spki" }, Buffer.from(a.signature, "base64url"));
+}
+
+async function registerWithPrompt(env: Env, page: Page, options: Record<string, unknown> = {}) {
+  const pending = page.evaluate((o) => (window as any).register(o), options);
+  await expect(passkeyPrompt(page).locator("#heading")).toContainText("Save a passkey for ana on rp.example");
+  await page.waitForTimeout(600);
+  await shot(page, "passkey-create");
+  await passkeyPrompt(page).locator("#accept").click();
+  return pending;
+}
+
+test("passkey: register and sign in on a relying party", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://rp.example/rp");
+    const reg: any = await registerWithPrompt(env, page);
+    expect(reg).toMatchObject({ ok: true, isPKC: true, attachment: "platform" });
+    expect(JSON.parse(reg.clientData)).toMatchObject({ type: "webauthn.create", origin: "https://rp.example", crossOrigin: false });
+    await expect(page.locator("omapasswd-passkey")).toHaveCount(0);
+    expect(calls(env, "passkey.create")[0].params).toMatchObject({ rp_id: "rp.example", url: "https://rp.example/rp" });
+
+    const pending = page.evaluate(() => (window as any).login());
+    await expect(passkeyPrompt(page).locator("button.row")).toHaveCount(1);
+    await page.waitForTimeout(600);
+    await shot(page, "passkey-get");
+    await passkeyPrompt(page).locator("button.row").click();
+    const a: any = await pending;
+    expect(a.ok).toBe(true);
+    expect(a.id).toBe(reg.id);
+    expect(a.userHandle).toBe("usuario-1");
+    expect(JSON.parse(a.clientData)).toMatchObject({ type: "webauthn.get", origin: "https://rp.example" });
+    expect(checkAssertion(reg, a)).toBe(true);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: cancel rejects with NotAllowedError", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://rp.example/rp");
+    const pending = page.evaluate(() => (window as any).register());
+    await expect(passkeyPrompt(page).locator("#cancel")).toBeVisible();
+    await passkeyPrompt(page).locator("#cancel").click();
+    expect(await pending).toMatchObject({ ok: false, name: "NotAllowedError" });
+    expect(calls(env, "passkey.create")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: use another device hands over to the browser without NotAllowedError", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://rp.example/rp");
+    // The browser's own authenticator (a virtual security key in this test).
+    const cdp = await env.context.newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: { protocol: "ctap2", transport: "usb", hasResidentKey: true, hasUserVerification: true, isUserVerified: true,
+                 automaticPresenceSimulation: true },
+    });
+    const pending = page.evaluate(() => (window as any).register());
+    await expect(passkeyPrompt(page).locator("#other")).toBeVisible();
+    await page.waitForTimeout(600);
+    await passkeyPrompt(page).locator("#other").click();
+    const reg: any = await pending;
+    expect(reg.ok, JSON.stringify(reg)).toBe(true);
+    expect(reg.attachment).toBe("cross-platform");
+    expect(calls(env, "passkey.create")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: a site requiring verification triggers a re-verification", async () => {
+  const env = await start({ uvExpired: true });
+  try {
+    const page = await open(env, "https://rp.example/rp");
+    const reg: any = await registerWithPrompt(env, page, { uv: "required" });
+    expect(reg.ok, JSON.stringify(reg)).toBe(true);
+    expect(calls(env).map((c) => c.method).filter((m) => m.startsWith("passkey.create") || m === "reverify")).toEqual([
+      "passkey.create", "reverify", "passkey.create",
+    ]);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: another domain's RP ID and a public suffix are refused", async () => {
+  const env = await start();
+  try {
+    const evil = await open(env, "https://evil.example/rp");
+    expect(await evil.evaluate(() => (window as any).register({ rpId: "rp.example" }))).toMatchObject({ ok: false, name: "SecurityError" });
+    expect(await evil.evaluate(() => (window as any).login({ rpId: "rp.example" }))).toMatchObject({ ok: false, name: "SecurityError" });
+    const br = await open(env, "https://app.exemplo.com.br/rp");
+    expect(await br.evaluate(() => (window as any).register({ rpId: "com.br" }))).toMatchObject({ ok: false, name: "SecurityError" });
+    await expect(evil.locator("omapasswd-passkey")).toHaveCount(0);
+    expect(calls(env).filter((c) => c.method.startsWith("passkey"))).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: an iframe needs the page's permission and reports its top origin", async () => {
+  const env = await start();
+  try {
+    const denied = await open(env, "https://loja.example/frame-host?src=https://rp.example/rp");
+    await denied.waitForTimeout(500);
+    const frame = denied.frames().find((f) => f.url().startsWith("https://rp.example/"))!;
+    expect(await frame.evaluate(() => (window as any).register())).toMatchObject({ ok: false, name: "NotAllowedError" });
+    expect(calls(env, "passkey.create")).toHaveLength(0);
+
+    const allowed = await open(env, "https://loja.example/frame-host?src=https://rp.example/rp&allow=publickey-credentials-create");
+    await allowed.waitForTimeout(500);
+    const f2 = allowed.frames().find((f) => f.url().startsWith("https://rp.example/"))!;
+    const pending = f2.evaluate(() => (window as any).register());
+    // The prompt shows in the top page, out of the iframe's reach.
+    await expect(passkeyPrompt(allowed).locator("#accept")).toBeVisible();
+    await allowed.waitForTimeout(600);
+    await passkeyPrompt(allowed).locator("#accept").click();
+    const reg: any = await pending;
+    expect(reg.ok, JSON.stringify(reg)).toBe(true);
+    expect(JSON.parse(reg.clientData)).toMatchObject({ origin: "https://rp.example", crossOrigin: true, topOrigin: "https://loja.example" });
+  } finally {
+    await stop(env);
+  }
+});
+
+test("passkey: conditional mediation offers the passkey in the username menu", async () => {
+  const env = await start();
+  try {
+    const first = await open(env, "https://rp.example/rp");
+    const reg: any = await registerWithPrompt(env, first);
+    const page = await open(env, "https://rp.example/rp#conditional");
+    await page.waitForTimeout(300);
+    await page.focus("#user");
+    await expect(menu(page).locator(".title", { hasText: "Passkey" })).toBeVisible();
+    await page.waitForTimeout(600);
+    await shot(page, "passkey-conditional");
+    await menu(page).locator("button.row", { hasText: "Passkey" }).click();
+    const a: any = await page.evaluate(() => (window as any).conditional);
+    expect(a.ok, JSON.stringify(a)).toBe(true);
+    expect(checkAssertion(reg, a)).toBe(true);
+  } finally {
+    await stop(env);
+  }
+});

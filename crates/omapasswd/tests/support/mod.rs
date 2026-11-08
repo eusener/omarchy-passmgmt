@@ -5,6 +5,8 @@
 
 #![allow(dead_code)]
 
+pub mod native;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 

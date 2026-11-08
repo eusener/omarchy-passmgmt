@@ -5,35 +5,11 @@
 
 import browser from "webextension-polyfill";
 import { renderSuggestion } from "../menu/suggestion";
+import { canAct } from "./gate";
 import { t } from "./i18n";
 
 const sessionId = location.hash.slice(1);
 const list = document.getElementById("list")!;
-const MIN_VISIBLE_MS = 400;
-let visibleSince = performance.now();
-let trackVisibility = false;
-
-try {
-  const io = new IntersectionObserver(
-    (entries) => {
-      const e = entries[entries.length - 1] as IntersectionObserverEntry & { isVisible?: boolean };
-      if (e.isVisible === undefined) return;
-      trackVisibility = true;
-      visibleSince = e.isVisible ? visibleSince || performance.now() : 0;
-    },
-    { trackVisibility: true, delay: 100 } as IntersectionObserverInit,
-  );
-  io.observe(document.body);
-  // With visibility tracking, nothing counts until the browser confirms it.
-  if ("isVisible" in IntersectionObserverEntry.prototype) visibleSince = 0;
-} catch {
-  /* Firefox: the content script checks remain */
-}
-
-function canAct(): boolean {
-  return visibleSince > 0 && performance.now() - visibleSince >= MIN_VISIBLE_MS;
-}
-
 function resize(): void {
   void browser.runtime.sendMessage({ type: "menu.resize", sessionId, height: document.body.scrollHeight });
 }
@@ -97,9 +73,14 @@ async function load(): Promise<void> {
       d.onclick = () => act({ type: "menu.generate", reuse: true });
       list.appendChild(d);
     }
-  } else if (r.items.length === 0) {
+  } else if (r.items.length === 0 && !(r.passkeys ?? []).length) {
     note(t("nothingForSite", r.site ?? ""));
   } else {
+    for (const pk of r.passkeys ?? []) {
+      const b = button(t("passkeyRow"), pk.user_name || pk.title);
+      b.onclick = () => act({ type: "menu.passkey", vaultId: pk.vault_id, itemId: pk.id });
+      list.appendChild(b);
+    }
     for (const item of r.items) {
       const label =
         r.kind === "card"

@@ -25,6 +25,8 @@ for (const target of ["chromium", "firefox"]) {
       save: "src/ui/save.ts",
       confirm: "src/ui/confirm.ts",
       popup: "src/ui/popup.ts",
+      passkey: "src/ui/passkey.ts",
+      webauthn: "src/webauthn/shim.ts",
     },
     bundle: true,
     format: "iife",

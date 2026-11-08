@@ -10,6 +10,7 @@
 
 import browser, { type Runtime } from "webextension-polyfill";
 import { HostError, NATIVE_HOST, NativeHost, codes } from "./native";
+import { b64url, checkRpId, clientData } from "./webauthn/rp";
 
 export { NATIVE_HOST };
 
@@ -46,6 +47,31 @@ const sessions = new Map<string, Session>();
 const offers = new Map<string, Offer>();
 const confirmations = new Map<string, { info: Record<string, string>; resolve: (ok: boolean) => void; windowId?: number }>();
 const OFFER_TTL = 3 * 60_000;
+
+/** Daemon codes for passkeys (see omapasswd_proto::ipc::codes). */
+const UV_REQUIRED = -32013;
+const PASSKEY_EXISTS = -32014;
+
+type WebauthnReply = { credential?: unknown; fallback?: true; error?: { name: string; message: string } };
+
+interface PasskeyRequest {
+  id: string;
+  tabId: number;
+  frameId: number;
+  kind: "create" | "get";
+  url: string;
+  rpId: string;
+  clientDataJSON: string;
+  clientDataHash: string;
+  options: any;
+  uvRequired: boolean;
+  conditional: boolean;
+  promptId?: string;
+  resolve: (r: WebauthnReply) => void;
+}
+
+const passkeyRequests = new Map<string, PasskeyRequest>();
+const prompts = new Map<string, string>();
 
 function id(): string {
   return crypto.randomUUID();
@@ -89,7 +115,7 @@ async function never(): Promise<string[]> {
 }
 
 /** The frame checks the field and the menu, with every element hit-testable. */
-async function verify(s: Session, sessionId: string): Promise<{ ok: boolean; reason?: string }> {
+async function verify(s: Session, sessionId: string, type = "verify"): Promise<{ ok: boolean; reason?: string }> {
   const css = "*, *::before, *::after { pointer-events: auto !important; }";
   const target = { tabId: s.tabId, frameIds: [s.frameId] };
   let inserted = false;
@@ -100,7 +126,7 @@ async function verify(s: Session, sessionId: string): Promise<{ ok: boolean; rea
     /* without the stylesheet the check is weaker, not skipped */
   }
   try {
-    return (await browser.tabs.sendMessage(s.tabId, { type: "verify", sessionId }, { frameId: s.frameId })) as never;
+    return (await browser.tabs.sendMessage(s.tabId, { type, sessionId }, { frameId: s.frameId })) as never;
   } catch {
     return { ok: false, reason: "frame" };
   } finally {
@@ -245,6 +271,183 @@ async function answerOffer(offerId: string, action: string, title?: string, vaul
   return { ok: true };
 }
 
+const notAllowed = (message = "The operation was cancelled.") => ({ error: { name: "NotAllowedError", message } });
+
+function finish(req: PasskeyRequest, reply: WebauthnReply): void {
+  if (!passkeyRequests.has(req.id)) return;
+  passkeyRequests.delete(req.id);
+  if (req.promptId) {
+    prompts.delete(req.promptId);
+    void browser.tabs.sendMessage(req.tabId, { type: "passkey.prompt.close" }, { frameId: 0 }).catch(() => {});
+  }
+  req.resolve(reply);
+}
+
+/** Calls the daemon; when the site requires UV and the last full unlock is old, re-verifies once. */
+async function withUv<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (!(e instanceof HostError) || e.code !== UV_REQUIRED) throw e;
+    await host.call("reverify", null, 0);
+    return call();
+  }
+}
+
+function credentialJson(req: PasskeyRequest, r: any): unknown {
+  if (req.kind === "create") {
+    return {
+      id: r.credential_id,
+      rawId: r.credential_id,
+      type: "public-key",
+      authenticatorAttachment: "platform",
+      response: {
+        clientDataJSON: req.clientDataJSON,
+        attestationObject: r.attestation_object,
+        authenticatorData: r.auth_data,
+        publicKey: r.public_key,
+        publicKeyAlgorithm: r.algorithm,
+        transports: ["internal", "hybrid"],
+      },
+      clientExtensionResults: { credProps: { rk: true } },
+    };
+  }
+  return {
+    id: r.credential_id,
+    rawId: r.credential_id,
+    type: "public-key",
+    authenticatorAttachment: "platform",
+    response: {
+      clientDataJSON: req.clientDataJSON,
+      authenticatorData: r.auth_data,
+      signature: r.signature,
+      userHandle: r.user_handle,
+    },
+    clientExtensionResults: {},
+  };
+}
+
+async function sign(req: PasskeyRequest, vaultId: string, itemId: string): Promise<void> {
+  const r = await withUv(() =>
+    host.call("passkey.get", {
+      url: req.url,
+      rp_id: req.rpId,
+      vault_id: vaultId,
+      item_id: itemId,
+      client_data_hash: req.clientDataHash,
+      uv_required: req.uvRequired,
+    }),
+  );
+  finish(req, { credential: credentialJson(req, r) });
+}
+
+async function webauthn(sender: Runtime.MessageSender, msg: any): Promise<WebauthnReply> {
+  const tabId = sender.tab?.id;
+  const url = sender.url ?? "";
+  if (tabId === undefined || !url) return { fallback: true };
+  const kind: "create" | "get" = msg.kind;
+  const o = msg.options;
+  const rpId: string = (kind === "create" ? o.rp?.id : o.rpId) || new URL(url).hostname;
+  const rp = checkRpId(rpId, url);
+  if (!rp.ok) return { error: { name: "SecurityError", message: `The RP ID "${rpId}" is not valid for this page.` } };
+  if (kind === "create" && !(o.pubKeyCredParams ?? []).some((p: any) => p.alg === -7 || p.alg === -8)) return { fallback: true };
+  const data = JSON.stringify(clientData(kind, o.challenge, url, sender.tab?.url ?? url));
+  const bytes = new TextEncoder().encode(data);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const uvRequired =
+    kind === "create" ? o.authenticatorSelection?.userVerification === "required" : o.userVerification === "required";
+  const conditional = kind === "get" && msg.mediation === "conditional";
+  const st = await status();
+  if (st.state === "missing" || st.state === "unavailable") return { fallback: true };
+  let list: any[] = [];
+  if (kind === "get" && st.state === "ok") {
+    list = await host
+      .call<any[]>("passkey.list", { url, rp_id: rpId, allow: (o.allowCredentials ?? []).map((c: any) => c.id) })
+      .catch(() => []);
+    // Nothing of ours for this site: the browser handles it as usual.
+    if (list.length === 0) return { fallback: true };
+  }
+  if (conditional && st.state !== "ok") return { fallback: true };
+  return new Promise<WebauthnReply>((resolve) => {
+    const req: PasskeyRequest = {
+      id: msg.id,
+      tabId,
+      frameId: sender.frameId ?? 0,
+      kind,
+      url,
+      rpId,
+      clientDataJSON: b64url(bytes),
+      clientDataHash: b64url(hash),
+      options: o,
+      uvRequired,
+      conditional,
+      resolve,
+    };
+    passkeyRequests.set(req.id, req);
+    // Conditional requests wait for a choice in the inline menu of the username field.
+    if (conditional) return;
+    req.promptId = id();
+    prompts.set(req.promptId, req.id);
+    browser.tabs.sendMessage(tabId, { type: "passkey.prompt", promptId: req.promptId }, { frameId: 0 }).catch(() => finish(req, { fallback: true }));
+  });
+}
+
+async function promptAnswer(msg: any): Promise<{ ok: boolean; error?: string }> {
+  const req = passkeyRequests.get(prompts.get(msg.promptId) ?? "");
+  if (!req) return { ok: false };
+  if (msg.action === "cancel") {
+    finish(req, notAllowed());
+    return { ok: true };
+  }
+  if (msg.action === "other") {
+    finish(req, { fallback: true });
+    return { ok: true };
+  }
+  if (msg.action === "unlock") {
+    await host.call("unlock.prompt", null, 0).catch(() => {});
+    return { ok: true };
+  }
+  // The prompt must really be visible, with pointer-events forced on, before anything is signed.
+  const v = await verify({ tabId: req.tabId, frameId: 0 } as Session, "", "passkey.prompt.verify");
+  if (!v.ok) return { ok: false };
+  try {
+    if (msg.action === "save") {
+      const r = await withUv(() =>
+        host.call("passkey.create", {
+          url: req.url,
+          rp_id: req.rpId,
+          user: { id: req.options.user.id, name: req.options.user.name ?? "", display_name: req.options.user.displayName ?? "" },
+          algorithms: (req.options.pubKeyCredParams ?? []).map((p: any) => p.alg),
+          client_data_hash: req.clientDataHash,
+          uv_required: req.uvRequired,
+          exclude: (req.options.excludeCredentials ?? []).map((c: any) => c.id),
+          vault_id: msg.vaultId,
+        }),
+      );
+      finish(req, { credential: credentialJson(req, r) });
+    } else if (msg.action === "use") {
+      await sign(req, msg.vaultId, msg.itemId);
+    }
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof HostError && e.code === PASSKEY_EXISTS) {
+      finish(req, { error: { name: "InvalidStateError", message: e.message } });
+      return { ok: true };
+    }
+    if (e instanceof HostError && (e.code === codes.DENIED || e.code === UV_REQUIRED)) {
+      finish(req, notAllowed(e.message));
+      return { ok: true };
+    }
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** A conditional passkey request waiting in this frame, if any. */
+function conditionalFor(s: Session): PasskeyRequest | undefined {
+  for (const r of passkeyRequests.values()) if (r.conditional && r.tabId === s.tabId && r.frameId === s.frameId) return r;
+  return undefined;
+}
+
 async function activeTab() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -280,13 +483,55 @@ async function handle(msg: any, sender: Runtime.MessageSender): Promise<unknown>
         }
         const items = await host.call<Array<Record<string, any>>>("suggest", { url: s.url, top_url: s.topUrl, kind: s.kind });
         s.items = items;
-        return { kind: s.kind, items, site: hostname(s.url) };
+        // A site waiting for a conditional passkey request gets its passkeys in the menu.
+        const cond = s.kind === "login" ? conditionalFor(s) : undefined;
+        const passkeys = cond
+          ? await host
+              .call<any[]>("passkey.list", { url: cond.url, rp_id: cond.rpId, allow: (cond.options.allowCredentials ?? []).map((c: any) => c.id) })
+              .catch(() => [])
+          : [];
+        return { kind: s.kind, items, passkeys, site: hostname(s.url) };
       } catch (e) {
         return { kind: s.kind, items: [], ...errorState(e) };
       }
     }
     case "menu.choose":
       return choose(msg.sessionId, msg.vaultId, msg.itemId).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
+    case "menu.passkey": {
+      const s = sessions.get(msg.sessionId);
+      const req = s && conditionalFor(s);
+      if (!s || !req) return { ok: false, reason: "closed" };
+      const v = await verify(s, msg.sessionId);
+      if (!v.ok) return v;
+      try {
+        await sign(req, msg.vaultId, msg.itemId);
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      }
+      await browser.tabs.sendMessage(s.tabId, { type: "menu.close", sessionId: msg.sessionId }, { frameId: s.frameId }).catch(() => {});
+      return { ok: true };
+    }
+    case "webauthn":
+      return webauthn(sender, msg);
+    case "webauthn.abort": {
+      const req = passkeyRequests.get(msg.id);
+      if (req && req.tabId === sender.tab?.id) finish(req, { error: { name: "AbortError", message: "The operation was aborted." } });
+      return null;
+    }
+    case "passkey.prompt.get": {
+      const req = passkeyRequests.get(prompts.get(msg.promptId) ?? "");
+      if (!req) return null;
+      const st = await status();
+      const base = { kind: req.kind, rp: req.rpId, user: req.options.user?.name ?? "", locked: st.state === "locked" };
+      if (base.locked) return base;
+      if (req.kind === "create") return { ...base, targets: await host.call("save_targets").catch(() => []) };
+      const list = await host
+        .call("passkey.list", { url: req.url, rp_id: req.rpId, allow: (req.options.allowCredentials ?? []).map((c: any) => c.id) })
+        .catch(() => []);
+      return { ...base, list };
+    }
+    case "passkey.prompt.answer":
+      return promptAnswer(msg);
     case "menu.generate":
       return generate(msg.sessionId, msg.reuse === true).catch((e) => ({ ok: false, reason: String(e?.message ?? e) }));
     case "menu.resize":

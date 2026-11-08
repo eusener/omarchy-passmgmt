@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><title>RP de teste</title></head>
+<body style="font-family:sans-serif;padding:40px">
+<h1>Site com passkeys</h1>
+<form onsubmit="event.preventDefault()"><input id="user" name="username" autocomplete="username webauthn" placeholder="Usuário" style="padding:8px;width:260px"></form>
+<script>
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const text = (buf) => new TextDecoder().decode(buf);
+window.register = async (o = {}) => {
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      rp: { id: o.rpId ?? location.hostname, name: "RP de teste" },
+      user: { id: new TextEncoder().encode("usuario-1"), name: "ana", displayName: "Ana" },
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      excludeCredentials: (o.exclude ?? []).map((id) => ({ type: "public-key", id: Uint8Array.from(atob(id.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)) })),
+      authenticatorSelection: { userVerification: o.uv ?? "preferred", residentKey: "preferred" },
+    } });
+    return { ok: true, id: cred.id, isPKC: cred instanceof PublicKeyCredential, attachment: cred.authenticatorAttachment,
+             spki: b64(cred.response.getPublicKey()), clientData: text(cred.response.clientDataJSON) };
+  } catch (e) { return { ok: false, name: e.name, message: e.message }; }
+};
+window.login = async (o = {}) => {
+  try {
+    const cred = await navigator.credentials.get({ mediation: o.mediation, publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: o.rpId ?? location.hostname,
+      userVerification: o.uv ?? "preferred" } });
+    const r = cred.response;
+    return { ok: true, id: cred.id, authData: b64(r.authenticatorData), signature: b64(r.signature),
+             clientData: text(r.clientDataJSON), userHandle: r.userHandle ? text(r.userHandle) : null };
+  } catch (e) { return { ok: false, name: e.name, message: e.message }; }
+};
+if (location.hash === "#conditional") window.conditional = window.login({ mediation: "conditional" });
+</script></body></html>

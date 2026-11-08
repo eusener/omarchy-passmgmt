@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:sans-serif;padding:20px">
+<h1>Loja</h1>
+<script>
+const q = new URLSearchParams(location.search);
+const f = document.createElement("iframe");
+f.src = q.get("src");
+if (q.get("allow")) f.allow = q.get("allow");
+f.style.cssText = "width:600px;height:300px;border:1px solid #ccc";
+document.body.appendChild(f);
+</script></body></html>

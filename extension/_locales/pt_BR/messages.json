@@ -127,5 +127,26 @@
   },
   "copied": {
     "message": "Copiado. A senha sai da área de transferência em 30 s."
+  },
+  "passkeyRow": {
+    "message": "Passkey"
+  },
+  "passkeyLocked": {
+    "message": "Destrave o omapasswd para usar passkeys em $1."
+  },
+  "passkeySaveHeading": {
+    "message": "Salvar uma passkey de $1 em $2?"
+  },
+  "passkeySaveDetail": {
+    "message": "Ela fica no seu cofre e sincroniza com seus outros dispositivos."
+  },
+  "passkeySave": {
+    "message": "Salvar passkey"
+  },
+  "passkeyUseHeading": {
+    "message": "Entrar em $1 com uma passkey"
+  },
+  "useOtherDevice": {
+    "message": "Usar outro dispositivo"
   }
 }

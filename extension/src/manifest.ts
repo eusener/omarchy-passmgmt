@@ -29,10 +29,20 @@ export function manifest(target: Target, version: string): Record<string, unknow
       default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" },
     },
     content_scripts: [
-      { matches: ["<all_urls>"], js: ["content.js"], all_frames: true, match_about_blank: true, run_at: "document_idle" },
+      // document_start: the passkey bridge must listen before the page sends a conditional request on load.
+      { matches: ["<all_urls>"], js: ["content.js"], all_frames: true, match_about_blank: true, run_at: "document_start" },
+      // Passkeys: navigator.credentials is wrapped in the page's world before its scripts run.
+      {
+        matches: ["<all_urls>"],
+        js: ["webauthn.js"],
+        all_frames: true,
+        match_about_blank: true,
+        run_at: "document_start",
+        world: "MAIN",
+      },
     ],
-    // Only the menu and the save bar are embedded in sites.
-    web_accessible_resources: [{ resources: ["menu.html", "save.html"], matches: ["<all_urls>"] }],
+    // Only the menu, the save bar and the passkey prompt are embedded in sites.
+    web_accessible_resources: [{ resources: ["menu.html", "save.html", "passkey.html"], matches: ["<all_urls>"] }],
     commands: {
       "fill-login": { suggested_key: { default: "Ctrl+Shift+L" }, description: "__MSG_fillLoginCommand__" },
     },

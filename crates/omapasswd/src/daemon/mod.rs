@@ -11,6 +11,7 @@ pub mod harden;
 pub mod lan;
 pub mod libfido2;
 pub mod omarchy_lock;
+pub mod passkeys;
 pub mod prompts;
 pub mod qr;
 pub mod quick;

@@ -102,6 +102,14 @@ A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha 
 
 Navegadores instalados por Flatpak ou Snap não conseguem executar o host nativo: use o Chromium, o Brave ou o Firefox do pacman.
 
+### Passkeys
+
+Quando um site pede para criar uma passkey, a extensão pergunta, na própria aba, se quer salvá-la no omapasswd (e em qual cofre). No login, ela lista as passkeys do site; em sites com preenchimento condicional, as passkeys aparecem no menu do campo de usuário. "Usar outro dispositivo" passa o pedido ao fluxo do próprio navegador (chave de segurança ou celular).
+
+- As chaves (P-256 ou Ed25519) são geradas no dispositivo e ficam num item Passkey, sincronizado e compartilhável como qualquer outro item.
+- O RP ID tem de ser o host do site ou um domínio registrável dele, nunca um sufixo público como `com.br`. Num iframe, a página precisa permitir `publickey-credentials-get`/`create`.
+- A verificação do usuário (UV) só é informada ao site até 5 minutos depois de um desbloqueio completo (senha, chave FIDO2 ou autenticação do sistema). Se o site exigir UV depois disso, o omapasswd pede a autenticação do sistema antes de assinar.
+
 ### Instalar
 
 O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox e copia a extensão para `/usr/share/omapasswd/extension/`.

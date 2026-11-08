@@ -89,6 +89,11 @@ pub mod codes {
     pub const PASSWORD_REQUIRED: i64 = -32011;
     /// A chave de segurança falhou (PIN, toque, chave ausente ou sem suporte).
     pub const SECURITY_KEY: i64 = -32012;
+    /// O site exige verificação do usuário e o último desbloqueio completo
+    /// foi há mais de 5 minutos: reverifique (`reverify`) e tente de novo.
+    pub const UV_REQUIRED: i64 = -32013;
+    /// Já existe uma passkey desta conta no site (`excludeCredentials`).
+    pub const PASSKEY_EXISTS: i64 = -32014;
 }
 
 impl Response {
