@@ -81,6 +81,8 @@ pub mod codes {
     pub const SYNC: i64 = -32007;
     /// O servidor não respondeu (rede, DNS, TLS).
     pub const UNAVAILABLE: i64 = -32008;
+    /// O servidor apresentou outra chave para uma conta já conferida.
+    pub const KEY_CHANGED: i64 = -32009;
 }
 
 impl Response {

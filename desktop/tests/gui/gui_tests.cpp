@@ -46,6 +46,40 @@ void unlocked(FakeDaemon &d) {
     d.results["integrity"] = QJsonArray{};
 }
 
+// Ana, dona do cofre Família, compartilhado com a Bia.
+void anaWithFamily(FakeDaemon &d) {
+    unlocked(d);
+    d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
+                                     QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}}};
+    d.results["vault.members"] = QJsonObject{
+        {"vault_id", "v2"}, {"can_manage", true}, {"promotions", QJsonArray{}},
+        {"members", QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "ana@exemplo.com"}, {"permission", "manage"},
+                                           {"you", true}, {"creator", true}},
+                               QJsonObject{{"account_id", "a2"}, {"email", "bia@exemplo.com"}, {"permission", "write"},
+                                           {"you", false}, {"creator", false}}}}};
+}
+
+// Bia, que recebeu o cofre Família só para leitura e tem outro cofre à espera.
+void biaReadOnly(FakeDaemon &d) {
+    unlocked(d);
+    d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
+                                     QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "read"}, {"shared", true}}};
+    QJsonObject familyItem{{"vault_id", "v2"}, {"vault", "Família"}, {"id", "f1"}, {"title", "Streaming da família"},
+                           {"kind", "login"}, {"username", "familia@exemplo.com"}, {"favorite", false}};
+    d.results["list"] = QJsonArray{summary("i1", "Banco Exemplo", "maria"), familyItem};
+    d.results["get"] = QJsonObject{
+        {"vault_id", "v2"},
+        {"item", QJsonObject{{"id", "f1"}, {"title", "Streaming da família"},
+                             {"data", QJsonObject{{"type", "login"}, {"username", "familia@exemplo.com"}, {"password", "••••••"}}}}}};
+    d.results["shares.pending"] = QJsonArray{QJsonObject{{"vault_id", "v3"}, {"email", "caio@exemplo.com"},
+                                                         {"fingerprint", "SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"},
+                                                         {"key_changed", false}}};
+    QJsonObject status = d.results["status"].toObject();
+    status["promotions"] = QJsonArray{QJsonObject{{"vault_id", "v2"}, {"vault", "Família"}, {"seq", 7},
+                                                  {"email", "caio@exemplo.com"}, {"you", false}}};
+    d.results["status"] = status;
+}
+
 }  // namespace
 
 class GuiTests : public QObject {
@@ -421,6 +455,73 @@ private slots:
         QTRY_COMPARE(m_theme->accent(), QString("#eb6f92"));
         shot("theme-after");
         m_themeDir.clear();
+    }
+
+    void ownerSharesAfterCheckingTheFingerprint() {
+        open(anaWithFamily);
+        QTRY_VERIFY(find("members_Família"));
+        QMetaObject::invokeMethod(find("members_Família"), "clicked");
+        QTRY_VERIFY(m_daemon->called("vault.members"));
+        QTRY_VERIFY(find("member_bia@exemplo.com"));
+        shot("vault-members");
+
+        // Primeira vez: o daemon pede a conferência da impressão digital.
+        m_daemon->results["vault.share"] = QJsonObject{{"needs_confirmation", true}, {"email", "caio@exemplo.com"},
+                                                       {"fingerprint", "SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"}};
+        find("shareEmail")->forceActiveFocus();
+        type("caio@exemplo.com");
+        QMetaObject::invokeMethod(find("shareButton"), "clicked");
+        QTRY_VERIFY(find("shareConfirm")->isVisible());
+        QVERIFY(!lastParams("vault.share").toObject().contains("fingerprint"));
+        shot("vault-share-confirm");
+        m_daemon->results["vault.share"] = QJsonObject{{"shared", true}, {"email", "caio@exemplo.com"}};
+        QMetaObject::invokeMethod(find("shareMatch"), "clicked");
+        QTRY_COMPARE(lastParams("vault.share").toObject().value("fingerprint").toString(),
+                     QString("SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"));
+        QCOMPARE(lastParams("vault.share").toObject().value("permission").toString(), QString("write"));
+        QTRY_VERIFY(!find("shareConfirm")->isVisible());
+
+        // Chave trocada pelo servidor: o compartilhamento para com alerta.
+        m_daemon->errors["vault.share"] = "a chave de bia@exemplo.com mudou";
+        m_daemon->errorCodes["vault.share"] = -32009;
+        find("shareEmail")->forceActiveFocus();
+        type("bia@exemplo.com");
+        QMetaObject::invokeMethod(find("shareButton"), "clicked");
+        QTRY_VERIFY(find("shareKeyChanged")->isVisible());
+        shot("vault-share-key-changed");
+    }
+
+    void newVaultOpensItsMembersPage() {
+        open([](FakeDaemon &d) {
+            anaWithFamily(d);
+            d.results["vault.create"] = QJsonObject{{"vault_id", "v2"}, {"name", "Família"}};
+        });
+        m_backend->createVault("Família");
+        QTRY_VERIFY(m_daemon->called("vault.members"));
+        QCOMPARE(lastParams("vault.create").toObject().value("name").toString(), QString("Família"));
+    }
+
+    void readOnlyMemberSeesSharedItemsButCannotEdit() {
+        open(biaReadOnly);
+        QTRY_COMPARE(m_backend->pendingShares().size(), 1);
+        QTRY_VERIFY(find("pendingShare"));
+        QTRY_VERIFY(find("promotion"));
+        m_backend->selectItem("v2", "f1");
+        QTRY_VERIFY(find("editButton"));
+        QVERIFY(!find("editButton")->isEnabled());
+        key(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!find("titleField") || !find("titleField")->isVisible());
+        shot("shared-read-only");
+
+        // Aceitar o cofre do Caio depois de conferir a impressão digital.
+        QMetaObject::invokeMethod(find("reviewShare"), "clicked");
+        QTRY_VERIFY(find("acceptShare"));
+        QTRY_VERIFY(find<QObject>("acceptShareDialog")->property("opened").toBool());
+        shot("accept-share");
+        QMetaObject::invokeMethod(find("acceptShare"), "clicked");
+        QTRY_VERIFY(m_daemon->called("shares.accept"));
+        QCOMPARE(lastParams("shares.accept").toObject().value("fingerprint").toString(),
+                 QString("SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"));
     }
 };
 

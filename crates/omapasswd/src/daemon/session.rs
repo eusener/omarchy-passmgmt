@@ -47,15 +47,16 @@ impl OpenAccount {
             &unlocked.account_id,
             &unlocked.public.sign,
             &unlocked.private.kem,
-            &Default::default(),
         ) {
             tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
         }
         Self { device, unlocked, store }
     }
 
-    /// Sincroniza com o servidor, conferindo a identidade fixada.
-    pub async fn sync(&mut self) -> Result<omapasswd_core::sync::SyncReport, SyncFailure> {
+    /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
+    pub async fn connect(
+        &mut self,
+    ) -> Result<(omapasswd_core::sync::Syncer, omapasswd_core::net::SecureClient, String), SyncFailure> {
         let key = self.device.server_key().map_err(SyncFailure::other)?;
         let (client, verified) =
             omapasswd_core::net::SecureClient::connect(&self.device.server_url, &key, accounts::now_ms())
@@ -76,6 +77,12 @@ impl OpenAccount {
             self.unlocked.private.kem.clone(),
         );
         syncer.pin_server_key(verified.current);
+        Ok((syncer, client, token))
+    }
+
+    /// Sincroniza com o servidor, conferindo a identidade fixada.
+    pub async fn sync(&mut self) -> Result<omapasswd_core::sync::SyncReport, SyncFailure> {
+        let (mut syncer, client, token) = self.connect().await?;
         let report = syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| match e {
             omapasswd_core::sync::SyncError::ClientOutdated { ref required } => {
                 SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()) }
@@ -95,6 +102,7 @@ impl OpenAccount {
         {
             let _ = self.store.cache().set_meta("device_count", &(list.len() as u64).to_be_bytes());
         }
+        super::sharing::remember(&self.store, &report);
         Ok(report)
     }
 
@@ -191,6 +199,11 @@ fn pick_account<'a>(s: &'a Session, p: &Value) -> Result<&'a OpenAccount, Method
         Some(id) => s.accounts.get(id).ok_or_else(|| MethodError::new(codes::NOT_FOUND, "conta não destravada")),
         None => s.accounts.values().next().ok_or_else(|| MethodError::new(codes::LOCKED, "cofre travado")),
     }
+}
+
+fn pick_account_mut<'a>(s: &'a mut Session, p: &Value) -> Result<&'a mut OpenAccount, MethodError> {
+    let id = pick_account(s, p)?.device.account_id.clone();
+    Ok(s.accounts.get_mut(&id).expect("conta existe"))
 }
 
 /// Parâmetros da KDF para contas novas. Os testes de integração usam o piso
@@ -383,6 +396,8 @@ impl Daemon {
                     "extension_connected": self.native_hosts.load(std::sync::atomic::Ordering::SeqCst) > 0,
                     "missing_tools": missing_tools(),
                     "wayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
+                    // Promoções em cofres órfãos, em destaque até serem dispensadas.
+                    "promotions": s.accounts.values().flat_map(super::sharing::active_promotions).collect::<Vec<_>>(),
                 }))
             }
             "lock" => match p.get("account_id").and_then(Value::as_str) {
@@ -494,6 +509,47 @@ impl Daemon {
                 }
                 s.settings = new.clone();
                 Ok(serde_json::to_value(new).expect("serializa"))
+            }
+            "vault.create"
+            | "vault.rename"
+            | "vault.members"
+            | "vault.share"
+            | "vault.set_permission"
+            | "vault.remove_member"
+            | "shares.pending"
+            | "shares.accept"
+            | "promotion.dismiss"
+            | "account.fingerprint" => {
+                use super::sharing as sh;
+                let mut s = self.session.lock().await;
+                let r = match method {
+                    "account.fingerprint" => return sh::own_fingerprint(pick_account(&s, p)?),
+                    "vault.create" => sh::create(pick_account_mut(&mut s, p)?, p).await,
+                    "shares.pending" => sh::pending(pick_account_mut(&mut s, p)?).await,
+                    "shares.accept" => sh::accept(pick_account_mut(&mut s, p)?, p).await,
+                    _ => {
+                        if s.locked() {
+                            return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+                        }
+                        let wanted = p.get("vault").and_then(Value::as_str).unwrap_or_default().to_owned();
+                        let (acc, vault_id) = super::vaultapi::find_vault_mut(&mut s, p, &wanted)?;
+                        match method {
+                            "vault.rename" => sh::rename(acc, &vault_id, p).await,
+                            "vault.members" => sh::members(acc, &vault_id).await,
+                            "vault.share" => sh::share(acc, &vault_id, p).await,
+                            "vault.set_permission" => sh::set_permission(acc, &vault_id, p).await,
+                            "vault.remove_member" => sh::remove_member(acc, &vault_id, p).await,
+                            _ => {
+                                let seq = p.get("seq").and_then(Value::as_u64).unwrap_or_default();
+                                sh::dismiss_promotion(acc, &vault_id, seq)
+                            }
+                        }
+                    }
+                };
+                if r.is_ok() && method != "vault.members" && method != "shares.pending" {
+                    let _ = self.events.send(Event { method: "vaults_changed".into(), params: json!(null) });
+                }
+                r
             }
             "vaults" | "list" | "search" | "get" | "read" | "resolve" | "totp" | "create" | "edit" | "delete"
             | "item.save" | "history" | "history.restore" | "trash" | "trash.restore" => {

@@ -5,6 +5,9 @@
         <file alias="AddDeviceView.qml">AddDeviceView.qml</file>
         <file alias="SettingsPage.qml">SettingsPage.qml</file>
         <file alias="IntegrityPage.qml">IntegrityPage.qml</file>
+        <file alias="VaultPage.qml">VaultPage.qml</file>
+        <file alias="ThemedDialog.qml">ThemedDialog.qml</file>
+        <file alias="icons/shared.svg">icons/shared.svg</file>
         <file alias="Toast.qml">Toast.qml</file>
         <file alias="ServiceMissing.qml">ServiceMissing.qml</file>
         <file alias="UnlockView.qml">UnlockView.qml</file>

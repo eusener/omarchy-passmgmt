@@ -17,9 +17,9 @@ Rectangle {
 
     function show(text, error) {
         label.text = text
-        isError = error
+        isError = error === true
         opacity = 1
-        timer.interval = error ? 6000 : 2500
+        timer.interval = isError ? 6000 : 2500
         timer.restart()
     }
 

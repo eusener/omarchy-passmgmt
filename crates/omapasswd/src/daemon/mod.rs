@@ -15,5 +15,6 @@ pub mod roles;
 pub mod server;
 pub mod session;
 pub mod settings;
+pub mod sharing;
 pub mod terminal;
 pub mod vaultapi;

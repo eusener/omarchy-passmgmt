@@ -16,7 +16,7 @@ Flickable {
         backend.saveSettings(next)
     }
 
-    Component.onCompleted: { backend.loadSettings(); backend.loadDevices(); backend.refreshStatus() }
+    Component.onCompleted: { backend.loadSettings(); backend.loadDevices(); backend.loadOwnFingerprint(); backend.refreshStatus() }
 
     ColumnLayout {
         id: column
@@ -74,6 +74,20 @@ Flickable {
             title: qsTr("Show Emergency Kit")
             detail: qsTr("Asks for your master password again.")
             control: Button { text: qsTr("Show…"); onClicked: kitPassword.open() }
+        }
+
+        SectionTitle { text: qsTr("Sharing") }
+        SettingRow {
+            title: qsTr("Your fingerprint")
+            detail: qsTr("Read it to whoever shares a vault with you, so they know the vault reaches you and not someone else.")
+            control: Label {
+                objectName: "ownFingerprint"
+                text: backend.ownFingerprint
+                font.family: "monospace"
+                color: theme.accent
+                wrapMode: Text.WrapAnywhere
+                width: 220
+            }
         }
 
         SectionTitle { text: qsTr("Devices") }

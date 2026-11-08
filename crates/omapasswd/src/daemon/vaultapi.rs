@@ -52,7 +52,7 @@ fn find_vault<'a>(s: &'a Session, p: &Value, wanted: &str) -> Result<(&'a OpenAc
     }
 }
 
-fn find_vault_mut<'a>(
+pub(crate) fn find_vault_mut<'a>(
     s: &'a mut Session,
     p: &Value,
     wanted: &str,
@@ -62,6 +62,15 @@ fn find_vault_mut<'a>(
         (acc.device.account_id.clone(), id)
     };
     Ok((s.accounts.get_mut(&acc_id).expect("conta existe"), vault_id))
+}
+
+/// Membro somente leitura não grava nem localmente: a alteração ficaria na
+/// fila para sempre, recusada pelo servidor.
+fn require_write(acc: &OpenAccount, vault_id: &str) -> Result<(), MethodError> {
+    match super::sharing::vault_info(acc, vault_id).0 {
+        Some("read") => Err(err(codes::DENIED, "você só tem permissão de leitura neste cofre")),
+        _ => Ok(()),
+    }
 }
 
 fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
@@ -125,7 +134,11 @@ pub fn vaults(s: &Session, p: &Value) -> MethodResult {
     let mut out = Vec::new();
     for acc in accounts_for(s, p) {
         for id in acc.store.vault_ids() {
-            out.push(json!({ "account_id": acc.device.account_id, "email": acc.device.email, "vault_id": id, "name": vault_name(acc, &id) }));
+            let (permission, shared) = super::sharing::vault_info(acc, &id);
+            out.push(json!({
+                "account_id": acc.device.account_id, "email": acc.device.email, "vault_id": id,
+                "name": vault_name(acc, &id), "permission": permission, "shared": shared,
+            }));
         }
     }
     Ok(Value::Array(out))
@@ -250,6 +263,7 @@ pub fn create(s: &mut Session, p: &Value) -> MethodResult {
         .filter(|t| !t.is_empty())
         .ok_or_else(|| err(codes::INVALID_PARAMS, "informe o título"))?;
     let (acc, vault) = find_vault_mut(s, p, vault_name)?;
+    require_write(acc, &vault)?;
     let now = now_ms();
     let id = omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -305,6 +319,7 @@ pub fn edit(s: &mut Session, p: &Value) -> MethodResult {
     let now = now_ms();
     item.updated_at = now;
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    require_write(acc, &vault)?;
     acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     Ok(json!({ "vault_id": vault, "id": item.id }))
 }
@@ -315,6 +330,7 @@ pub fn delete(s: &mut Session, p: &Value) -> MethodResult {
         (acc.device.account_id.clone(), vault, item)
     };
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    require_write(acc, &vault)?;
     acc.store.trash_item(&vault, &item.id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     Ok(json!({ "vault_id": vault, "id": item.id, "trashed": true }))
 }
@@ -362,6 +378,7 @@ pub fn save_item(s: &mut Session, p: &Value) -> MethodResult {
         Totp::parse(t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
     }
     let (acc, vault_id) = find_vault_mut(s, p, vault)?;
+    require_write(acc, &vault_id)?;
     acc.store.save_item(&vault_id, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     Ok(json!({ "vault_id": vault_id, "id": item.id }))
 }
@@ -380,6 +397,7 @@ pub fn history_restore(s: &mut Session, p: &Value) -> MethodResult {
         (acc.device.account_id.clone(), vault, item)
     };
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    require_write(acc, &vault)?;
     acc.store.restore_revision(&vault, &item.id, rev, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     Ok(json!({ "restored": rev }))
 }
@@ -404,6 +422,7 @@ pub fn trash_restore(s: &mut Session, p: &Value) -> MethodResult {
     let id =
         p.get("item").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?.to_owned();
     let (acc, vault_id) = find_vault_mut(s, p, vault)?;
+    require_write(acc, &vault_id)?;
     acc.store.restore_item(&vault_id, &id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     Ok(json!({ "restored": id }))
 }

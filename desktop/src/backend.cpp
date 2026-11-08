@@ -91,6 +91,7 @@ void Backend::refreshStatus() {
         for (const auto &t : s.value("missing_tools").toArray())
             m_missingTools.append(t.toString());
         m_wayland = s.value("wayland").toBool(true);
+        m_promotions = s.value("promotions").toArray().toVariantList();
         emit stateChanged();
         if (!m_locked && (wasLocked || m_vaults.isEmpty()))
             reloadAll();
@@ -120,6 +121,11 @@ void Backend::dropDecrypted() {
     m_pairing.clear();
     m_devices.clear();
     m_integrity.clear();
+    m_members.clear();
+    m_pendingShares.clear();
+    m_promotions.clear();
+    emit membersChanged();
+    emit pendingSharesChanged();
     emit kitChanged();
     emit pairingChanged();
     emit devicesChanged();
@@ -143,6 +149,11 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         refreshStatus();
     } else if (method == "unlocked") {
         refreshStatus();
+    } else if (method == "vaults_changed") {
+        loadVaults();
+        loadItems();
+        if (!m_members.isEmpty())
+            loadMembers(m_members.value("vault_id").toString());
     } else if (method == "synced") {
         // The worst state of any account wins: outdated > error > offline.
         QString state = "idle";
@@ -164,6 +175,10 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
             m_lastSync = QDateTime::currentMSecsSinceEpoch();
         emit syncChanged();
         loadItems();
+        // A sync can bring new shared vaults, removals and promotions.
+        loadVaults();
+        loadPendingShares();
+        refreshStatus();
     } else if (method == "prompt") {
         m_prompt = params.toObject().toVariantMap();
         emit promptChanged();
@@ -183,6 +198,7 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
 void Backend::reloadAll() {
     loadVaults();
     loadItems();
+    loadPendingShares();
 }
 
 void Backend::loadVaults() {
@@ -637,5 +653,122 @@ void Backend::loadIntegrity() {
     call("integrity", QJsonValue(), [this](const QJsonValue &r) {
         m_integrity = r.toArray().toVariantList();
         emit integrityChanged();
+    });
+}
+
+// ---- Shared vaults ----
+
+QVariantMap Backend::vaultById(const QString &vaultId) const {
+    for (const auto &v : m_vaults) {
+        const QVariantMap m = v.toMap();
+        if (m.value("vault_id").toString() == vaultId)
+            return m;
+    }
+    return {};
+}
+
+void Backend::createVault(const QString &name) {
+    setBusy(true);
+    m_daemon->call("vault.create", QJsonObject{{"name", name}}, [this](const QJsonValue &r, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            setError(error);
+            return;
+        }
+        const QString id = r.toObject().value("vault_id").toString();
+        loadVaults();
+        emit vaultCreated(id);
+    });
+}
+
+void Backend::renameVault(const QString &vaultId, const QString &name) {
+    call("vault.rename", QJsonObject{{"vault", vaultId}, {"name", name}}, [this](const QJsonValue &) { loadVaults(); });
+}
+
+void Backend::loadMembers(const QString &vaultId) {
+    call("vault.members", QJsonObject{{"vault", vaultId}}, [this](const QJsonValue &r) {
+        m_members = r.toObject().toVariantMap();
+        emit membersChanged();
+    });
+}
+
+void Backend::shareVault(const QString &vaultId, const QString &email, const QString &permission,
+                         const QString &fingerprint) {
+    QJsonObject params{{"vault", vaultId}, {"email", email}, {"permission", permission}};
+    if (!fingerprint.isEmpty())
+        params.insert("fingerprint", fingerprint);
+    setBusy(true);
+    m_daemon->call("vault.share", params, [this, vaultId](const QJsonValue &r, const QString &error, int code) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            // -32009: the server presented another key for an account already checked.
+            emit shareFailed(error, code == -32009);
+            return;
+        }
+        const QJsonObject o = r.toObject();
+        if (o.value("needs_confirmation").toBool()) {
+            emit shareNeedsConfirmation(o.value("email").toString(), o.value("fingerprint").toString());
+            return;
+        }
+        emit shared(o.value("email").toString());
+        loadMembers(vaultId);
+        loadVaults();
+    });
+}
+
+void Backend::setMemberPermission(const QString &vaultId, const QString &accountId, const QString &permission) {
+    call("vault.set_permission", QJsonObject{{"vault", vaultId}, {"account_id", accountId}, {"permission", permission}},
+         [this, vaultId](const QJsonValue &) { loadMembers(vaultId); });
+}
+
+void Backend::removeMember(const QString &vaultId, const QString &accountId) {
+    setBusy(true);
+    m_daemon->call("vault.remove_member", QJsonObject{{"vault", vaultId}, {"account_id", accountId}},
+                   [this, vaultId](const QJsonValue &, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           setError(error);
+                           return;
+                       }
+                       loadMembers(vaultId);
+                       loadVaults();
+                   });
+}
+
+void Backend::loadPendingShares() {
+    if (m_locked)
+        return;
+    m_daemon->call("shares.pending", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        // Offline is not an error here: the list just stays as it was.
+        if (!error.isEmpty())
+            return;
+        m_pendingShares = r.toArray().toVariantList();
+        emit pendingSharesChanged();
+    });
+}
+
+void Backend::acceptShare(const QString &vaultId, const QString &fingerprint) {
+    setBusy(true);
+    m_daemon->call("shares.accept", QJsonObject{{"vault_id", vaultId}, {"fingerprint", fingerprint}},
+                   [this](const QJsonValue &, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           setError(error);
+                           return;
+                       }
+                       loadPendingShares();
+                       loadVaults();
+                       loadItems();
+                   });
+}
+
+void Backend::dismissPromotion(const QString &vaultId, qint64 seq) {
+    call("promotion.dismiss", QJsonObject{{"vault", vaultId}, {"seq", seq}}, [this](const QJsonValue &) { refreshStatus(); });
+}
+
+void Backend::loadOwnFingerprint() {
+    call("account.fingerprint", QJsonValue(), [this](const QJsonValue &r) {
+        m_ownFingerprint = r.toObject().value("fingerprint").toString();
+        emit membersChanged();
     });
 }

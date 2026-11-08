@@ -137,8 +137,8 @@ use omapasswd_core::vault::grants::VaultGrant;
 use omapasswd_core::vault::itemlog::{ItemEntry, envelope_hash};
 use omapasswd_core::vault::members::{MemberEntry, MemberOp};
 use omapasswd_proto::api::{
-    AppendMemberEntry, CreateVaultRequest, EncodedBytes, GrantList, ItemRecord, ItemRecords, LogHead, MemberEntries,
-    NewVault, PutGrant, VaultSummary,
+    AppendMemberEntry, CreateVaultRequest, EncodedBytes, GrantList, ItemRecord, ItemRecords, LogHead, MemberChanges,
+    MemberEntries, NewVault, PutGrant, VaultSummary,
 };
 use serde::Deserialize;
 
@@ -290,26 +290,77 @@ pub async fn append_member(
     Path(vault_id): Path<String>,
     Json(body): Json<AppendMemberEntry>,
 ) -> ApiResult<StatusCode> {
-    let entry: MemberEntry =
-        serde_json::from_slice(&body.entry).map_err(|_| ApiError::BadRequest("entrada inválida".into()))?;
-    if entry.vault_id != vault_id || entry.author != auth.account_id {
-        return Err(ApiError::BadRequest("entrada de outro cofre ou autor".into()));
+    let mut client = state.pool.get().await?;
+    let tx = client.transaction().await?;
+    lock_vault(&tx, &vault_id).await?;
+    let seq = apply_member_entry(&tx, &vault_id, &auth.account_id, &body.entry).await?;
+    tx.commit().await?;
+    crate::events::notify(&state, &vault_id, "members", seq);
+    Ok(StatusCode::CREATED)
+}
+
+/// `POST /v1/vaults/{vault}/changes`: várias entradas do log de membros e as
+/// entregas que dependem delas, numa transação só. Remover um membro e
+/// rotacionar a época, por exemplo, entram juntos ou não entram.
+pub async fn apply_changes(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(vault_id): Path<String>,
+    Json(body): Json<MemberChanges>,
+) -> ApiResult<StatusCode> {
+    if body.entries.len() > 64 || body.grants.len() > 256 {
+        return Err(ApiError::BadRequest("mudanças demais de uma vez".into()));
     }
     let mut client = state.pool.get().await?;
     let tx = client.transaction().await?;
-    // Trava o cofre para serializar escritas concorrentes no log.
-    tx.query_opt("SELECT 1 FROM vaults WHERE vault_id = $1 FOR UPDATE", &[&vault_id]).await?;
-    let need = if matches!(entry.op, MemberOp::PromoteOnOrphan) { Permission::Write } else { Permission::Manage };
-    require(&tx, &vault_id, &auth.account_id, need).await?;
-    let current = head(&tx, "member_log", &vault_id).await?;
+    lock_vault(&tx, &vault_id).await?;
+    let mut last = None;
+    for e in &body.entries {
+        last = Some(apply_member_entry(&tx, &vault_id, &auth.account_id, &e.0).await?);
+    }
+    for g in &body.grants {
+        insert_grant(&tx, &vault_id, &auth.account_id, &g.0).await?;
+    }
+    tx.commit().await?;
+    if let Some(seq) = last {
+        crate::events::notify(&state, &vault_id, "members", seq);
+    }
+    Ok(StatusCode::CREATED)
+}
+
+/// Trava o cofre para serializar escritas concorrentes nos logs.
+async fn lock_vault(client: &impl GenericClient, vault_id: &str) -> ApiResult<()> {
+    client.query_opt("SELECT 1 FROM vaults WHERE vault_id = $1 FOR UPDATE", &[&vault_id]).await?;
+    Ok(())
+}
+
+/// Confere e grava uma entrada do log de membros; devolve a sequência dela.
+async fn apply_member_entry(tx: &impl GenericClient, vault_id: &str, account_id: &str, bytes: &[u8]) -> ApiResult<u64> {
+    let entry: MemberEntry =
+        serde_json::from_slice(bytes).map_err(|_| ApiError::BadRequest("entrada inválida".into()))?;
+    if entry.vault_id != vault_id || entry.author != account_id {
+        return Err(ApiError::BadRequest("entrada de outro cofre ou autor".into()));
+    }
+    let need =
+        if matches!(entry.op, MemberOp::PromoteOnOrphan { .. }) { Permission::Write } else { Permission::Manage };
+    require(tx, vault_id, account_id, need).await?;
+    let current = head(tx, "member_log", vault_id).await?;
     let expected_seq = current.as_ref().map(|h| h.seq + 1).unwrap_or(0);
     let expected_prev = current.as_ref().map(|h| h.hash.clone()).unwrap_or_else(|| vec![0; 32]);
     if entry.seq != expected_seq || entry.prev_hash.as_slice() != expected_prev.as_slice() {
         return Err(ApiError::HeadConflict(current));
     }
+    // A mudança vale a partir da cabeça do log de itens que o autor declarou.
+    // Se outra escrita de item entrou nesse meio tempo, ela ficaria do lado
+    // errado da mudança (um ex-membro escrevendo depois da remoção, ou um item
+    // na época antiga depois da rotação) e os clientes a rejeitariam.
+    let items_head = head(tx, "item_log", vault_id).await?.map(|h| h.seq).unwrap_or(0);
+    if entry.item_head_seq != items_head {
+        return Err(ApiError::Conflict("o log de itens mudou; sincronize e tente de novo".into()));
+    }
     tx.execute(
         "INSERT INTO member_log (vault_id, seq, entry, hash) VALUES ($1, $2, $3, $4)",
-        &[&vault_id, &(entry.seq as i64), &body.entry, &entry.hash().to_vec()],
+        &[&vault_id, &(entry.seq as i64), &bytes, &entry.hash().to_vec()],
     )
     .await?;
     match &entry.op {
@@ -327,6 +378,9 @@ pub async fn append_member(
         MemberOp::RemoveMember { account_id } => {
             tx.execute("DELETE FROM vault_members WHERE vault_id = $1 AND account_id = $2", &[&vault_id, account_id])
                 .await?;
+            // As entregas antigas não servem mais a ele; a época nova não terá entrega.
+            tx.execute("DELETE FROM vault_grants WHERE vault_id = $1 AND recipient = $2", &[&vault_id, account_id])
+                .await?;
         }
         MemberOp::SetPermission { account_id, permission } => {
             tx.execute(
@@ -335,18 +389,38 @@ pub async fn append_member(
             )
             .await?;
         }
-        MemberOp::PromoteOnOrphan => {
+        MemberOp::PromoteOnOrphan { .. } => {
+            let managers = tx
+                .query_one(
+                    "SELECT count(*) FROM vault_members WHERE vault_id = $1 AND permission = 'manage'",
+                    &[&vault_id],
+                )
+                .await?
+                .get::<_, i64>(0);
+            if managers > 0 {
+                return Err(ApiError::Forbidden);
+            }
             tx.execute(
                 "UPDATE vault_members SET permission = 'manage' WHERE vault_id = $1 AND account_id = $2",
-                &[&vault_id, &auth.account_id],
+                &[&vault_id, &account_id],
             )
             .await?;
         }
-        MemberOp::RotateEpoch { .. } | MemberOp::Create { .. } => {}
+        MemberOp::RotateEpoch { epoch, .. } => {
+            let n = tx
+                .execute(
+                    "UPDATE vaults SET epoch = $2 WHERE vault_id = $1 AND epoch = $2 - 1",
+                    &[&vault_id, &(*epoch as i32)],
+                )
+                .await?;
+            if n != 1 {
+                return Err(ApiError::BadRequest("época fora de ordem".into()));
+            }
+        }
+        MemberOp::Rename { .. } => {}
+        MemberOp::Create { .. } => return Err(ApiError::BadRequest("criação repetida".into())),
     }
-    tx.commit().await?;
-    crate::events::notify(&state, &vault_id, "members", entry.seq);
-    Ok(StatusCode::CREATED)
+    Ok(entry.seq)
 }
 
 /// Cabeça atual assinada com a chave de identidade (cofre sem itens: seq 0, hash zero).
@@ -391,21 +465,40 @@ pub async fn put_grant(
     Path(vault_id): Path<String>,
     Json(body): Json<PutGrant>,
 ) -> ApiResult<StatusCode> {
+    let client = state.pool.get().await?;
+    insert_grant(&client, &vault_id, &auth.account_id, &body.grant).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Grava uma entrega, só de um gerente, para um membro atual e na época
+/// vigente: entregar a época antiga a um ex-membro, ou a quem não está no log,
+/// não tem uso legítimo.
+async fn insert_grant(client: &impl GenericClient, vault_id: &str, account_id: &str, bytes: &[u8]) -> ApiResult<()> {
     let grant: VaultGrant =
-        serde_json::from_slice(&body.grant).map_err(|_| ApiError::BadRequest("entrega inválida".into()))?;
-    if grant.vault_id != vault_id || grant.granter != auth.account_id {
+        serde_json::from_slice(bytes).map_err(|_| ApiError::BadRequest("entrega inválida".into()))?;
+    if grant.vault_id != vault_id || grant.granter != account_id {
         return Err(ApiError::BadRequest("entrega de outro cofre ou concedente".into()));
     }
-    let client = state.pool.get().await?;
-    require(&client, &vault_id, &auth.account_id, Permission::Manage).await?;
+    require(client, vault_id, account_id, Permission::Manage).await?;
+    let ok = client
+        .query_opt(
+            "SELECT 1 FROM vaults v JOIN vault_members m ON m.vault_id = v.vault_id
+             WHERE v.vault_id = $1 AND m.account_id = $2 AND v.epoch = $3",
+            &[&vault_id, &grant.recipient, &(grant.epoch as i32)],
+        )
+        .await?
+        .is_some();
+    if !ok {
+        return Err(ApiError::BadRequest("entrega para quem não é membro ou para época encerrada".into()));
+    }
     client
         .execute(
             "INSERT INTO vault_grants (vault_id, epoch, recipient, grant_data) VALUES ($1, $2, $3, $4)
              ON CONFLICT (vault_id, epoch, recipient) DO UPDATE SET grant_data = excluded.grant_data",
-            &[&vault_id, &(grant.epoch as i32), &grant.recipient, &body.grant],
+            &[&vault_id, &(grant.epoch as i32), &grant.recipient, &bytes],
         )
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// `GET /v1/vaults/{vault}/items?since=N`
@@ -453,8 +546,12 @@ pub async fn append_item(
     }
     let mut client = state.pool.get().await?;
     let tx = client.transaction().await?;
-    tx.query_opt("SELECT 1 FROM vaults WHERE vault_id = $1 FOR UPDATE", &[&vault_id]).await?;
+    let epoch = tx.query_opt("SELECT epoch FROM vaults WHERE vault_id = $1 FOR UPDATE", &[&vault_id]).await?;
     require(&tx, &vault_id, &auth.account_id, Permission::Write).await?;
+    let epoch = epoch.ok_or(ApiError::NotFound)?.get::<_, i32>(0) as u32;
+    if entry.epoch != epoch {
+        return Err(ApiError::EpochConflict(epoch));
+    }
     let current = head(&tx, "item_log", &vault_id).await?;
     let expected_seq = current.as_ref().map(|h| h.seq + 1).unwrap_or(1);
     let expected_prev = current.as_ref().map(|h| h.hash.clone()).unwrap_or_else(|| vec![0; 32]);

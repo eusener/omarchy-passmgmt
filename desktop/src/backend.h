@@ -44,6 +44,10 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
+    Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
+    Q_PROPERTY(QVariantList pendingShares READ pendingShares NOTIFY pendingSharesChanged)
+    Q_PROPERTY(QVariantList promotions READ promotions NOTIFY stateChanged)
+    Q_PROPERTY(QString ownFingerprint READ ownFingerprint NOTIFY membersChanged)
 
 public:
     explicit Backend(DaemonClient *daemon, QObject *parent = nullptr);
@@ -127,6 +131,24 @@ public:
     Q_INVOKABLE void saveSettings(const QVariantMap &settings);
     Q_INVOKABLE void loadIntegrity();
 
+    // Shared vaults.
+    QVariantMap members() const { return m_members; }
+    QVariantList pendingShares() const { return m_pendingShares; }
+    QVariantList promotions() const { return m_promotions; }
+    QString ownFingerprint() const { return m_ownFingerprint; }
+    Q_INVOKABLE void loadOwnFingerprint();
+    Q_INVOKABLE QVariantMap vaultById(const QString &vaultId) const;
+    Q_INVOKABLE void createVault(const QString &name);
+    Q_INVOKABLE void renameVault(const QString &vaultId, const QString &name);
+    Q_INVOKABLE void loadMembers(const QString &vaultId);
+    Q_INVOKABLE void shareVault(const QString &vaultId, const QString &email, const QString &permission,
+                                const QString &fingerprint);
+    Q_INVOKABLE void setMemberPermission(const QString &vaultId, const QString &accountId, const QString &permission);
+    Q_INVOKABLE void removeMember(const QString &vaultId, const QString &accountId);
+    Q_INVOKABLE void loadPendingShares();
+    Q_INVOKABLE void acceptShare(const QString &vaultId, const QString &fingerprint);
+    Q_INVOKABLE void dismissPromotion(const QString &vaultId, qint64 seq);
+
 signals:
     void connectedChanged();
     void stateChanged();
@@ -154,6 +176,12 @@ signals:
     void pairingJoined(const QString &pairingId, const QString &email, const QString &server);
     void kitSaved(const QString &path);
     void deviceRevoked(bool offerCompromisedFlow);
+    void membersChanged();
+    void pendingSharesChanged();
+    void vaultCreated(const QString &vaultId);
+    void shareNeedsConfirmation(const QString &email, const QString &fingerprint);
+    void shared(const QString &email);
+    void shareFailed(const QString &message, bool keyChanged);
 
 private:
     void onNotification(const QString &method, const QJsonValue &params);
@@ -199,5 +227,9 @@ private:
     QVariantList m_devices;
     QVariantMap m_settings;
     QVariantList m_integrity;
+    QVariantMap m_members;
+    QVariantList m_pendingShares;
+    QVariantList m_promotions;
+    QString m_ownFingerprint;
     FilePicker *m_picker = nullptr;
 };

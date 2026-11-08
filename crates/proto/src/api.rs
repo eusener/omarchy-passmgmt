@@ -324,3 +324,46 @@ pub struct CheckpointBody {
     #[serde(with = "crate::b64")]
     pub checkpoint: Vec<u8>,
 }
+
+/// `POST /v1/accounts/lookup`: chaves públicas de contas do servidor, por
+/// e-mail (para compartilhar) ou por id (para mostrar membros e saber se um
+/// gerente ainda existe). Contas inexistentes simplesmente não aparecem.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountLookup {
+    #[serde(default)]
+    pub emails: Vec<String>,
+    #[serde(default)]
+    pub account_ids: Vec<String>,
+}
+
+/// Uma conta encontrada. O cliente nunca confia nestas chaves sem conferir a
+/// impressão digital ou compará-las com as que já fixou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPublic {
+    pub account_id: String,
+    pub email: String,
+    /// `AccountPublicKeys::to_bytes`.
+    #[serde(with = "crate::b64")]
+    pub public_keys: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountLookupResponse {
+    pub accounts: Vec<AccountPublic>,
+}
+
+/// 409 de `POST /v1/vaults/{id}/items` quando a entrada usa uma época que já
+/// foi encerrada: o cliente recifra na época atual e tenta de novo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpochConflict {
+    pub error: String,
+    pub epoch: u32,
+}
+
+/// `POST /v1/vaults/{id}/changes`: entradas do log de membros (`MemberEntry`
+/// em JSON) e entregas (`VaultGrant` em JSON), aplicadas juntas.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberChanges {
+    pub entries: Vec<EncodedBytes>,
+    pub grants: Vec<EncodedBytes>,
+}

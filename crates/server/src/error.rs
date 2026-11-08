@@ -30,6 +30,9 @@ pub enum ApiError {
     /// A cabeça do log mudou: devolve a atual para o cliente refazer.
     #[error("a cabeça do log mudou")]
     HeadConflict(Option<omapasswd_proto::api::LogHead>),
+    /// A entrada usa uma época encerrada: devolve a vigente.
+    #[error("a época {0} já foi encerrada")]
+    EpochConflict(u32),
     #[error("erro interno")]
     Internal(String),
 }
@@ -47,6 +50,7 @@ impl ApiError {
             ApiError::InvalidInvite => (StatusCode::FORBIDDEN, "invalid_invite"),
             ApiError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             ApiError::HeadConflict(_) => (StatusCode::CONFLICT, "head_conflict"),
+            ApiError::EpochConflict(_) => (StatusCode::CONFLICT, "epoch_conflict"),
             ApiError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -57,6 +61,10 @@ impl IntoResponse for ApiError {
         let (status, code) = self.parts();
         if let ApiError::HeadConflict(head) = self {
             let body = omapasswd_proto::api::HeadConflict { error: code.to_owned(), head };
+            return (status, Json(body)).into_response();
+        }
+        if let ApiError::EpochConflict(epoch) = self {
+            let body = omapasswd_proto::api::EpochConflict { error: code.to_owned(), epoch };
             return (status, Json(body)).into_response();
         }
         if let ApiError::Internal(detail) = &self {

@@ -13,11 +13,13 @@ class FakeDaemon : public DaemonClient {
 public:
     QHash<QString, QJsonValue> results;
     QHash<QString, QString> errors;
+    // Error code per method; the default is -32005 (UNLOCK_FAILED).
+    QHash<QString, int> errorCodes;
     QList<QPair<QString, QJsonValue>> calls;
 
     void call(const QString &method, const QJsonValue &params, Callback callback) override {
         calls.append({method, params});
-        callback(results.value(method), errors.value(method), errors.contains(method) ? -32005 : 0);
+        callback(results.value(method), errors.value(method), errors.contains(method) ? errorCodes.value(method, -32005) : 0);
     }
     bool isConnected() const override { return true; }
     void notify(const QString &method, const QJsonValue &params = {}) { emit notification(method, params); }

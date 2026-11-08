@@ -16,12 +16,14 @@
 //! Qualquer falha de integridade congela o cofre (sem leitura nem escrita de
 //! sync) e é devolvida para o app alertar o usuário.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use omapasswd_proto::api::{
-    CheckpointBody, GrantList, HeadConflict, ItemRecord, ItemRecords, MemberEntries, VaultSummary,
+    AccountLookup, AccountLookupResponse, AccountPublic, CheckpointBody, CreateVaultRequest, EncodedBytes, GrantList,
+    HeadConflict, ItemRecord, ItemRecords, MemberChanges, MemberEntries, NewVault, VaultSummary,
 };
 
+use crate::crypto::SymmetricKey;
 use crate::crypto::kem::XWingSecretKey;
 use crate::crypto::sign::{SigningPublicKey, SigningSecretKey};
 use crate::vault::cache::{Cursor, StoredItem};
@@ -29,8 +31,9 @@ use crate::vault::checkpoint::{CHECKPOINT_EVERY, Checkpoint, verify_from_checkpo
 use crate::vault::grants::{VaultGrant, unwind_epochs};
 use crate::vault::item::{self, Timestamp};
 use crate::vault::itemlog::{ItemChange, ItemEntry, ItemLogVerifier};
-use crate::vault::members::{LogError, MemberEntry, MemberLog};
+use crate::vault::members::{LogError, MemberEntry, MemberLog, MemberOp, Permission};
 use crate::vault::merge;
+use crate::vault::sharing::{Contacts, Draft, ShareError, Signed};
 use crate::vault::store::{StoreError, VaultStore};
 
 /// Erros de sincronização.
@@ -49,6 +52,24 @@ pub enum SyncError {
     /// O servidor exige um cliente mais novo: o app continua offline e não envia nada.
     #[error("atualize o omapasswd para sincronizar (o servidor exige a versão {required})")]
     ClientOutdated { required: String },
+    /// O cofre foi criado por uma conta cujas chaves o usuário ainda não
+    /// conferiu: fica de fora até ele aceitar o compartilhamento.
+    #[error("cofre {vault} compartilhado por uma conta ainda não conferida")]
+    UnknownCreator { vault: String, creator: String },
+    #[error(transparent)]
+    Share(#[from] ShareError),
+}
+
+const CONTACTS_META: &str = "contacts";
+
+/// Contas fixadas (chaves conferidas pelo usuário), guardadas no cache.
+pub fn load_contacts(store: &VaultStore) -> Contacts {
+    store.cache().meta(CONTACTS_META).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_contacts(store: &VaultStore, contacts: &Contacts) -> Result<(), SyncError> {
+    store.cache().set_meta(CONTACTS_META, &serde_json::to_vec(contacts).expect("serializa"))?;
+    Ok(())
 }
 
 /// Versão deste cliente.
@@ -97,6 +118,14 @@ impl Api {
     async fn post<B: serde::Serialize>(&self, path: &str, body: &B) -> Result<reqwest::Response, SyncError> {
         Ok(self.http.post(format!("{}{path}", self.base)).bearer_auth(&self.token).json(body).send().await?)
     }
+
+    /// Chaves públicas de contas do servidor, por e-mail ou id.
+    pub async fn lookup(&self, emails: &[String], account_ids: &[String]) -> Result<Vec<AccountPublic>, SyncError> {
+        let body = AccountLookup { emails: emails.to_vec(), account_ids: account_ids.to_vec() };
+        let r = check(self.post("/v1/accounts/lookup", &body).await?).await?;
+        let r: AccountLookupResponse = r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?;
+        Ok(r.accounts)
+    }
 }
 
 async fn check(r: reqwest::Response) -> Result<reqwest::Response, SyncError> {
@@ -114,6 +143,27 @@ pub struct SyncReport {
     pub pulled: usize,
     pub pushed: usize,
     pub conflicts: usize,
+    /// Cofres compartilhados por contas ainda não conferidas.
+    pub pending_shares: Vec<PendingShare>,
+    /// Promoções em cofres órfãos vistas nesta rodada (inclusive a própria).
+    pub promotions: Vec<Promotion>,
+    /// Cofres que o servidor não lista mais (a conta foi removida deles).
+    pub removed_vaults: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingShare {
+    pub vault_id: String,
+    pub creator: String,
+}
+
+/// Um membro que se promoveu a gerente porque os gerentes foram apagados.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Promotion {
+    pub vault_id: String,
+    pub seq: u64,
+    pub account_id: String,
+    pub departed: Vec<String>,
 }
 
 struct VaultState {
@@ -134,6 +184,7 @@ pub struct Syncer {
     pub checkpoint_every: u64,
     /// Chave de identidade do servidor fixada: exige cabeças assinadas.
     server_key: Option<SigningPublicKey>,
+    promotions: Vec<Promotion>,
 }
 
 const MEMBERS_LOG: &str = "members";
@@ -148,8 +199,8 @@ pub fn restore_keys(
     account_id: &str,
     sign: &SigningPublicKey,
     kem: &XWingSecretKey,
-    contacts: &HashMap<String, SigningPublicKey>,
 ) -> Result<Vec<String>, SyncError> {
+    let contacts = load_contacts(store);
     let mut opened = Vec::new();
     for v in store.cache().vaults()? {
         if v.frozen {
@@ -165,9 +216,13 @@ pub fn restore_keys(
             continue;
         }
         let known = |id: &str| {
-            if id == account_id { Some(sign.clone()) } else { contacts.get(id).cloned() }
+            if id == account_id { Some(sign.clone()) } else { contacts.sign_key(id) }
         };
-        let log = MemberLog::verify(&entries, known).map_err(|e| integrity(&v.vault_id, e))?;
+        let Ok(log) = MemberLog::verify(&entries, known) else {
+            // Um cofre de criador não conferido nunca chega ao cache; qualquer
+            // outra falha já congelou o cofre no sync que a encontrou.
+            continue;
+        };
         let mut best: Option<(u32, crate::crypto::SymmetricKey)> = None;
         for (_, bytes) in store.cache().log_entries_from(&v.vault_id, GRANTS_LOG, 0)? {
             let Ok(grant) = serde_json::from_slice::<VaultGrant>(&bytes) else {
@@ -191,6 +246,25 @@ pub fn restore_keys(
     Ok(opened)
 }
 
+/// O log de membros de um cofre como está no cache, verificado de novo (sem
+/// rede). Serve para mostrar membros e permissões sem esperar um sync.
+pub fn cached_members(
+    store: &VaultStore,
+    vault_id: &str,
+    account_id: &str,
+    sign: &SigningPublicKey,
+) -> Option<MemberLog> {
+    let contacts = load_contacts(store);
+    let entries: Vec<MemberEntry> = store
+        .cache()
+        .log_entries_from(vault_id, MEMBERS_LOG, 0)
+        .ok()?
+        .into_iter()
+        .filter_map(|(_, b)| serde_json::from_slice(&b).ok())
+        .collect();
+    MemberLog::verify(&entries, |id| if id == account_id { Some(sign.clone()) } else { contacts.sign_key(id) }).ok()
+}
+
 impl Syncer {
     pub fn new(api: Api, account_id: &str, sign: SigningSecretKey, kem: XWingSecretKey) -> Self {
         Self {
@@ -202,7 +276,17 @@ impl Syncer {
             vaults: HashMap::new(),
             checkpoint_every: CHECKPOINT_EVERY,
             server_key: None,
+            promotions: Vec::new(),
         }
+    }
+
+    pub fn api(&self) -> &Api {
+        &self.api
+    }
+
+    /// O log de membros verificado de um cofre (depois de um sync).
+    pub fn members(&self, vault_id: &str) -> Option<&MemberLog> {
+        self.vaults.get(vault_id).map(|v| &v.members)
     }
 
     /// Fixa a chave de identidade do servidor: a partir daí toda resposta de
@@ -241,8 +325,14 @@ impl Syncer {
         if version_lt(CLIENT_VERSION, &info.min_client_version) {
             return Err(SyncError::ClientOutdated { required: info.min_client_version });
         }
+        for (id, c) in load_contacts(store).by_id {
+            if let Ok(k) = c.keys() {
+                self.contacts.insert(id, k.sign);
+            }
+        }
         let summaries: Vec<VaultSummary> = self.api.get("/v1/vaults").await?;
         let mut report = SyncReport::default();
+        self.forget_unlisted(store, &summaries, &mut report)?;
         for s in &summaries {
             if store.cache().vault(&s.vault_id).is_ok_and(|v| v.frozen) {
                 continue;
@@ -252,10 +342,44 @@ impl Syncer {
                     freeze(store, &vault)?;
                     return Err(SyncError::Integrity { vault, reason });
                 }
+                Err(SyncError::UnknownCreator { vault, creator }) => {
+                    report.pending_shares.push(PendingShare { vault_id: vault, creator });
+                }
                 other => other?,
             }
         }
+        report.promotions = std::mem::take(&mut self.promotions);
         Ok(report)
+    }
+
+    /// Apaga do cache os cofres que o servidor não lista mais: quem foi
+    /// removido deixa de receber o cofre. Cofres criados pela própria conta
+    /// ficam, porque um servidor que os escondesse não pode apagar a cópia local.
+    fn forget_unlisted(
+        &mut self,
+        store: &mut VaultStore,
+        summaries: &[VaultSummary],
+        report: &mut SyncReport,
+    ) -> Result<(), SyncError> {
+        let listed: HashSet<&str> = summaries.iter().map(|s| s.vault_id.as_str()).collect();
+        for v in store.cache().vaults()? {
+            if listed.contains(v.vault_id.as_str()) {
+                continue;
+            }
+            let creator = store
+                .cache()
+                .log_entries_from(&v.vault_id, MEMBERS_LOG, 0)?
+                .first()
+                .and_then(|(_, b)| serde_json::from_slice::<MemberEntry>(b).ok())
+                .map(|e| e.author);
+            if creator.as_deref() == Some(self.account_id.as_str()) {
+                continue;
+            }
+            store.delete_vault(&v.vault_id)?;
+            self.vaults.remove(&v.vault_id);
+            report.removed_vaults.push(v.vault_id);
+        }
+        Ok(())
     }
 
     async fn sync_vault(
@@ -268,6 +392,7 @@ impl Syncer {
         let vault_id = summary.vault_id.as_str();
         self.sync_members(store, vault_id).await?;
         self.sync_keys(store, vault_id, now).await?;
+        self.promote_if_orphan(store, vault_id, now).await?;
         let state = self.vaults.get(vault_id).expect("membros sincronizados");
         let head_hash = summary.items.as_ref().map(|h| h.hash.as_slice());
         let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
@@ -296,7 +421,15 @@ impl Syncer {
             .map(|b| serde_json::from_slice(&b.0).map_err(|e| SyncError::Invalid(e.to_string())))
             .collect::<Result<_, _>>()?;
         all.extend(fresh.iter().cloned());
-        let log = MemberLog::verify(&all, |id| self.known_key(id)).map_err(|e: LogError| integrity(vault_id, e))?;
+        let log = match MemberLog::verify(&all, |id| self.known_key(id)) {
+            Ok(log) => log,
+            Err(LogError::UnknownCreator) if fresh.len() == all.len() => {
+                let creator = all.first().map(|e| e.author.clone()).unwrap_or_default();
+                return Err(SyncError::UnknownCreator { vault: vault_id.to_owned(), creator });
+            }
+            Err(e) => return Err(integrity(vault_id, e)),
+        };
+        self.check_promotions(vault_id, &fresh).await?;
         if let Some(key) = &self.server_key {
             let head = check_server_head(
                 fresh_head.as_ref(),
@@ -358,6 +491,201 @@ impl Syncer {
         }
         for (e, k) in keys {
             store.add_vault_key(vault_id, e, k);
+        }
+        if let Some((_, name)) = &state.members.current().name {
+            store.set_vault_name_envelope(vault_id, name)?;
+        }
+        Ok(())
+    }
+
+    /// Uma promoção em cofre órfão só vale se os gerentes que ela tira do
+    /// cofre de fato não existem mais. Se algum ainda existe, o servidor
+    /// mentiu para quem se promoveu, e o cofre congela com alerta.
+    async fn check_promotions(&mut self, vault_id: &str, fresh: &[MemberEntry]) -> Result<(), SyncError> {
+        for e in fresh {
+            let MemberOp::PromoteOnOrphan { departed } = &e.op else { continue };
+            if !departed.is_empty() {
+                let alive = self.api.lookup(&[], departed).await?;
+                if let Some(a) = alive.iter().find(|a| departed.contains(&a.account_id)) {
+                    return Err(integrity(
+                        vault_id,
+                        format!("{} se promoveu a gerente, mas o gerente {} ainda existe", e.author, a.email),
+                    ));
+                }
+            }
+            self.promotions.push(Promotion {
+                vault_id: vault_id.to_owned(),
+                seq: e.seq,
+                account_id: e.author.clone(),
+                departed: departed.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Sem gerente ativo (todos apagados no servidor), o membro de escrita
+    /// mais antigo se promove e rotaciona a chave na mesma hora.
+    async fn promote_if_orphan(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+    ) -> Result<(), SyncError> {
+        let cur = self.vaults[vault_id].members.current().clone();
+        match cur.permission(&self.account_id) {
+            Some(Permission::Write) => {}
+            _ => return Ok(()),
+        }
+        let managers: Vec<String> = cur.managers().cloned().collect();
+        if !managers.is_empty() {
+            let alive = self.api.lookup(&[], &managers).await?;
+            if alive.iter().any(|a| managers.contains(&a.account_id)) {
+                return Ok(());
+            }
+        }
+        let mut after = cur.clone();
+        for m in &managers {
+            after.members.remove(m);
+        }
+        if after.oldest_writer() != Some(&self.account_id) {
+            return Ok(());
+        }
+        // A promoção entra no relatório quando o log é relido (`check_promotions`).
+        self.change(store, vault_id, now, move |d, key| {
+            d.promote_on_orphan(managers.clone())?.rotate(key)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Monta, assina e envia uma mudança de membros sobre o estado mais
+    /// recente do cofre. Se o servidor recusar por concorrência (outra
+    /// mudança ou um item novo entrou), sincroniza o cofre e monta de novo.
+    pub async fn change<F>(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+        build: F,
+    ) -> Result<(), SyncError>
+    where
+        F: Fn(&mut Draft, &SymmetricKey) -> Result<(), ShareError>,
+    {
+        for attempt in 0..4 {
+            if attempt > 0 || !self.vaults.contains_key(vault_id) {
+                self.sync_members(store, vault_id).await?;
+                self.sync_keys(store, vault_id, now).await?;
+                let mut ignored = SyncReport::default();
+                self.pull_items(store, vault_id, now, &mut ignored).await?;
+            }
+            let state = &self.vaults[vault_id];
+            let key = store.current_key(vault_id)?.1.clone();
+            let mut draft = Draft::new(&state.members, &self.account_id, &self.sign, now, state.verifier.head_seq);
+            build(&mut draft, &key)?;
+            let signed = draft.finish();
+            if self.send_changes(vault_id, &signed).await? {
+                if let Some((epoch, key)) = signed.new_key {
+                    store.add_vault_key(vault_id, epoch, key);
+                }
+                self.sync_members(store, vault_id).await?;
+                self.sync_keys(store, vault_id, now).await?;
+                return Ok(());
+            }
+        }
+        Err(SyncError::Invalid("o cofre mudou várias vezes seguidas; tente de novo".into()))
+    }
+
+    /// Envia as mudanças; `false` se o servidor recusou por concorrência.
+    async fn send_changes(&self, vault_id: &str, signed: &Signed) -> Result<bool, SyncError> {
+        let body = MemberChanges {
+            entries: signed.entries.iter().map(|e| EncodedBytes(serde_json::to_vec(e).expect("serializa"))).collect(),
+            grants: signed.grants.iter().map(|g| EncodedBytes(serde_json::to_vec(g).expect("serializa"))).collect(),
+        };
+        let r = self.api.post(&format!("/v1/vaults/{vault_id}/changes"), &body).await?;
+        if r.status().as_u16() == 409 {
+            return Ok(false);
+        }
+        check(r).await?;
+        Ok(true)
+    }
+
+    /// Cria um cofre: entrada de criação e entrega da época 0 assinadas pela
+    /// conta, e o nome no log. Devolve o id.
+    pub async fn create_vault(
+        &mut self,
+        store: &mut VaultStore,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<String, SyncError> {
+        let vault_id = crate::crypto::account::new_id().map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let key = SymmetricKey::generate().map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let me = self.account_id.clone();
+        let genesis = MemberEntry::sign(
+            &self.sign,
+            &vault_id,
+            0,
+            [0; 32],
+            &me,
+            now,
+            0,
+            MemberOp::Create {
+                sign_key: self.sign.public_key().as_bytes().to_vec(),
+                kem_key: self.kem.public_key().as_bytes().to_vec(),
+            },
+        )
+        .map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let grant = VaultGrant::issue(&self.sign, &me, &me, &self.kem.public_key(), &vault_id, 0, &key)
+            .map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let body = CreateVaultRequest {
+            vault: NewVault {
+                vault_id: vault_id.clone(),
+                genesis: serde_json::to_vec(&genesis).expect("serializa"),
+                grant: serde_json::to_vec(&grant).expect("serializa"),
+            },
+        };
+        check(self.api.post("/v1/vaults", &body).await?).await?;
+        store.create_vault(&vault_id, name, key, None)?;
+        self.rename_vault(store, &vault_id, name, now).await?;
+        Ok(vault_id)
+    }
+
+    /// Renomeia um cofre para todos os membros.
+    pub async fn rename_vault(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<(), SyncError> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(SyncError::Invalid("o cofre precisa de um nome".into()));
+        }
+        // O nome é cifrado dentro do `change`, já na época mais recente.
+        let mut sealed = None;
+        for _ in 0..2 {
+            if !self.vaults.contains_key(vault_id) {
+                self.sync_members(store, vault_id).await?;
+                self.sync_keys(store, vault_id, now).await?;
+            }
+            let (epoch, env) = store.seal_vault_name(vault_id, &name)?;
+            sealed = Some((epoch, env));
+            let (epoch, env) = sealed.clone().expect("acabou de ser definido");
+            match self
+                .change(store, vault_id, now, move |d, _| {
+                    d.rename(epoch, env.clone())?;
+                    Ok(())
+                })
+                .await
+            {
+                // A época mudou entre cifrar e enviar: cifra de novo.
+                Err(SyncError::Share(ShareError::Log(LogError::Invalid(..)))) => continue,
+                other => other?,
+            }
+            break;
+        }
+        if let Some((_, env)) = sealed {
+            store.set_vault_name_envelope(vault_id, &env)?;
         }
         Ok(())
     }
@@ -468,18 +796,27 @@ impl Syncer {
             let Some(entry) = latest.into_values().min_by_key(|e| e.id) else {
                 return Ok(pushed);
             };
+            // Alteração feita antes de uma rotação: recifra na época vigente,
+            // porque o servidor e os outros membros recusam a época encerrada.
+            let (current_epoch, _) = store.current_key(vault_id)?;
+            let (epoch, envelope) = if entry.epoch < current_epoch {
+                let item = store.open_item(vault_id, &entry.item_id, entry.epoch, &entry.envelope)?;
+                store.seal_item(vault_id, &item)?
+            } else {
+                (entry.epoch, entry.envelope.clone())
+            };
             let state = self.vaults.get_mut(vault_id).expect("membros");
             let base_rev = store.cache().base(vault_id, &entry.item_id)?.map(|b| b.0).unwrap_or(0);
             let change = ItemChange {
                 vault_id: vault_id.to_owned(),
                 item_id: entry.item_id.clone(),
                 rev: base_rev + 1,
-                epoch: entry.epoch,
+                epoch,
                 author: self.account_id.clone(),
                 timestamp: now,
                 deleted: entry.deleted,
                 conflict: false,
-                envelope: entry.envelope.clone(),
+                envelope: envelope.clone(),
             };
             let signed = ItemEntry::sign(&self.sign, &change, state.verifier.head_seq + 1, state.verifier.head_hash)
                 .map_err(|e| SyncError::Invalid(e.to_string()))?;
@@ -487,10 +824,7 @@ impl Syncer {
                 .api
                 .post(
                     &format!("/v1/vaults/{vault_id}/items"),
-                    &ItemRecord {
-                        entry: serde_json::to_vec(&signed).expect("serializa"),
-                        envelope: entry.envelope.clone(),
-                    },
+                    &ItemRecord { entry: serde_json::to_vec(&signed).expect("serializa"), envelope: envelope.clone() },
                 )
                 .await?;
             match r.status().as_u16() {
@@ -500,7 +834,7 @@ impl Syncer {
                     state.verifier.record_own(&signed);
                     state
                         .verifier
-                        .verify(&[(signed.clone(), entry.envelope.clone())], &state.members)
+                        .verify(&[(signed.clone(), envelope.clone())], &state.members)
                         .map_err(|e| integrity(vault_id, e))?;
                     if let Some(key) = &self.server_key {
                         let head = check_server_head(
@@ -532,12 +866,14 @@ impl Syncer {
                         &serde_json::to_vec(&signed).expect("serializa"),
                     )?;
                     store.cache().dequeue_item(vault_id, &entry.item_id)?;
-                    store.cache().set_base(vault_id, &entry.item_id, change.rev, change.epoch, &entry.envelope)?;
+                    store.cache().set_base(vault_id, &entry.item_id, change.rev, change.epoch, &envelope)?;
                     let head = state.verifier.head_seq;
                     let mut stored = store.cache().item(vault_id, &entry.item_id)?;
                     if stored.envelope == entry.envelope {
                         stored.pending = false;
                         stored.rev = change.rev;
+                        stored.epoch = epoch;
+                        stored.envelope = envelope.clone();
                         store.cache_mut().put_item(&stored, now, false)?;
                     }
                     pushed += 1;
@@ -546,7 +882,15 @@ impl Syncer {
                     }
                 }
                 409 => {
-                    let _: HeadConflict = r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    let body: serde_json::Value = r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    if body["error"] == "epoch_conflict" {
+                        // Houve uma rotação que este cliente ainda não viu.
+                        self.sync_members(store, vault_id).await?;
+                        self.sync_keys(store, vault_id, now).await?;
+                    } else {
+                        let _: HeadConflict =
+                            serde_json::from_value(body).map_err(|e| SyncError::Invalid(e.to_string()))?;
+                    }
                     self.pull_items(store, vault_id, now, report).await?;
                 }
                 _ => {

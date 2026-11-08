@@ -115,10 +115,10 @@
 
 ## 10. Cofres compartilhados (vault-sharing)
 
-- [ ] 10.1 Implementar no servidor convites de membro, a aplicação das permissões (ler, escrever, gerenciar) segundo o log de membros e a remoção que encerra a época. Verificar com testes de integração em que um membro somente leitura recebe 403 ao escrever.
-- [ ] 10.2 Implementar no `core` o fluxo de compartilhar (entrega assinada), o registro (pinning) de chaves públicas conhecidas com alerta de mudança e a remoção de membro com rotação de época. Verificar com testes: o servidor troca a chave pública de um e-mail já verificado (alerta) e o membro removido não decifra itens novos.
-- [ ] 10.3 Implementar a promoção de cofre órfão e a exibição em destaque da promoção para todos os membros. Verificar com um teste em que o gerente é apagado, o membro mais antigo se promove e rotaciona, e outro cliente recusa a promoção quando ainda existe gerente ativo no log.
-- [ ] 10.4 Implementar na GUI o diálogo de compartilhar (e-mail, impressão digital, permissão), a lista de membros e os indicadores, e na extensão o nome do cofre compartilhado nas sugestões. Verificar pelo harness com duas contas de teste e com um teste vitest do componente de sugestão.
+- [x] 10.1 Implementar no servidor convites de membro, a aplicação das permissões (ler, escrever, gerenciar) segundo o log de membros e a remoção que encerra a época. Verificar com testes de integração em que um membro somente leitura recebe 403 ao escrever.
+- [x] 10.2 Implementar no `core` o fluxo de compartilhar (entrega assinada), o registro (pinning) de chaves públicas conhecidas com alerta de mudança e a remoção de membro com rotação de época. Verificar com testes: o servidor troca a chave pública de um e-mail já verificado (alerta) e o membro removido não decifra itens novos.
+- [x] 10.3 Implementar a promoção de cofre órfão e a exibição em destaque da promoção para todos os membros. Verificar com um teste em que o gerente é apagado, o membro mais antigo se promove e rotaciona, e outro cliente recusa a promoção quando ainda existe gerente ativo no log.
+- [x] 10.4 Implementar na GUI o diálogo de compartilhar (e-mail, impressão digital, permissão), a lista de membros e os indicadores, e na extensão o nome do cofre compartilhado nas sugestões. Verificar pelo harness com duas contas de teste e com um teste vitest do componente de sugestão.
 
 ## 11. Códigos 2FA (totp)
 

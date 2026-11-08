@@ -129,6 +129,23 @@ impl VaultStore {
         Ok(())
     }
 
+    /// Cifra um nome de cofre na época vigente, para a entrada `Rename`.
+    pub fn seal_vault_name(&self, vault_id: &str, name: &str) -> Result<(u32, Vec<u8>)> {
+        let (epoch, key) = self.current_key(vault_id)?;
+        let env = Envelope::seal(key, Purpose::VaultName, &[vault_id.as_bytes()], name.as_bytes(), Padding::Bucket256)?;
+        Ok((epoch, env.into_bytes()))
+    }
+
+    /// Grava o nome cifrado que veio do log de membros.
+    pub fn set_vault_name_envelope(&mut self, vault_id: &str, envelope: &[u8]) -> Result<()> {
+        let mut v = self.cache.vault(vault_id)?;
+        if v.name_envelope.as_deref() != Some(envelope) {
+            v.name_envelope = Some(envelope.to_vec());
+            self.cache.put_vault(&v)?;
+        }
+        Ok(())
+    }
+
     pub fn vault_name(&self, vault_id: &str) -> Result<String> {
         let v = self.cache.vault(vault_id)?;
         let env = v.name_envelope.ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
@@ -161,7 +178,8 @@ impl VaultStore {
         Ok(())
     }
 
-    fn current_key(&self, vault_id: &str) -> Result<(u32, &SymmetricKey)> {
+    /// A época vigente do cofre e a chave dela.
+    pub fn current_key(&self, vault_id: &str) -> Result<(u32, &SymmetricKey)> {
         let keys = self.vaults.get(vault_id).ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
         let key = keys.keys.get(&keys.current).ok_or_else(|| StoreError::UnknownVault(vault_id.to_owned()))?;
         Ok((keys.current, key))

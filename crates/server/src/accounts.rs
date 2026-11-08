@@ -5,8 +5,9 @@ use axum::extract::{Path, State};
 use omapasswd_core::crypto::account::AccountKeyRecord;
 use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::api::{
-    AccountResponse, DeviceCertificateBody, DeviceSummary, KdfParamsDto, LoginRequest, PreloginRequest,
-    PreloginResponse, RegisterRequest, RevocationList, RevokeDeviceRequest, SessionResponse,
+    AccountLookup, AccountLookupResponse, AccountPublic, AccountResponse, DeviceCertificateBody, DeviceSummary,
+    KdfParamsDto, LoginRequest, PreloginRequest, PreloginResponse, RegisterRequest, RevocationList,
+    RevokeDeviceRequest, SessionResponse,
 };
 
 use crate::AppState;
@@ -255,6 +256,38 @@ pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Acc
         key_record: r.get(1),
         identity_generation: r.get::<_, i32>(2) as u32,
     }))
+}
+
+/// `POST /v1/accounts/lookup`: chaves públicas por e-mail ou id. Contas
+/// apagadas não aparecem: para quem verifica um cofre, isso quer dizer que o
+/// gerente foi apagado. Por e-mail, contas desativadas também ficam de fora,
+/// para não receberem compartilhamentos; por id elas aparecem, porque uma
+/// conta desativada pode voltar e não deixa o cofre órfão.
+pub async fn lookup(
+    State(state): State<AppState>,
+    _auth: Auth,
+    Json(req): Json<AccountLookup>,
+) -> ApiResult<Json<AccountLookupResponse>> {
+    if req.emails.len() + req.account_ids.len() > 200 {
+        return Err(ApiError::BadRequest("contas demais numa consulta".into()));
+    }
+    let emails: Vec<String> = req.emails.iter().map(|e| normalize_email(e)).collect();
+    let client = state.pool.get().await?;
+    let rows = client
+        .query(
+            "SELECT account_id, email, key_record FROM accounts
+             WHERE (disabled_at IS NULL AND email = ANY($1)) OR account_id = ANY($2)
+             ORDER BY email",
+            &[&emails, &req.account_ids],
+        )
+        .await?;
+    let mut accounts = Vec::with_capacity(rows.len());
+    for r in rows {
+        let record: AccountKeyRecord =
+            serde_json::from_slice(&r.get::<_, Vec<u8>>(2)).map_err(|e| ApiError::Internal(e.to_string()))?;
+        accounts.push(AccountPublic { account_id: r.get(0), email: r.get(1), public_keys: record.public_keys });
+    }
+    Ok(Json(AccountLookupResponse { accounts }))
 }
 
 /// `GET /v1/devices`

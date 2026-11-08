@@ -19,6 +19,8 @@ Rectangle {
     readonly property var shown: editing ? draft : current
     readonly property var data_: shown.data || ({})
     readonly property bool dirty: editing && JSON.stringify(draft) !== JSON.stringify(current)
+    // Membro somente leitura do cofre do item: nada de edição.
+    readonly property bool readOnly: backend.vaultById(backend.selected.vault_id || "").permission === "read"
 
     // Campos de cada tipo. `copy` é o nome do campo para o daemon copiar;
     // `secret` esconde o valor até revelar; `kind` muda o controle de edição.
@@ -133,7 +135,7 @@ Rectangle {
     Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.undo() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.redo() }
     Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.save() }
-    Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; enabled: !root.editing && root.current.id !== undefined; onActivated: root.startEdit() }
+    Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; enabled: !root.editing && !root.readOnly && root.current.id !== undefined; onActivated: root.startEdit() }
     Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.cancel() }
 
     Connections {
@@ -219,12 +221,26 @@ Rectangle {
                     spacing: 0
                     Label { text: root.current.title || ""; font.pixelSize: 24; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
                     Label {
-                        text: (root.kindNames[root.data_.type] || "") + (backend.selected.pending ? "  · " + qsTr("waiting to sync") : "")
+                        readonly property var vault: backend.vaultById(backend.selected.vault_id || "")
+                        text: (root.kindNames[root.data_.type] || "")
+                            + (vault.shared === true ? "  · " + qsTr("shared vault %1").arg(vault.name) : "")
+                            + (root.readOnly ? "  · " + qsTr("read only") : "")
+                            + (backend.selected.pending ? "  · " + qsTr("waiting to sync") : "")
                         opacity: 0.6
                         font.pixelSize: 12
                     }
                 }
-                Button { visible: !root.editing; text: qsTr("Edit"); onClicked: root.startEdit() }
+                Button {
+                    objectName: "editButton"
+                    visible: !root.editing
+                    enabled: !root.readOnly
+                    text: qsTr("Edit")
+                    onClicked: root.startEdit()
+                    ToolTip.visible: editHover.hovered && root.readOnly
+                    ToolTip.text: qsTr("You can only read this vault")
+                    // Desabilitado, o botão não recebe hover; o HoverHandler recebe.
+                    HoverHandler { id: editHover }
+                }
                 Button { visible: root.editing; text: qsTr("Cancel"); flat: true; onClicked: root.cancel() }
                 Button { visible: root.editing; text: qsTr("Save"); highlighted: true; onClicked: root.save() }
             }
@@ -270,7 +286,7 @@ Rectangle {
                 visible: !root.editing
                 Button { text: qsTr("History"); flat: true; onClicked: backend.loadHistory() }
                 Item { Layout.fillWidth: true }
-                Button { text: qsTr("Move to trash"); flat: true; Material.foreground: "#e05555"; onClicked: backend.deleteSelected() }
+                Button { visible: !root.readOnly; text: qsTr("Move to trash"); flat: true; Material.foreground: "#e05555"; onClicked: backend.deleteSelected() }
             }
             Repeater {
                 model: root.editing ? [] : backend.history
@@ -281,7 +297,7 @@ Rectangle {
                         Layout.fillWidth: true
                         opacity: 0.8
                     }
-                    Button { text: qsTr("Restore"); flat: true; onClicked: backend.restoreRevision(modelData.rev) }
+                    Button { visible: !root.readOnly; text: qsTr("Restore"); flat: true; onClicked: backend.restoreRevision(modelData.rev) }
                 }
             }
         }

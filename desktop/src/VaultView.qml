@@ -9,9 +9,19 @@ Item {
     id: root
     property alias item: detail
     property string page: "items"
+    // Cofre aberto na página de membros.
+    property string pageVault: ""
 
     function requestQuit() { detail.requestQuit() }
-    function newItem(kind) { page = "items"; detail.startNew(kind) }
+    function newItem(kind) {
+        if (backend.vaultById(backend.currentVault).permission === "read") {
+            toast.show(qsTr("You can only read this vault. Pick another vault for new items."), true)
+            return
+        }
+        page = "items"
+        detail.startNew(kind)
+    }
+    function openVault(id) { pageVault = id; page = "vault" }
 
     Shortcut { sequence: "Ctrl+F"; context: Qt.ApplicationShortcut; onActivated: { root.page = "items"; search.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+N"; context: Qt.ApplicationShortcut; onActivated: root.newItem("login") }
@@ -77,6 +87,8 @@ Item {
                             MenuItem { text: qsTr("Card"); onTriggered: root.newItem("card") }
                             MenuItem { text: qsTr("Identity"); onTriggered: root.newItem("identity") }
                             MenuItem { text: qsTr("Wi-Fi network"); onTriggered: root.newItem("wifi_network") }
+                            MenuSeparator {}
+                            MenuItem { objectName: "newVault"; text: qsTr("Vault…"); onTriggered: newVaultDialog.open() }
                         }
                     }
                 }
@@ -88,9 +100,27 @@ Item {
                 Repeater {
                     model: backend.vaults
                     SidebarEntry {
+                        id: entry
+                        objectName: "vault_" + modelData.name
                         text: modelData.name
-                        active: root.page === "items" && backend.currentVault === modelData.vault_id
+                        active: (root.page === "items" && backend.currentVault === modelData.vault_id)
+                            || (root.page === "vault" && root.pageVault === modelData.vault_id)
+                        rightPadding: 40
                         onClicked: { root.page = "items"; backend.selectVault(modelData.vault_id) }
+                        // Compartilhado: ícone de pessoas. Em qualquer cofre, o botão abre os membros.
+                        ToolButton {
+                            objectName: "members_" + modelData.name
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: modelData.shared === true || entry.hovered || entry.active
+                            opacity: modelData.shared === true ? 0.9 : 0.5
+                            icon.source: "qrc:/icons/shared.svg"
+                            icon.width: 16
+                            icon.height: 16
+                            onClicked: root.openVault(modelData.vault_id)
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.shared === true ? qsTr("Shared vault: members") : qsTr("Share this vault")
+                        }
                     }
                 }
                 Item { Layout.fillHeight: true }
@@ -125,6 +155,64 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
+            // Cofres recebidos à espera de conferência de quem os criou.
+            Repeater {
+                model: backend.pendingShares
+                Rectangle {
+                    objectName: "pendingShare"
+                    Layout.fillWidth: true
+                    implicitHeight: pendingRow.implicitHeight + 16
+                    color: "#1d2433"
+                    RowLayout {
+                        id: pendingRow
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        anchors.leftMargin: 16
+                        Label {
+                            text: modelData.key_changed
+                                ? qsTr("%1 shared a vault with you, but their key changed since you last checked it. Confirm with them before accepting.").arg(modelData.email)
+                                : qsTr("%1 shared a vault with you. Check their fingerprint to see it.").arg(modelData.email)
+                            wrapMode: Text.Wrap
+                            color: modelData.key_changed ? "#f2b8b8" : "#c8d6f0"
+                            Layout.fillWidth: true
+                        }
+                        Button {
+                            objectName: "reviewShare"
+                            text: qsTr("Review")
+                            flat: true
+                            enabled: !modelData.key_changed
+                            onClicked: { acceptDialog.share = modelData; acceptDialog.open() }
+                        }
+                    }
+                }
+            }
+            // Promoções em cofres órfãos, até o usuário dispensar.
+            Repeater {
+                model: backend.promotions
+                Rectangle {
+                    objectName: "promotion"
+                    Layout.fillWidth: true
+                    implicitHeight: promoRow.implicitHeight + 16
+                    color: "#3a2e14"
+                    RowLayout {
+                        id: promoRow
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        anchors.leftMargin: 16
+                        Label {
+                            text: modelData.you
+                                ? qsTr("You are now a manager of %1: its previous manager's account was deleted, and its key was rotated.").arg(modelData.vault)
+                                : qsTr("%1 is now a manager of %2: its previous manager's account was deleted.").arg(modelData.email).arg(modelData.vault)
+                            wrapMode: Text.Wrap
+                            color: "#f0c674"
+                            Layout.fillWidth: true
+                        }
+                        Button { text: qsTr("Members"); flat: true; onClicked: root.openVault(modelData.vault_id) }
+                        Button { text: qsTr("Dismiss"); flat: true; onClicked: backend.dismissPromotion(modelData.vault_id, modelData.seq) }
+                    }
+                }
+            }
+
             // Avisos no topo, cada um com a ação sugerida.
             Repeater {
                 model: root.problems
@@ -147,7 +235,7 @@ Item {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : 0
+                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : 0
 
                 RowLayout {
                     spacing: 0
@@ -214,8 +302,70 @@ Item {
                 }
                 Loader { active: root.page === "settings"; sourceComponent: SettingsPage {} }
                 Loader { active: root.page === "integrity"; sourceComponent: IntegrityPage {} }
+                Loader { active: root.page === "vault"; sourceComponent: VaultPage { vaultId: root.pageVault } }
             }
         }
+    }
+
+    // Cofre novo: só o nome; o compartilhamento vem depois, na página dele.
+    ThemedDialog {
+        id: newVaultDialog
+        objectName: "newVaultDialog"
+        title: qsTr("New vault")
+        onOpened: { vaultName.text = ""; vaultName.forceActiveFocus() }
+        ColumnLayout {
+            width: newVaultDialog.availableWidth
+            TextField {
+                id: vaultName
+                objectName: "vaultName"
+                placeholderText: qsTr("Name, like Family or Work")
+                Layout.fillWidth: true
+                onAccepted: newVaultDialog.accept()
+            }
+        }
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: if (vaultName.text.trim() !== "") backend.createVault(vaultName.text.trim())
+    }
+    Connections {
+        target: backend
+        function onVaultCreated(id) { root.openVault(id) }
+    }
+
+    // Aceitar um cofre recebido: conferir a impressão digital de quem o criou.
+    ThemedDialog {
+        id: acceptDialog
+        objectName: "acceptShareDialog"
+        property var share: ({})
+        width: Math.min(parent ? parent.width - 48 : 520, 520)
+        title: qsTr("Vault shared by %1").arg(share.email || "")
+        ColumnLayout {
+            width: acceptDialog.availableWidth
+            spacing: 12
+            Label {
+                text: qsTr("Ask %1 to read you their fingerprint from Settings › Sharing, in person or on a call. Accept only if it matches.").arg(acceptDialog.share.email || "")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: acceptDialog.share.fingerprint || ""
+                font.family: "monospace"
+                font.pixelSize: 15
+                color: theme.accent
+                wrapMode: Text.WrapAnywhere
+                Layout.fillWidth: true
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            Button { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "acceptShare"
+                text: qsTr("They match, accept")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: backend.acceptShare(share.vault_id, share.fingerprint)
     }
 
     component SidebarEntry: ItemDelegate {
@@ -234,6 +384,15 @@ Item {
             RowLayout {
                 Label { text: "★"; color: theme.accent; visible: entry.favorite === true }
                 Label { text: entry.title; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                Image {
+                    visible: backend.vaultById(entry.vault_id).shared === true
+                    source: "qrc:/icons/shared.svg"
+                    sourceSize: Qt.size(14, 14)
+                    opacity: 0.6
+                    ToolTip.visible: sharedHover.hovered
+                    ToolTip.text: qsTr("In the shared vault %1").arg(entry.vault)
+                    HoverHandler { id: sharedHover }
+                }
                 Label {
                     visible: entry.pending === true
                     text: "●"

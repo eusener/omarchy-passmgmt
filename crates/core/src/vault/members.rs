@@ -55,8 +55,20 @@ pub enum MemberOp {
         epoch: u32,
         chain: Vec<u8>,
     },
-    /// Sem gerente ativo, o membro de escrita mais antigo se promove.
-    PromoteOnOrphan,
+    /// Sem gerente ativo, o membro de escrita mais antigo se promove. Os
+    /// gerentes que o servidor reporta como apagados saem do cofre na mesma
+    /// entrada (`departed` precisa listar todos); os outros clientes conferem
+    /// que eles de fato não existem mais antes de aceitar.
+    PromoteOnOrphan {
+        #[serde(default)]
+        departed: Vec<String>,
+    },
+    /// Novo nome do cofre, cifrado com a chave da época indicada (propósito
+    /// `vault-name`). O nome fica no log para chegar a todos os membros.
+    Rename {
+        epoch: u32,
+        name: Vec<u8>,
+    },
 }
 
 /// Uma entrada do log de membros, assinada.
@@ -156,6 +168,8 @@ pub struct MemberState {
     pub head_hash: [u8; 32],
     /// A partir de que entrada do log de itens este estado vale.
     pub effective_after_item_seq: u64,
+    /// Último nome definido: época da chave e nome cifrado.
+    pub name: Option<(u32, Vec<u8>)>,
 }
 
 impl MemberState {
@@ -234,6 +248,7 @@ impl MemberLog {
                 head_seq: 0,
                 head_hash: first.hash(),
                 effective_after_item_seq: first.item_head_seq,
+                name: None,
             }],
             entries: vec![first.clone()],
         };
@@ -295,11 +310,31 @@ impl MemberLog {
                 }
                 next.epoch = *epoch;
             }
-            MemberOp::PromoteOnOrphan => {
-                if prev.managers().next().is_some() || prev.oldest_writer() != Some(&e.author) {
+            MemberOp::PromoteOnOrphan { departed } => {
+                let mut managers: Vec<&String> = prev.managers().collect();
+                managers.sort();
+                let mut listed: Vec<&String> = departed.iter().collect();
+                listed.sort();
+                listed.dedup();
+                if managers != listed || departed.contains(&e.author) {
+                    return Err(LogError::NotAllowed(e.seq));
+                }
+                for id in departed {
+                    next.members.remove(id);
+                }
+                if next.oldest_writer() != Some(&e.author) {
                     return Err(LogError::NotAllowed(e.seq));
                 }
                 next.members.get_mut(&e.author).expect("autor é membro").permission = Permission::Manage;
+            }
+            MemberOp::Rename { epoch, name } => {
+                if !is_manager {
+                    return Err(LogError::NotAllowed(e.seq));
+                }
+                if *epoch != prev.epoch {
+                    return Err(LogError::Invalid(e.seq, "nome cifrado com época que não é a vigente"));
+                }
+                next.name = Some((*epoch, name.clone()));
             }
         }
         next.head_seq = e.seq;
@@ -468,16 +503,36 @@ pub(crate) mod tests {
         b.push(&ana, add(&caio, Permission::Write));
         // Com a Ana ainda gerente, ninguém se promove.
         let mut early = Builder { entries: b.entries.clone(), item_head: 0 };
-        early.push(&bia, MemberOp::PromoteOnOrphan);
+        early.push(&bia, MemberOp::PromoteOnOrphan { departed: vec![] });
         assert_eq!(MemberLog::verify(&early.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(3)));
 
         // A Ana sai (o gerente se remove); só a Bia, a mais antiga, pode se promover.
         b.push(&ana, MemberOp::RemoveMember { account_id: "ana".into() });
         let mut wrong = Builder { entries: b.entries.clone(), item_head: 0 };
-        wrong.push(&caio, MemberOp::PromoteOnOrphan);
+        wrong.push(&caio, MemberOp::PromoteOnOrphan { departed: vec![] });
         assert_eq!(MemberLog::verify(&wrong.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(4)));
-        b.push(&bia, MemberOp::PromoteOnOrphan);
+        b.push(&bia, MemberOp::PromoteOnOrphan { departed: vec![] });
         let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
+        assert_eq!(log.current().permission("bia"), Some(Permission::Manage));
+    }
+
+    #[test]
+    fn orphan_promotion_must_list_every_departed_manager() {
+        let (ana, bia, caio) = (Person::new("ana"), Person::new("bia"), Person::new("caio"));
+        let mut b = Builder::create(&ana);
+        b.push(&ana, add(&bia, Permission::Write));
+        b.push(&ana, add(&caio, Permission::Write));
+        // A conta da Ana foi apagada: sem a lista dela, a promoção não vale.
+        let mut wrong = Builder { entries: b.entries.clone(), item_head: 0 };
+        wrong.push(&bia, MemberOp::PromoteOnOrphan { departed: vec![] });
+        assert_eq!(MemberLog::verify(&wrong.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(3)));
+        // O Caio não é o mais antigo nem depois da saída da Ana.
+        let mut wrong = Builder { entries: b.entries.clone(), item_head: 0 };
+        wrong.push(&caio, MemberOp::PromoteOnOrphan { departed: vec!["ana".into()] });
+        assert_eq!(MemberLog::verify(&wrong.entries, keys(&[&ana])).err(), Some(LogError::NotAllowed(3)));
+        b.push(&bia, MemberOp::PromoteOnOrphan { departed: vec!["ana".into()] });
+        let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
+        assert_eq!(log.current().permission("ana"), None);
         assert_eq!(log.current().permission("bia"), Some(Permission::Manage));
     }
 

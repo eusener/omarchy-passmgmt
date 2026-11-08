@@ -322,7 +322,6 @@ async fn keys_are_restored_offline_from_the_cache() {
         &new.record.account_id,
         &new.unlocked.public.sign,
         &new.unlocked.private.kem,
-        &Default::default(),
     )
     .unwrap();
     assert_eq!(opened, vec![vault.clone()]);
