@@ -24,6 +24,7 @@ async fn main() -> ExitCode {
         }
     };
     match cli.command {
+        Command::NativeHost { .. } => omapasswd::native_host::run().await,
         Command::Daemon => {
             let failed = omapasswd::daemon::harden::harden_process();
             if !failed.is_empty() {

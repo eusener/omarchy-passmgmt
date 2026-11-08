@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="#1d1d22"/>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="none" stroke="#2c2c33" stroke-width="4"/>
+  <!-- Fechadura: o arco e o corpo do cadeado, com a ranhura da chave. -->
+  <path d="M88 116V92a40 40 0 0 1 80 0v24" fill="none" stroke="#FFD60A" stroke-width="18" stroke-linecap="round"/>
+  <rect x="64" y="112" width="128" height="96" rx="20" fill="#FFD60A"/>
+  <circle cx="128" cy="150" r="14" fill="#1d1d22"/>
+  <rect x="121" y="156" width="14" height="30" rx="7" fill="#1d1d22"/>
+</svg>

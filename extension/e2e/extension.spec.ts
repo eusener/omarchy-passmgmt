@@ -1,0 +1,419 @@
+// The extension in Chromium against a fake native host: filling, the
+// clickjacking defenses, the confirmation window, saving and updating.
+import { type BrowserContext, type Page, type Worker, expect, test } from "@playwright/test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const EXT = resolve(__dirname, "../dist/chromium");
+const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium";
+const EXT_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
+
+interface Env {
+  context: BrowserContext;
+  worker: Worker;
+  dir: string;
+  profile: string;
+}
+
+const ITEMS = [
+  { id: "gh", type: "login", site: "github.example", title: "GitHub", username: "ana", totp: true,
+    values: { username: "ana", password: "senha-velha" } },
+  { id: "visa", type: "card", title: "Visa", brand: "Visa", last4: "1234",
+    values: { holder: "ANA SOUZA", number: "4111 1111 1111 1234", exp_month: "08", exp_year: "2030", cvv: "123" } },
+  { id: "eu", type: "identity", title: "Ana Souza", username: "Ana Souza",
+    values: { full_name: "Ana Souza", document_number: "123.456.789-09", phone: "(11) 91234-5678", postal_code: "01310-100",
+              address_line1: "Av. Paulista, 1000", city: "São Paulo", state: "SP" } },
+];
+
+async function start(state: Record<string, unknown> = {}): Promise<Env> {
+  const dir = mkdtempSync(join(tmpdir(), "omapasswd-e2e-"));
+  const profile = join(dir, "profile");
+  mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
+  const wrapper = join(dir, "host.sh");
+  writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${resolve(__dirname, "fake-host.mjs")}" "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  writeFileSync(
+    join(profile, "NativeMessagingHosts", "dev.omapasswd.json"),
+    JSON.stringify({ name: "dev.omapasswd", description: "teste", path: wrapper, type: "stdio",
+                     allowed_origins: [`chrome-extension://${EXT_ID}/`] }),
+  );
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ locked: false, items: ITEMS, ...state }));
+  const context = await (await import("@playwright/test")).chromium.launchPersistentContext(profile, {
+    executablePath: CHROMIUM,
+    headless: true,
+    locale: "en-US",
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+    env: { ...process.env, LANGUAGE: "en_US", LANG: "en_US.UTF-8", OMAPASSWD_FAKE_DIR: dir } as Record<string, string>,
+  });
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  // Sites are served by the test, under their real-looking HTTPS addresses.
+  await context.route(/https:\/\/[^/]+\/.*/, async (route) => {
+    const url = new URL(route.request().url());
+    const name = url.pathname.split("/").pop() || "login.html";
+    const file = resolve(__dirname, "pages", name.endsWith(".html") ? name : `${name}.html`);
+    if (!existsSync(file)) return route.fulfill({ status: 404, body: "" });
+    await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(file, "utf8") });
+  });
+  return { context, worker, dir, profile };
+}
+
+async function stop(env: Env): Promise<void> {
+  await env.context.close();
+  rmSync(env.dir, { recursive: true, force: true });
+}
+
+function calls(env: Env, method?: string): Array<{ method: string; params: any }> {
+  const file = join(env.dir, "calls.jsonl");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .filter((c) => !method || c.method === method);
+}
+
+/** With OMAPASSWD_SHOTS=<dir>, saves what the user would see. */
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.OMAPASSWD_SHOTS;
+  if (dir) await page.screenshot({ path: join(dir, `ext-${name}.png`) });
+}
+
+function menu(page: Page) {
+  return page.frameLocator("omapasswd-menu iframe");
+}
+
+async function open(env: Env, url: string): Promise<Page> {
+  const page = await env.context.newPage();
+  await page.goto(url);
+  await page.waitForTimeout(300);
+  return page;
+}
+
+/** Where a menu row is on the page, for clicks that go through whatever the page put on top. */
+async function rowPoint(page: Page): Promise<{ x: number; y: number }> {
+  await expect(menu(page).locator("button.row").first()).toBeVisible();
+  const box = await page.locator("omapasswd-menu").boundingBox();
+  return { x: box!.x + 60, y: box!.y + 20 };
+}
+
+/** Asks the background to fill straight from the menu frame, skipping the menu's own visibility gate. */
+async function chooseFromMenu(page: Page): Promise<{ ok: boolean; reason?: string }> {
+  const frame = page.frames().find((f) => f.url().startsWith(`chrome-extension://${EXT_ID}/menu.html`))!;
+  return frame.evaluate(() =>
+    chrome.runtime.sendMessage({ type: "menu.choose", sessionId: location.hash.slice(1), vaultId: "v1", itemId: "gh" }),
+  );
+}
+
+test("fills a login from the inline menu", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    await page.focus("#user");
+    await expect(menu(page).locator("button.row")).toHaveCount(1);
+    await expect(menu(page).locator(".title")).toHaveText("GitHub");
+    await page.waitForTimeout(600);
+    await shot(page, "menu");
+    await menu(page).locator("button.row").click();
+    await expect(page.locator("#user")).toHaveValue("ana");
+    await expect(page.locator("#pass")).toHaveValue("senha-velha");
+    expect(calls(env, "fill")[0].params.url).toBe("https://github.example/login");
+    // The menu is gone after filling.
+    await expect(page.locator("omapasswd-menu")).toHaveCount(0);
+    // The field covered later by a page element: refused.
+    await page.evaluate(() => {
+      const c = document.createElement("div");
+      c.textContent = "Atualize seu navegador";
+      c.style.cssText = "position:absolute;left:30px;top:60px;width:400px;height:200px;background:#fff;pointer-events:none";
+      document.body.appendChild(c);
+    });
+    await page.locator("#user").evaluate((el: HTMLInputElement) => { el.value = ""; el.blur(); });
+    await page.waitForTimeout(900);
+    await page.focus("#user");
+    await expect(menu(page).locator("button.row")).toHaveCount(1);
+    expect(await chooseFromMenu(page)).toEqual({ ok: false, reason: "field:covered" });
+    await expect(page.locator("#user")).toHaveValue("");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("a lookalike domain gets no suggestion", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example.login-seguro.test/login");
+    await page.focus("#user");
+    await expect(menu(page).locator(".note")).toContainText("No logins");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("a transparent menu fills nothing", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    await page.addStyleTag({ content: "omapasswd-menu { opacity: 0.02 !important; }" });
+    await page.focus("#user");
+    const p = await rowPoint(page);
+    await page.waitForTimeout(600);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForTimeout(800);
+    await expect(page.locator("#pass")).toHaveValue("");
+    // The content script's own check refuses too (Firefox has no IntersectionObserver v2).
+    expect(await chooseFromMenu(page)).toEqual({ ok: false, reason: "menu:transparent" });
+    expect(calls(env, "fill")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("a banner over the menu fills nothing", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    await page.focus("#user");
+    const p = await rowPoint(page);
+    // The page opens its own popover on top of the menu, letting clicks through.
+    await page.evaluate(({ x, y }) => {
+      const b = document.createElement("div");
+      b.setAttribute("popover", "manual");
+      b.textContent = "Ganhe um prêmio! Clique aqui";
+      b.style.cssText = `position:fixed;inset:auto;left:${x - 80}px;top:${y - 30}px;width:400px;height:90px;margin:0;background:#c00;color:#fff;font-size:22px;pointer-events:none;border:0`;
+      document.body.appendChild(b);
+      b.showPopover();
+    }, p);
+    await page.waitForTimeout(600);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForTimeout(800);
+    await expect(page.locator("#pass")).toHaveValue("");
+    // Even with pointer-events: none, the forced user stylesheet exposes the banner.
+    expect(await chooseFromMenu(page)).toEqual({ ok: false, reason: "menu:covered" });
+    expect(calls(env, "fill")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("an invisible form gets no menu and nothing filled", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    await page.addStyleTag({ content: "#f { opacity: 0; }" });
+    await page.focus("#user");
+    await page.waitForTimeout(600);
+    await expect(page.locator("omapasswd-menu")).toHaveCount(0);
+    // Not even through the keyboard shortcut.
+    await env.worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.sendMessage(tab.id!, { type: "shortcut" }).catch(() => {});
+    });
+    await page.waitForTimeout(800);
+    await expect(page.locator("#pass")).toHaveValue("");
+    expect(calls(env, "fill")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("the shortcut fills the only login", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    await page.bringToFront();
+    await env.worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.sendMessage(tab.id!, { type: "shortcut" });
+    });
+    await expect(page.locator("#pass")).toHaveValue("senha-velha");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("a card needs a click in the extension's window", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://loja.example/card");
+    await page.focus("#num");
+    await expect(menu(page).locator(".title")).toHaveText("Visa");
+    await page.waitForTimeout(600);
+    const confirm = env.context.waitForEvent("page");
+    await menu(page).locator("button.row").click();
+    const win = await confirm;
+    await win.waitForLoadState();
+    expect(win.url()).toContain(`chrome-extension://${EXT_ID}/confirm.html`);
+    await win.setViewportSize({ width: 400, height: 260 });
+    await shot(win, "confirm-card");
+    // The click on the page alone filled nothing.
+    await expect(page.locator("#num")).toHaveValue("");
+    expect(calls(env, "fill")).toHaveLength(0);
+    await win.locator("#ok").click();
+    await expect(page.locator("#num")).toHaveValue("4111111111111234");
+    await expect(page.locator("#exp")).toHaveValue("08/30");
+    await expect(page.locator("#cvc")).toHaveValue("123");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("closing the confirmation window fills nothing", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://loja.example/card");
+    await page.focus("#num");
+    await page.waitForTimeout(700);
+    const confirm = env.context.waitForEvent("page");
+    await menu(page).locator("button.row").click();
+    const win = await confirm;
+    await win.waitForLoadState();
+    await win.locator("#cancel").click();
+    await page.waitForTimeout(500);
+    await expect(page.locator("#num")).toHaveValue("");
+    expect(calls(env, "fill")).toHaveLength(0);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("an address form is filled from an identity, without a confirmation window", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://loja.example/identity");
+    await page.focus('[name="nome"]');
+    await expect(menu(page).locator(".title")).toHaveText("Ana Souza");
+    await page.waitForTimeout(600);
+    await menu(page).locator("button.row").click();
+    await expect(page.locator('[name="nome"]')).toHaveValue("Ana Souza");
+    await expect(page.locator('[name="cpf"]')).toHaveValue("123.456.789-09");
+    await expect(page.locator('[name="cep"]')).toHaveValue("01310-100");
+    await expect(page.locator('[name="cidade"]')).toHaveValue("São Paulo");
+    await expect(page.locator('[name="uf"]')).toHaveValue("SP");
+    expect(calls(env, "fill")[0].params.kind).toBe("identity");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("the 2FA code is filled after confirming", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/two-factor");
+    await page.focus("#otp");
+    await page.waitForTimeout(700);
+    const confirm = env.context.waitForEvent("page");
+    await menu(page).locator("button.row").click();
+    const win = await confirm;
+    await win.waitForLoadState();
+    await win.locator("#ok").click();
+    await expect(page.locator("#otp")).toHaveValue("123456");
+    expect(calls(env, "fill")[0].params.kind).toBe("totp");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("signup: generated password in both fields, then save the new login", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://novo.example/signup");
+    await page.fill("#email", "ana@exemplo.com");
+    await page.focus("#pw");
+    await expect(menu(page).locator(".title").first()).toHaveText("Use a generated password");
+    await shot(page, "menu-generate");
+    await page.waitForTimeout(600);
+    await menu(page).locator("button.row").first().click();
+    await expect(page.locator("#pw")).toHaveValue("Gerada-Forte-123!xyzAB");
+    await expect(page.locator("#pw2")).toHaveValue("Gerada-Forte-123!xyzAB");
+    // Before sending, the generated password stays as a draft for this site.
+    await page.reload();
+    await page.waitForTimeout(300);
+    await page.fill("#email", "ana@exemplo.com");
+    await page.focus("#pw");
+    await expect(menu(page).locator(".title")).toHaveText(["Use a generated password", "Use the password generated before"]);
+    await page.waitForTimeout(600);
+    await menu(page).locator("button.row").nth(1).click();
+    await expect(page.locator("#pw2")).toHaveValue("Gerada-Forte-123!xyzAB");
+    expect(calls(env, "generate")).toHaveLength(1);
+    await page.click("#go");
+    const bar = page.frameLocator("omapasswd-bar iframe");
+    await expect(bar.locator("#heading")).toHaveText("Save this login?");
+    await expect(bar.locator("#vault option")).toHaveCount(2);
+    await shot(page, "save-bar");
+    await bar.locator("#title").fill("Novo Exemplo");
+    await bar.locator("#accept").click();
+    await expect(page.locator("omapasswd-bar")).toHaveCount(0);
+    const saved = calls(env, "save_login")[0].params;
+    expect(saved).toMatchObject({ url: "https://novo.example/signup", username: "ana@exemplo.com",
+                                  password: "Gerada-Forte-123!xyzAB", title: "Novo Exemplo", vault_id: "v1" });
+  } finally {
+    await stop(env);
+  }
+});
+
+test("never for this site stops the offers", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://novo.example/signup");
+    const send = (pw: string) =>
+      page.evaluate((pw) => {
+        for (const [id, v] of [["email", "ana@exemplo.com"], ["pw", pw], ["pw2", pw]]) {
+          const el = document.getElementById(id) as HTMLInputElement;
+          el.value = v;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        (document.getElementById("f") as HTMLFormElement).requestSubmit();
+      }, pw);
+    await send("minha-senha-1");
+    const bar = page.frameLocator("omapasswd-bar iframe");
+    await bar.locator("#never").click();
+    await expect(page.locator("omapasswd-bar")).toHaveCount(0);
+    await send("minha-senha-2");
+    await page.waitForTimeout(800);
+    await expect(page.locator("omapasswd-bar")).toHaveCount(0);
+    expect(calls(env, "save_login")).toHaveLength(0);
+    expect(calls(env, "check_login")).toHaveLength(2);
+  } finally {
+    await stop(env);
+  }
+});
+
+test("a changed password offers the update", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/change");
+    await page.fill("#old", "senha-velha");
+    await page.fill("#new", "senha-nova-forte");
+    await page.fill("#confirm", "senha-nova-forte");
+    await page.click("#go");
+    const bar = page.frameLocator("omapasswd-bar iframe");
+    await expect(bar.locator("#heading")).toHaveText("Update the password?");
+    await bar.locator("#accept").click();
+    await expect(page.locator("omapasswd-bar")).toHaveCount(0);
+    expect(calls(env, "update_login")[0].params).toMatchObject({ item_id: "gh", password: "senha-nova-forte" });
+  } finally {
+    await stop(env);
+  }
+});
+
+test("popup: locked vault offers unlocking, then lists the site's logins", async () => {
+  const env = await start({ locked: true });
+  try {
+    const page = await open(env, "https://github.example/login");
+    const popup = await env.context.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await expect(popup.locator("#state")).toContainText("locked");
+    await popup.setViewportSize({ width: 340, height: 220 });
+    await shot(popup, "popup-locked");
+    await popup.locator("#state button").click();
+    await expect(popup.locator("#vault")).toBeVisible();
+    await shot(popup, "popup");
+    void page;
+  } finally {
+    await stop(env);
+  }
+});

@@ -32,6 +32,13 @@ pub struct Output {
 pub enum Command {
     /// Roda o daemon local (normalmente iniciado pelo systemd).
     Daemon,
+    /// Host de native messaging da extensão (executado pelo navegador).
+    #[command(hide = true)]
+    NativeHost {
+        /// O navegador passa a origem da extensão (e o Firefox, o caminho do manifest).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Estado do cofre e do daemon.
     Status(Output),
     /// Trava o cofre (todas as contas, ou uma).
@@ -406,7 +413,7 @@ fn copy_masked(from: &mut impl Read, to: &mut impl Write, secrets: &[String]) {
 /// Executa um comando do terminal. Devolve o código de saída.
 pub async fn execute(command: Command) -> R<i32> {
     match command {
-        Command::Daemon => unreachable!("tratado no main"),
+        Command::Daemon | Command::NativeHost { .. } => unreachable!("tratado no main"),
         Command::Status(out) => {
             let mut c = connect().await?;
             let v = c.call("status", json!(null)).await?;

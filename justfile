@@ -14,7 +14,7 @@ desktop:
     desktop/bin/test
 
 extension:
-    cd extension && npm run typecheck && npm test
+    cd extension && npm run typecheck && npm test && npm run test:e2e
 
 fmt:
     cargo fmt --all

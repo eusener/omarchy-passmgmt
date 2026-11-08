@@ -11,6 +11,8 @@ Makefile
 # Extension
 /extension/node_modules/
 /extension/dist/
+/extension/test-results/
+/extension/playwright-report/
 # Packaging
 /pkgbuild/src/
 /pkgbuild/pkg/

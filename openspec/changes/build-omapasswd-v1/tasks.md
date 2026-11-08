@@ -137,12 +137,12 @@
 ## 13. Extensão de navegador (browser-extension)
 
 - [ ] 13.1 Implementar `omapasswd native-host` (conexão de papel `native-host`) e a porta `connectNative`, com os estados "app ausente", "navegador em Flatpak" e "cofre travado". Verificar com um teste do relé e carregando a extensão no Chromium e no Firefox.
-- [ ] 13.2 Implementar no daemon a correspondência por eTLD+1 com a PSL embutida, o host exato por item e por padrão para cartão e TOTP, e o HTTP só com "permitir HTTP". Verificar com testes unitários de `github.com`, `github.com.login-seguro.example`, iframe de outra origem e `http://192.168.0.1` com e sem a opção.
-- [ ] 13.3 Implementar a detecção de campos de login, cadastro, troca de senha, cartão, identidade e 2FA. Verificar com testes vitest sobre páginas de exemplo (fixtures HTML).
-- [ ] 13.4 Implementar o menu inline (iframe da extensão no top layer via `popover`) com checagem de visibilidade do campo e do menu, e o atalho Ctrl+Shift+L. Verificar com testes Playwright no Chromium, incluindo páginas de ataque com o menu transparente, encoberto por um banner e com o campo de opacidade zero, em que nada é preenchido.
-- [ ] 13.5 Implementar a confirmação extra, em janela da extensão, para cartão e TOTP. Verificar com um teste Playwright em que o clique na página sozinho não preenche o cartão.
-- [ ] 13.6 Implementar salvar login novo, "Nunca para este site" e atualizar senha alterada (guardando a anterior no histórico). Verificar com testes Playwright de cadastro e de troca de senha.
-- [ ] 13.7 Implementar a senha gerada em campos de nova senha (com rascunho) e o preenchimento de cartão, identidade e TOTP. Verificar com testes Playwright.
+- [x] 13.2 Implementar no daemon a correspondência por eTLD+1 com a PSL embutida, o host exato por item e por padrão para cartão e TOTP, e o HTTP só com "permitir HTTP". Verificar com testes unitários de `github.com`, `github.com.login-seguro.example`, iframe de outra origem e `http://192.168.0.1` com e sem a opção.
+- [x] 13.3 Implementar a detecção de campos de login, cadastro, troca de senha, cartão, identidade e 2FA. Verificar com testes vitest sobre páginas de exemplo (fixtures HTML).
+- [x] 13.4 Implementar o menu inline (iframe da extensão no top layer via `popover`) com checagem de visibilidade do campo e do menu, e o atalho Ctrl+Shift+L. Verificar com testes Playwright no Chromium, incluindo páginas de ataque com o menu transparente, encoberto por um banner e com o campo de opacidade zero, em que nada é preenchido.
+- [x] 13.5 Implementar a confirmação extra, em janela da extensão, para cartão e TOTP. Verificar com um teste Playwright em que o clique na página sozinho não preenche o cartão.
+- [x] 13.6 Implementar salvar login novo, "Nunca para este site" e atualizar senha alterada (guardando a anterior no histórico). Verificar com testes Playwright de cadastro e de troca de senha.
+- [x] 13.7 Implementar a senha gerada em campos de nova senha (com rascunho) e o preenchimento de cartão, identidade e TOTP. Verificar com testes Playwright.
 - [ ] 13.8 Fazer o popup (busca da origem atual, copiar, travar, status) seguindo o visual do app, configurar `update_url` do Firefox e documentar a instalação e a atualização no README. Verificar seguindo a documentação num perfil limpo de cada navegador.
 
 ## 14. Provedor de passkeys (passkey-provider)

@@ -7,6 +7,7 @@ pub mod generator;
 pub mod grants;
 pub mod item;
 pub mod itemlog;
+pub mod matching;
 pub mod members;
 pub mod merge;
 pub mod reference;

@@ -6,11 +6,14 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --dir test",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "npm run build && playwright test -c e2e/playwright.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@types/chrome": "^0.3.7",
+    "@types/node": "^24.19.2",
     "@types/webextension-polyfill": "^0.12.6",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.0",

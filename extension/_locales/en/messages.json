@@ -1,0 +1,131 @@
+{
+  "extDescription": {
+    "message": "Autofill, saving and passkeys from omapasswd, your self-hosted password manager"
+  },
+  "fillLoginCommand": {
+    "message": "Fill the login for this page"
+  },
+  "notFilled": {
+    "message": "Nothing was filled: the field or this menu wasn't fully visible."
+  },
+  "unlockToFill": {
+    "message": "Unlock omapasswd to fill"
+  },
+  "appMissingShort": {
+    "message": "omapasswd for desktop isn't installed."
+  },
+  "appNotRunningShort": {
+    "message": "omapasswd isn't running."
+  },
+  "useGenerated": {
+    "message": "Use a generated password"
+  },
+  "useGeneratedDetail": {
+    "message": "Strong, 20 characters, filled in both fields"
+  },
+  "useDraft": {
+    "message": "Use the password generated before"
+  },
+  "nothingForSite": {
+    "message": "No logins for $1"
+  },
+  "twoFactorCode": {
+    "message": "2FA code"
+  },
+  "insecureWarning": {
+    "message": "Unencrypted connection (HTTP)"
+  },
+  "sharedVault": {
+    "message": "Shared vault $1"
+  },
+  "fillsFrame": {
+    "message": "Fills $1"
+  },
+  "saveTitle": {
+    "message": "Title"
+  },
+  "saveNever": {
+    "message": "Never for this site"
+  },
+  "notNow": {
+    "message": "Not now"
+  },
+  "saveHeading": {
+    "message": "Save this login?"
+  },
+  "saveDetail": {
+    "message": "$1 on $2"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "updateHeading": {
+    "message": "Update the password?"
+  },
+  "updateDetail": {
+    "message": "$1 ($2). The old password stays in the item's history."
+  },
+  "update": {
+    "message": "Update"
+  },
+  "offerExpired": {
+    "message": "This offer expired."
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "confirmCard": {
+    "message": "Fill this card on $1?"
+  },
+  "confirmTotp": {
+    "message": "Fill the 2FA code on $1?"
+  },
+  "confirmWhy": {
+    "message": "Cards and 2FA codes are only filled after a click here, where the page can't reach."
+  },
+  "fillCard": {
+    "message": "Fill card"
+  },
+  "fillCode": {
+    "message": "Fill code"
+  },
+  "lock": {
+    "message": "Lock"
+  },
+  "searchSite": {
+    "message": "Search this site's logins"
+  },
+  "flatpakHint": {
+    "message": "Already installed? Browsers installed with Flatpak or Snap can't talk to apps on the system. Install the browser with pacman."
+  },
+  "appMissing": {
+    "message": "omapasswd for desktop is needed. Install it from the omapasswd source folder:"
+  },
+  "appMissingAfter": {
+    "message": "Then open the omapasswd app once and reload this page."
+  },
+  "appNotRunning": {
+    "message": "omapasswd isn't running. Open the app, or start the service:"
+  },
+  "unlock": {
+    "message": "Unlock"
+  },
+  "lockedPopup": {
+    "message": "The vault is locked."
+  },
+  "loginsFor": {
+    "message": "Logins for $1"
+  },
+  "noSite": {
+    "message": "Open a website to see its logins."
+  },
+  "copyUser": {
+    "message": "User"
+  },
+  "copyPassword": {
+    "message": "Password"
+  },
+  "copied": {
+    "message": "Copied. The password is cleared from the clipboard in 30 s."
+  }
+}

@@ -659,6 +659,18 @@ impl Daemon {
                 }
             }
             "generate" => super::vaultapi::generate(p),
+            "suggest" | "fill" | "check_login" | "save_targets" | "save_login" | "update_login" => {
+                use super::extension as ext;
+                let mut s = self.session.lock().await;
+                match method {
+                    "suggest" => ext::suggest(&s, p),
+                    "fill" => ext::fill(&s, p),
+                    "check_login" => ext::check_login(&s, p),
+                    "save_targets" => ext::save_targets(&s),
+                    "save_login" => ext::save_login(&mut s, p),
+                    _ => ext::update_login(&mut s, p),
+                }
+            }
             "unlock.quick" => self.unlock_quick().await,
             "unlock.fido2" => {
                 let pin = p.get("pin").and_then(Value::as_str).map(str::to_owned);

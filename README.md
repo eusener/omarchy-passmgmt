@@ -91,6 +91,53 @@ echo 'DATABASE_URL=opw://Dev/Postgres/url' > .env
 omapasswd run --env-file .env -- ./app
 ```
 
+## Extensão de navegador
+
+A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha gerada em cadastros e pergunta se quer salvar um login novo ou atualizar uma senha alterada. Ela fala só com o app local (native messaging pelo `omapasswd native-host`) e não guarda segredos no navegador.
+
+- **Logins** correspondem ao domínio registrável do frame que pede (`gist.github.com` recebe o login de `github.com`, mas `github.com.login-seguro.example` não), ou ao host exato quando o item pede. Fora de HTTPS, só `localhost`, ou itens com "permitir HTTP" (roteadores), com aviso.
+- **Cartões e códigos 2FA** só são preenchidos depois de um clique numa janela da extensão, fora do alcance da página.
+- **Proteção contra clickjacking:** antes de preencher, a extensão confere que o campo e o próprio menu estão visíveis, opacos e sem nada por cima. Num menu transparente, coberto por um banner ou num campo invisível, nada é preenchido.
+- `Ctrl+Shift+L` preenche o login da página (ou abre o menu, se houver mais de um). O atalho muda em `chrome://extensions/shortcuts` ou, no Firefox, em Complementos › Gerenciar atalhos.
+
+Navegadores instalados por Flatpak ou Snap não conseguem executar o host nativo: use o Chromium, o Brave ou o Firefox do pacman.
+
+### Instalar
+
+O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox e copia a extensão para `/usr/share/omapasswd/extension/`.
+
+**Chromium, Chrome e Brave:** abra `chrome://extensions` (ou `brave://extensions`), ligue o "Modo do desenvolvedor", clique em "Carregar sem compactação" e escolha `/usr/share/omapasswd/extension/chromium`. O id fica sempre `jplaacjndnnlppcdgafkfepeccmhibof`, o que o host nativo aceita. O navegador avisa sobre extensões em modo desenvolvedor a cada início; é o preço de não depender da Chrome Web Store.
+
+**Firefox:** o Firefox só instala extensões assinadas. Instale o `.xpi` assinado da página de releases (Complementos › engrenagem › Instalar de arquivo). Para testar sem assinatura, use `about:debugging` › Este Firefox › Carregar extensão temporária e escolha `/usr/share/omapasswd/extension/firefox/manifest.json` (ela some ao fechar o navegador).
+
+### Atualizar
+
+**Chromium e Brave:** atualizar o pacote atualiza os arquivos em `/usr/share/omapasswd/extension/chromium`; o navegador carrega a versão nova ao reiniciar (ou no botão de recarregar em `chrome://extensions`).
+
+**Firefox:** o manifest aponta `update_url` para `updates.json` na última release do GitHub, e o Firefox procura versões novas sozinho. Para publicar uma versão:
+
+```sh
+cd extension && npm run build
+# Assinatura "unlisted" no addons.mozilla.org (precisa de uma chave da API do AMO)
+npx web-ext sign --channel unlisted --source-dir dist/firefox --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+```
+
+Anexe o `.xpi` assinado e um `updates.json` à release:
+
+```json
+{ "addons": { "extension@omapasswd.dev": { "updates": [
+  { "version": "0.1.0", "update_link": "https://github.com/eusener/omapasswd/releases/download/v0.1.0/omapasswd-0.1.0.xpi" }
+] } } }
+```
+
+### Desenvolver
+
+```sh
+cd extension
+npm test           # detecção de formulários e porta nativa (vitest)
+npm run test:e2e   # Chromium do sistema com um host nativo falso (Playwright)
+```
+
 ## Licença
 
 MIT

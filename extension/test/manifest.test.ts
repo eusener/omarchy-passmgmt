@@ -19,3 +19,18 @@ describe("manifest", () => {
     expect((manifest("chromium", "1.0.0") as any).permissions).toContain("nativeMessaging");
   });
 });
+
+describe("manifest for the extension's features", () => {
+  it("injects the content script in every frame and exposes only the menu and the save bar", () => {
+    const m = manifest("chromium", "1.0.0") as Record<string, any>;
+    expect(m.content_scripts[0]).toMatchObject({ all_frames: true, matches: ["<all_urls>"], js: ["content.js"] });
+    expect(m.web_accessible_resources[0].resources).toEqual(["menu.html", "save.html"]);
+    expect(m.commands["fill-login"].suggested_key.default).toBe("Ctrl+Shift+L");
+    expect(m.action.default_popup).toBe("popup.html");
+  });
+
+  it("points Firefox at the update manifest in the releases", () => {
+    const m = manifest("firefox", "1.0.0") as Record<string, any>;
+    expect(m.browser_specific_settings.gecko.update_url).toMatch(/^https:\/\/.*updates\.json$/);
+  });
+});

@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="ui.css">
+<style>
+  body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; height: 100vh; }
+  h1 { font-size: 14px; margin: 0; display: flex; gap: 8px; align-items: center; }
+  .fields { display: flex; flex-direction: column; gap: 6px; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: auto; }
+  .actions .left { margin-right: auto; }
+</style></head>
+<body>
+  <h1><span class="logo"></span><span id="heading"></span></h1>
+  <div id="detail" class="muted"></div>
+  <div class="fields" id="fields">
+    <input type="text" id="title" data-i18n-placeholder="saveTitle">
+    <select id="vault"></select>
+  </div>
+  <div id="error" class="error"></div>
+  <div class="actions">
+    <button class="flat left" id="never" data-i18n="saveNever"></button>
+    <button class="flat" id="dismiss" data-i18n="notNow"></button>
+    <button class="primary" id="accept"></button>
+  </div>
+  <script src="save.js"></script>
+</body></html>

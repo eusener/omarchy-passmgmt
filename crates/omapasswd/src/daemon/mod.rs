@@ -6,6 +6,7 @@ pub mod autolock;
 pub mod clipboard;
 pub mod compromised;
 pub mod devices;
+pub mod extension;
 pub mod harden;
 pub mod lan;
 pub mod libfido2;

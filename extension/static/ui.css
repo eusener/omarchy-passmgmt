@@ -1,0 +1,38 @@
+/* Shared look of the extension pages: the desktop app's dark theme and default accent. */
+:root {
+  color-scheme: dark;
+  --bg: #0e0e10;
+  --panel: #18181c;
+  --line: #2a2a30;
+  --text: #f2f2f2;
+  --muted: #9a9aa2;
+  --accent: #ffd60a;
+  --accent-text: #111;
+  --danger: #e05555;
+  --warn: #d9a441;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Noto Sans", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.row {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 12px; border: 0; background: transparent; text-align: left;
+}
+.row:hover, .row:focus-visible { background: var(--panel); outline: none; }
+.main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.username, .muted { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vault { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+.frame { color: var(--warn); font-size: 11px; }
+.warn { color: var(--warn); }
+.error { color: var(--danger); }
+.primary { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 600; }
+.flat { background: transparent; border: 0; border-radius: 6px; padding: 7px 10px; color: var(--text); }
+.flat:hover { background: var(--panel); }
+input[type=text], input[type=search], select {
+  width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font: inherit;
+}
+input:focus, select:focus { outline: 1px solid var(--accent); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--accent); }
+.logo { width: 18px; height: 18px; background: url(icons/icon.svg) center / contain no-repeat; }

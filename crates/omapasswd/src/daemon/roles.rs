@@ -27,8 +27,18 @@ const CLI: &[&str] = &[
     "copy",
 ];
 
-const NATIVE_HOST: &[&str] =
-    &["suggest", "fill", "save_login", "update_login", "generate", "passkey.create", "passkey.get", "unlock.prompt"];
+const NATIVE_HOST: &[&str] = &[
+    "suggest",
+    "fill",
+    "check_login",
+    "save_targets",
+    "save_login",
+    "update_login",
+    "generate",
+    "passkey.create",
+    "passkey.get",
+    "unlock.prompt",
+];
 
 /// O papel pode chamar o método?
 pub fn allowed(role: Role, method: &str) -> bool {

@@ -1,0 +1,99 @@
+//! `omapasswd native-host`: o processo que o navegador executa pelo native
+//! messaging. Ele lê mensagens da extensão na entrada padrão (tamanho de 4
+//! bytes em ordem nativa + JSON), repassa cada uma ao daemon numa conexão de
+//! papel `native-host` e devolve a resposta com o mesmo `id`.
+//!
+//! Cada pedido usa a própria conexão: um `unlock.prompt` esperando o usuário
+//! não segura as sugestões das outras abas. Sem daemon, cada pedido volta com
+//! um erro que o popup sabe explicar.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use omapasswd_proto::ipc::{Role, codes};
+use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::Mutex;
+
+use crate::client::{Client, ClientError};
+
+/// O Chromium recusa mensagens do host maiores que 1 MiB; as da extensão
+/// para o host podem ter até 4 GiB, mas nada aqui passa de alguns KiB.
+const MAX_MESSAGE: usize = 1024 * 1024;
+
+async fn read_message<R: AsyncRead + Unpin>(input: &mut R) -> std::io::Result<Option<Value>> {
+    let mut len = [0u8; 4];
+    match input.read_exact(&mut len).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = u32::from_ne_bytes(len) as usize;
+    if len > MAX_MESSAGE {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "mensagem grande demais"));
+    }
+    let mut buf = vec![0u8; len];
+    input.read_exact(&mut buf).await?;
+    serde_json::from_slice(&buf).map(Some).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+async fn write_message<W: AsyncWrite + Unpin>(output: &Mutex<W>, value: &Value) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(value).expect("serializa");
+    let mut out = output.lock().await;
+    out.write_all(&(bytes.len() as u32).to_ne_bytes()).await?;
+    out.write_all(&bytes).await?;
+    out.flush().await
+}
+
+async fn answer(socket: &Path, id: Value, method: &str, params: Value) -> Value {
+    let result = match Client::connect(socket, Role::NativeHost, "native-host").await {
+        Ok(mut c) => c.call(method, params).await,
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok(v) => json!({ "id": id, "result": v }),
+        Err(ClientError::Rpc(e)) => json!({ "id": id, "error": { "code": e.code, "message": e.message } }),
+        Err(ClientError::Io(_)) => json!({ "id": id, "error": {
+            "code": codes::UNAVAILABLE,
+            "message": "o omapasswd não está rodando: abra o app ou rode systemctl --user start omapasswd.socket",
+        }}),
+        Err(e) => json!({ "id": id, "error": { "code": codes::INTERNAL, "message": e.to_string() } }),
+    }
+}
+
+/// Repassa mensagens até a entrada fechar (o navegador fecha a porta).
+pub async fn relay<R, W>(mut input: R, output: W, socket: PathBuf) -> std::io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let output = Arc::new(Mutex::new(output));
+    let socket = Arc::new(socket);
+    let mut tasks = tokio::task::JoinSet::new();
+    while let Some(msg) = read_message(&mut input).await? {
+        let id = msg.get("id").cloned().unwrap_or(Value::Null);
+        let Some(method) = msg.get("method").and_then(Value::as_str).map(str::to_owned) else {
+            let e = json!({ "id": id, "error": { "code": codes::INVALID_REQUEST, "message": "mensagem sem método" } });
+            write_message(&output, &e).await?;
+            continue;
+        };
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        let (output, socket) = (output.clone(), socket.clone());
+        tasks.spawn(async move {
+            let reply = answer(&socket, id, &method, params).await;
+            let _ = write_message(&output, &reply).await;
+        });
+    }
+    while tasks.join_next().await.is_some() {}
+    Ok(())
+}
+
+pub async fn run() -> std::process::ExitCode {
+    match relay(tokio::io::stdin(), tokio::io::stdout(), crate::paths::daemon_socket()).await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(%e, "native messaging");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

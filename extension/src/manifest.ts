@@ -10,15 +10,32 @@ export const CHROMIUM_KEY =
 export const CHROMIUM_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
 export const FIREFOX_ID = "extension@omapasswd.dev";
 
+/** Where Firefox looks for new signed versions (unlisted on AMO, served from the releases). */
+export const FIREFOX_UPDATE_URL = "https://github.com/eusener/omapasswd/releases/latest/download/updates.json";
+
 export function manifest(target: Target, version: string): Record<string, unknown> {
   const base: Record<string, unknown> = {
     manifest_version: 3,
     name: "omapasswd",
     version,
-    description: "Preenchimento automático e passkeys do omapasswd",
-    permissions: ["nativeMessaging", "storage", "activeTab", "scripting"],
+    default_locale: "en",
+    description: "__MSG_extDescription__",
+    permissions: ["nativeMessaging", "storage", "activeTab", "scripting", "clipboardWrite", "clipboardRead"],
     host_permissions: ["<all_urls>"],
-    action: { default_title: "omapasswd" },
+    icons: { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
+    action: {
+      default_title: "omapasswd",
+      default_popup: "popup.html",
+      default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" },
+    },
+    content_scripts: [
+      { matches: ["<all_urls>"], js: ["content.js"], all_frames: true, match_about_blank: true, run_at: "document_idle" },
+    ],
+    // Only the menu and the save bar are embedded in sites.
+    web_accessible_resources: [{ resources: ["menu.html", "save.html"], matches: ["<all_urls>"] }],
+    commands: {
+      "fill-login": { suggested_key: { default: "Ctrl+Shift+L" }, description: "__MSG_fillLoginCommand__" },
+    },
   };
   if (target === "chromium") {
     base.background = { service_worker: "background.js", type: "module" };
@@ -26,7 +43,7 @@ export function manifest(target: Target, version: string): Record<string, unknow
   } else {
     base.background = { scripts: ["background.js"], type: "module" };
     base.browser_specific_settings = {
-      gecko: { id: FIREFOX_ID, strict_min_version: "128.0" },
+      gecko: { id: FIREFOX_ID, strict_min_version: "128.0", update_url: FIREFOX_UPDATE_URL },
     };
   }
   return base;

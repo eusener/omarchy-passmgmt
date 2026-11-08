@@ -1,0 +1,131 @@
+{
+  "extDescription": {
+    "message": "Preenchimento, salvamento e passkeys do omapasswd, seu gerenciador de senhas auto-hospedado"
+  },
+  "fillLoginCommand": {
+    "message": "Preencher o login desta página"
+  },
+  "notFilled": {
+    "message": "Nada foi preenchido: o campo ou este menu não estava totalmente visível."
+  },
+  "unlockToFill": {
+    "message": "Destrave o omapasswd para preencher"
+  },
+  "appMissingShort": {
+    "message": "O omapasswd para desktop não está instalado."
+  },
+  "appNotRunningShort": {
+    "message": "O omapasswd não está rodando."
+  },
+  "useGenerated": {
+    "message": "Usar senha gerada"
+  },
+  "useGeneratedDetail": {
+    "message": "Forte, 20 caracteres, nos dois campos"
+  },
+  "useDraft": {
+    "message": "Usar a senha gerada antes"
+  },
+  "nothingForSite": {
+    "message": "Nenhum login para $1"
+  },
+  "twoFactorCode": {
+    "message": "Código 2FA"
+  },
+  "insecureWarning": {
+    "message": "Conexão sem criptografia (HTTP)"
+  },
+  "sharedVault": {
+    "message": "Cofre compartilhado $1"
+  },
+  "fillsFrame": {
+    "message": "Preenche $1"
+  },
+  "saveTitle": {
+    "message": "Título"
+  },
+  "saveNever": {
+    "message": "Nunca para este site"
+  },
+  "notNow": {
+    "message": "Agora não"
+  },
+  "saveHeading": {
+    "message": "Salvar este login?"
+  },
+  "saveDetail": {
+    "message": "$1 em $2"
+  },
+  "save": {
+    "message": "Salvar"
+  },
+  "updateHeading": {
+    "message": "Atualizar a senha?"
+  },
+  "updateDetail": {
+    "message": "$1 ($2). A senha anterior fica no histórico do item."
+  },
+  "update": {
+    "message": "Atualizar"
+  },
+  "offerExpired": {
+    "message": "Esta oferta expirou."
+  },
+  "cancel": {
+    "message": "Cancelar"
+  },
+  "confirmCard": {
+    "message": "Preencher este cartão em $1?"
+  },
+  "confirmTotp": {
+    "message": "Preencher o código 2FA em $1?"
+  },
+  "confirmWhy": {
+    "message": "Cartões e códigos 2FA só são preenchidos depois de um clique aqui, fora do alcance da página."
+  },
+  "fillCard": {
+    "message": "Preencher cartão"
+  },
+  "fillCode": {
+    "message": "Preencher código"
+  },
+  "lock": {
+    "message": "Travar"
+  },
+  "searchSite": {
+    "message": "Buscar nos logins deste site"
+  },
+  "flatpakHint": {
+    "message": "Já instalou? Navegadores instalados por Flatpak ou Snap não conseguem falar com apps do sistema. Instale o navegador pelo pacman."
+  },
+  "appMissing": {
+    "message": "É preciso o omapasswd para desktop. Instale a partir da pasta do código do omapasswd:"
+  },
+  "appMissingAfter": {
+    "message": "Depois abra o app omapasswd uma vez e recarregue esta página."
+  },
+  "appNotRunning": {
+    "message": "O omapasswd não está rodando. Abra o app ou inicie o serviço:"
+  },
+  "unlock": {
+    "message": "Destravar"
+  },
+  "lockedPopup": {
+    "message": "O cofre está travado."
+  },
+  "loginsFor": {
+    "message": "Logins de $1"
+  },
+  "noSite": {
+    "message": "Abra um site para ver os logins dele."
+  },
+  "copyUser": {
+    "message": "Usuário"
+  },
+  "copyPassword": {
+    "message": "Senha"
+  },
+  "copied": {
+    "message": "Copiado. A senha sai da área de transferência em 30 s."
+  }
+}
