@@ -148,6 +148,8 @@ public:
     Q_INVOKABLE void loadPendingShares();
     Q_INVOKABLE void acceptShare(const QString &vaultId, const QString &fingerprint);
     Q_INVOKABLE void dismissPromotion(const QString &vaultId, qint64 seq);
+    // Compromised account flow: new Secret Key, keys and Emergency Kit.
+    Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
 signals:
     void connectedChanged();
@@ -182,6 +184,7 @@ signals:
     void shareNeedsConfirmation(const QString &email, const QString &fingerprint);
     void shared(const QString &email);
     void shareFailed(const QString &message, bool keyChanged);
+    void compromisedFailed(const QString &message);
 
 private:
     void onNotification(const QString &method, const QJsonValue &params);

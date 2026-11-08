@@ -63,6 +63,12 @@ pub enum MemberOp {
         #[serde(default)]
         departed: Vec<String>,
     },
+    /// O próprio autor troca as chaves (fluxo de conta comprometida). A
+    /// entrada é assinada com a chave antiga; as seguintes, com a nova.
+    ChangeKeys {
+        sign_key: Vec<u8>,
+        kem_key: Vec<u8>,
+    },
     /// Novo nome do cofre, cifrado com a chave da época indicada (propósito
     /// `vault-name`). O nome fica no log para chegar a todos os membros.
     Rename {
@@ -221,6 +227,16 @@ impl MemberLog {
         entries: &[MemberEntry],
         creator_key: impl Fn(&str) -> Option<SigningPublicKey>,
     ) -> Result<Self, LogError> {
+        Self::verify_any(entries, |id| creator_key(id).into_iter().collect())
+    }
+
+    /// Como `verify`, aceitando qualquer uma das chaves conhecidas do criador:
+    /// depois de uma troca de chaves, cofres antigos continuam ancorados na
+    /// chave que a conta tinha quando os criou.
+    pub fn verify_any(
+        entries: &[MemberEntry],
+        creator_keys: impl Fn(&str) -> Vec<SigningPublicKey>,
+    ) -> Result<Self, LogError> {
         let first = entries.first().ok_or(LogError::Invalid(0, "log vazio"))?;
         let MemberOp::Create { sign_key, kem_key } = &first.op else {
             return Err(LogError::Invalid(0, "a primeira entrada precisa ser a criação"));
@@ -228,11 +244,8 @@ impl MemberLog {
         if first.seq != 0 || first.prev_hash != [0; 32] {
             return Err(LogError::Chain(0));
         }
-        let known = creator_key(&first.author).ok_or(LogError::UnknownCreator)?;
         let declared = SigningPublicKey::from_bytes(sign_key).map_err(|_| LogError::Invalid(0, "chave"))?;
-        if declared != known {
-            return Err(LogError::UnknownCreator);
-        }
+        let known = creator_keys(&first.author).into_iter().find(|k| *k == declared).ok_or(LogError::UnknownCreator)?;
         first.check_signature(&known)?;
         let mut members = HashMap::new();
         members.insert(
@@ -326,6 +339,12 @@ impl MemberLog {
                     return Err(LogError::NotAllowed(e.seq));
                 }
                 next.members.get_mut(&e.author).expect("autor é membro").permission = Permission::Manage;
+            }
+            MemberOp::ChangeKeys { sign_key, kem_key } => {
+                let sign_key = SigningPublicKey::from_bytes(sign_key).map_err(|_| LogError::Invalid(e.seq, "chave"))?;
+                let m = next.members.get_mut(&e.author).expect("autor é membro");
+                m.sign_key = sign_key;
+                m.kem_key = kem_key.clone();
             }
             MemberOp::Rename { epoch, name } => {
                 if !is_manager {
@@ -534,6 +553,26 @@ pub(crate) mod tests {
         let log = MemberLog::verify(&b.entries, keys(&[&ana])).unwrap();
         assert_eq!(log.current().permission("ana"), None);
         assert_eq!(log.current().permission("bia"), Some(Permission::Manage));
+    }
+
+    #[test]
+    fn key_change_moves_the_member_to_the_new_key() {
+        let (ana, bia) = (Person::new("ana"), Person::new("bia"));
+        let mut b = Builder::create(&ana);
+        b.push(&ana, add(&bia, Permission::Write));
+        let ana2 = Person { id: "ana".into(), key: SigningSecretKey::generate().unwrap() };
+        b.push(&ana, MemberOp::ChangeKeys { sign_key: ana2.pk(), kem_key: vec![9] });
+        // Depois da troca, só a chave nova assina pela Ana.
+        let mut old = Builder { entries: b.entries.clone(), item_head: 0 };
+        old.push(&ana, MemberOp::SetPermission { account_id: "bia".into(), permission: Permission::Read });
+        assert_eq!(MemberLog::verify(&old.entries, keys(&[&ana])).err(), Some(LogError::BadSignature(3)));
+        b.push(&ana2, MemberOp::SetPermission { account_id: "bia".into(), permission: Permission::Read });
+        // A âncora da criação continua sendo a chave antiga, entre as conhecidas.
+        let log = MemberLog::verify_any(&b.entries, |_| vec![ana2.key.public_key(), ana.key.public_key()]).unwrap();
+        assert_eq!(log.current().members["ana"].kem_key, vec![9]);
+        assert_eq!(log.current().permission("bia"), Some(Permission::Read));
+        // E ninguém troca as chaves de outro membro: a entrada vale sempre para o autor.
+        assert_eq!(log.current().members["bia"].sign_key, bia.key.public_key());
     }
 
     #[test]

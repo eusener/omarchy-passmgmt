@@ -341,8 +341,12 @@ async fn apply_member_entry(tx: &impl GenericClient, vault_id: &str, account_id:
     if entry.vault_id != vault_id || entry.author != account_id {
         return Err(ApiError::BadRequest("entrada de outro cofre ou autor".into()));
     }
-    let need =
-        if matches!(entry.op, MemberOp::PromoteOnOrphan { .. }) { Permission::Write } else { Permission::Manage };
+    let need = match entry.op {
+        MemberOp::PromoteOnOrphan { .. } => Permission::Write,
+        // Qualquer membro troca as próprias chaves.
+        MemberOp::ChangeKeys { .. } => Permission::Read,
+        _ => Permission::Manage,
+    };
     require(tx, vault_id, account_id, need).await?;
     let current = head(tx, "member_log", vault_id).await?;
     let expected_seq = current.as_ref().map(|h| h.seq + 1).unwrap_or(0);
@@ -417,7 +421,7 @@ async fn apply_member_entry(tx: &impl GenericClient, vault_id: &str, account_id:
                 return Err(ApiError::BadRequest("época fora de ordem".into()));
             }
         }
-        MemberOp::Rename { .. } => {}
+        MemberOp::Rename { .. } | MemberOp::ChangeKeys { .. } => {}
         MemberOp::Create { .. } => return Err(ApiError::BadRequest("criação repetida".into())),
     }
     Ok(entry.seq)

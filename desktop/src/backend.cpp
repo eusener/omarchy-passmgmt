@@ -772,3 +772,23 @@ void Backend::loadOwnFingerprint() {
         emit membersChanged();
     });
 }
+
+void Backend::startCompromisedFlow(const QString &password, const QString &newPassword) {
+    setBusy(true);
+    m_daemon->call("account.compromised", QJsonObject{{"password", password}, {"new_password", newPassword}},
+                   [this](const QJsonValue &r, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           emit compromisedFailed(error);
+                           return;
+                       }
+                       const QJsonObject o = r.toObject();
+                       QVariantMap kit = o.value("kit").toObject().toVariantMap();
+                       // The Kit screen also tells what is still pending elsewhere.
+                       kit.insert("waiting_for_manager", o.value("waiting_for_manager").toArray().toVariantList());
+                       kit.insert("failed", o.value("failed").toArray().toVariantList());
+                       setKit(kit);
+                       loadDevices();
+                       loadVaults();
+                   });
+}

@@ -4,6 +4,9 @@ import QtQuick.Controls.Material
 
 // Caixa de diálogo com o fundo escuro e os cantos do tema. O título quebra a
 // linha em vez de cortar, porque costuma levar um e-mail ou um nome de cofre.
+// Campos de texto aqui dentro usam `Material.containerStyle: Material.Filled`:
+// no estilo de contorno, o recorte da borda para o rótulo flutuante não sai
+// dentro de popups e o rótulo aparece riscado.
 Dialog {
     id: dialog
     parent: Overlay.overlay

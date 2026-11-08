@@ -6,8 +6,8 @@ use omapasswd_core::crypto::account::AccountKeyRecord;
 use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::api::{
     AccountLookup, AccountLookupResponse, AccountPublic, AccountResponse, DeviceCertificateBody, DeviceSummary,
-    KdfParamsDto, LoginRequest, PreloginRequest, PreloginResponse, RegisterRequest, RevocationList,
-    RevokeDeviceRequest, SessionResponse,
+    EncodedBytes, KdfParamsDto, KeyChangeRequest, LoginRequest, PreloginRequest, PreloginResponse, RegisterRequest,
+    RevocationList, RevokeDeviceRequest, SessionResponse,
 };
 
 use crate::AppState;
@@ -285,9 +285,91 @@ pub async fn lookup(
     for r in rows {
         let record: AccountKeyRecord =
             serde_json::from_slice(&r.get::<_, Vec<u8>>(2)).map_err(|e| ApiError::Internal(e.to_string()))?;
-        accounts.push(AccountPublic { account_id: r.get(0), email: r.get(1), public_keys: record.public_keys });
+        let account_id: String = r.get(0);
+        let changes = client
+            .query("SELECT statement FROM key_changes WHERE account_id = $1 ORDER BY generation", &[&account_id])
+            .await?;
+        accounts.push(AccountPublic {
+            account_id,
+            email: r.get(1),
+            public_keys: record.public_keys,
+            key_changes: changes.iter().map(|c| EncodedBytes(c.get(0))).collect(),
+        });
     }
     Ok(Json(AccountLookupResponse { accounts }))
+}
+
+/// `POST /v1/account/key-change`: troca tudo o que a conta tem de secreto.
+/// A declaração precisa conferir com as chaves públicas guardadas (assinatura
+/// da chave antiga) e com o registro novo (assinatura da chave nova). As
+/// outras sessões da conta caem; os outros dispositivos refazem o primeiro
+/// acesso com o novo Emergency Kit.
+pub async fn change_keys(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<KeyChangeRequest>,
+) -> ApiResult<axum::http::StatusCode> {
+    use omapasswd_core::crypto::account::AccountPublicKeys;
+    use omapasswd_core::crypto::recovery::KeyChangeStatement;
+    params_from(&req.kdf_params)
+        .check()
+        .map_err(|_| ApiError::BadRequest("parâmetros de derivação fora do permitido".into()))?;
+    if req.kdf_salt.len() != 16 || req.auth_secret.len() != 32 {
+        return Err(ApiError::BadRequest("salt ou auth_secret com tamanho errado".into()));
+    }
+    let statement = KeyChangeStatement::from_bytes(&req.statement)
+        .map_err(|_| ApiError::BadRequest("declaração inválida".into()))?;
+    let record: AccountKeyRecord =
+        serde_json::from_slice(&req.key_record).map_err(|_| ApiError::BadRequest("key_record inválido".into()))?;
+    if statement.account_id != auth.account_id || record.account_id != auth.account_id {
+        return Err(ApiError::BadRequest("declaração ou registro de outra conta".into()));
+    }
+    if record.public_keys != statement.new_public {
+        return Err(ApiError::BadRequest("o registro não traz as chaves da declaração".into()));
+    }
+    let mut client = state.pool.get().await?;
+    let tx = client.transaction().await?;
+    let row = tx
+        .query_one(
+            "SELECT key_record, identity_generation FROM accounts WHERE account_id = $1 FOR UPDATE",
+            &[&auth.account_id],
+        )
+        .await?;
+    let current: AccountKeyRecord =
+        serde_json::from_slice(&row.get::<_, Vec<u8>>(0)).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let generation = row.get::<_, i32>(1) as u32;
+    let known = AccountPublicKeys::from_bytes(&current.public_keys).map_err(|e| ApiError::Internal(e.to_string()))?;
+    if statement.new_generation != generation + 1 || statement.verify(&known).is_err() {
+        return Err(ApiError::BadRequest("a declaração não confere com as chaves atuais".into()));
+    }
+    let verifier = auth::make_verifier(&req.auth_secret)?;
+    let p = &req.kdf_params;
+    tx.execute(
+        "UPDATE accounts SET kdf_salt = $2, kdf_memory_kib = $3, kdf_iterations = $4, kdf_parallelism = $5,
+                auth_verifier = $6, key_record = $7, identity_generation = $8, failed_logins = 0
+         WHERE account_id = $1",
+        &[
+            &auth.account_id,
+            &req.kdf_salt,
+            &(p.memory_kib as i32),
+            &(p.iterations as i32),
+            &(p.parallelism as i32),
+            &verifier,
+            &req.key_record,
+            &(statement.new_generation as i32),
+        ],
+    )
+    .await?;
+    tx.execute(
+        "INSERT INTO key_changes (account_id, generation, statement) VALUES ($1, $2, $3)",
+        &[&auth.account_id, &(statement.new_generation as i32), &req.statement],
+    )
+    .await?;
+    tx.execute("DELETE FROM sessions WHERE account_id = $1 AND device_id <> $2", &[&auth.account_id, &auth.device_id])
+        .await?;
+    tx.commit().await?;
+    tracing::info!(account = %auth.account_id, generation = statement.new_generation, "chaves da conta trocadas");
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// `GET /v1/devices`

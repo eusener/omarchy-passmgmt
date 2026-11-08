@@ -69,6 +69,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/session/refresh", post(accounts::refresh))
         .route("/v1/session/logout", post(accounts::logout))
         .route("/v1/account", get(accounts::me))
+        .route("/v1/account/key-change", post(accounts::change_keys))
         .route("/v1/devices", get(accounts::devices))
         .route("/v1/devices/revocations", get(accounts::revocations))
         .route("/v1/devices/{id}/revoke", post(accounts::revoke_device))

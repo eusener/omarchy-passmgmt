@@ -177,8 +177,9 @@ pub struct Syncer {
     account_id: String,
     sign: SigningSecretKey,
     kem: XWingSecretKey,
-    /// Chaves de assinatura fixadas de outras contas (criadores de cofres compartilhados).
-    contacts: HashMap<String, SigningPublicKey>,
+    /// Contas fixadas (criadores de cofres compartilhados) e as chaves
+    /// anteriores da própria conta, lidas do cache a cada rodada.
+    trust: Contacts,
     vaults: HashMap<String, VaultState>,
     /// A cada quantas entradas do log de itens publicar um checkpoint.
     pub checkpoint_every: u64,
@@ -215,10 +216,7 @@ pub fn restore_keys(
         if entries.is_empty() {
             continue;
         }
-        let known = |id: &str| {
-            if id == account_id { Some(sign.clone()) } else { contacts.sign_key(id) }
-        };
-        let Ok(log) = MemberLog::verify(&entries, known) else {
+        let Ok(log) = MemberLog::verify_any(&entries, |id| known_keys(&contacts, account_id, sign, id)) else {
             // Um cofre de criador não conferido nunca chega ao cache; qualquer
             // outra falha já congelou o cofre no sync que a encontrou.
             continue;
@@ -246,6 +244,12 @@ pub fn restore_keys(
     Ok(opened)
 }
 
+/// Chaves aceitas como âncora para cofres criados por `id`: a atual e as
+/// anteriores (da própria conta ou de um contato que trocou de chave).
+fn known_keys(trust: &Contacts, me: &str, my_key: &SigningPublicKey, id: &str) -> Vec<SigningPublicKey> {
+    if id == me { std::iter::once(my_key.clone()).chain(trust.own_previous()).collect() } else { trust.sign_keys(id) }
+}
+
 /// O log de membros de um cofre como está no cache, verificado de novo (sem
 /// rede). Serve para mostrar membros e permissões sem esperar um sync.
 pub fn cached_members(
@@ -262,7 +266,7 @@ pub fn cached_members(
         .into_iter()
         .filter_map(|(_, b)| serde_json::from_slice(&b).ok())
         .collect();
-    MemberLog::verify(&entries, |id| if id == account_id { Some(sign.clone()) } else { contacts.sign_key(id) }).ok()
+    MemberLog::verify_any(&entries, |id| known_keys(&contacts, account_id, sign, id)).ok()
 }
 
 impl Syncer {
@@ -272,7 +276,7 @@ impl Syncer {
             account_id: account_id.to_owned(),
             sign,
             kem,
-            contacts: HashMap::new(),
+            trust: Contacts::default(),
             vaults: HashMap::new(),
             checkpoint_every: CHECKPOINT_EVERY,
             server_key: None,
@@ -282,6 +286,14 @@ impl Syncer {
 
     pub fn api(&self) -> &Api {
         &self.api
+    }
+
+    /// Passa a assinar e a abrir entregas com chaves novas (conta comprometida).
+    /// A chave antiga continua ancorando os cofres criados com ela.
+    pub fn set_keys(&mut self, sign: SigningSecretKey, kem: XWingSecretKey) {
+        self.trust.own_previous_sign_keys.push(self.sign.public_key().as_bytes().to_vec());
+        self.sign = sign;
+        self.kem = kem;
     }
 
     /// O log de membros verificado de um cofre (depois de um sync).
@@ -295,11 +307,6 @@ impl Syncer {
         self.server_key = Some(key);
     }
 
-    /// Fixa a chave de assinatura de outra conta (verificada pelo usuário).
-    pub fn add_contact(&mut self, account_id: &str, key: SigningPublicKey) {
-        self.contacts.insert(account_id.to_owned(), key);
-    }
-
     /// Códigos de integridade dos cofres já verificados.
     pub fn integrity_codes(&self) -> Vec<(String, String)> {
         let mut out: Vec<_> = self
@@ -311,12 +318,8 @@ impl Syncer {
         out
     }
 
-    fn known_key(&self, account_id: &str) -> Option<SigningPublicKey> {
-        if account_id == self.account_id {
-            Some(self.sign.public_key())
-        } else {
-            self.contacts.get(account_id).cloned()
-        }
+    fn known_keys(&self, account_id: &str) -> Vec<SigningPublicKey> {
+        known_keys(&self.trust, &self.account_id, &self.sign.public_key(), account_id)
     }
 
     /// Uma rodada completa: todos os cofres a que a conta tem acesso.
@@ -325,11 +328,7 @@ impl Syncer {
         if version_lt(CLIENT_VERSION, &info.min_client_version) {
             return Err(SyncError::ClientOutdated { required: info.min_client_version });
         }
-        for (id, c) in load_contacts(store).by_id {
-            if let Ok(k) = c.keys() {
-                self.contacts.insert(id, k.sign);
-            }
-        }
+        self.trust = load_contacts(store);
         let summaries: Vec<VaultSummary> = self.api.get("/v1/vaults").await?;
         let mut report = SyncReport::default();
         self.forget_unlisted(store, &summaries, &mut report)?;
@@ -393,6 +392,7 @@ impl Syncer {
         self.sync_members(store, vault_id).await?;
         self.sync_keys(store, vault_id, now).await?;
         self.promote_if_orphan(store, vault_id, now).await?;
+        self.rotate_if_member_rekeyed(store, vault_id, now).await?;
         let state = self.vaults.get(vault_id).expect("membros sincronizados");
         let head_hash = summary.items.as_ref().map(|h| h.hash.as_slice());
         let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
@@ -421,7 +421,7 @@ impl Syncer {
             .map(|b| serde_json::from_slice(&b.0).map_err(|e| SyncError::Invalid(e.to_string())))
             .collect::<Result<_, _>>()?;
         all.extend(fresh.iter().cloned());
-        let log = match MemberLog::verify(&all, |id| self.known_key(id)) {
+        let log = match MemberLog::verify_any(&all, |id| self.known_keys(id)) {
             Ok(log) => log,
             Err(LogError::UnknownCreator) if fresh.len() == all.len() => {
                 let creator = all.first().map(|e| e.author.clone()).unwrap_or_default();
@@ -470,12 +470,23 @@ impl Syncer {
             let grant: VaultGrant = serde_json::from_slice(&g.0).map_err(|e| SyncError::Invalid(e.to_string()))?;
             // Guarda a entrega para destravar offline depois.
             store.cache().append_log(vault_id, GRANTS_LOG, grant.epoch as u64, &g.0)?;
-            let key = grant.accept(&state.members, &self.account_id, &self.kem).map_err(|e| integrity(vault_id, e))?;
+            let key = match grant.accept(&state.members, &self.account_id, &self.kem) {
+                Ok(key) => key,
+                // Entrega válida, mas para uma chave anterior desta conta (depois
+                // do fluxo de conta comprometida): espera a próxima rotação.
+                Err(crate::vault::grants::GrantError::Open) => continue,
+                Err(e) => return Err(integrity(vault_id, e)),
+            };
             if best.as_ref().is_none_or(|(e, _)| grant.epoch > *e) {
                 best = Some((grant.epoch, key));
             }
         }
         let Some((epoch, key)) = best else {
+            // Sem entrega que abra, mas com as chaves já na memória (a troca de
+            // chaves acabou de acontecer): segue com elas até o gerente rotacionar.
+            if store.current_key(vault_id).is_ok() {
+                return Ok(());
+            }
             return Err(SyncError::Invalid(format!("sem entrega de chave para o cofre {vault_id}")));
         };
         let keys =
@@ -553,6 +564,39 @@ impl Syncer {
         // A promoção entra no relatório quando o log é relido (`check_promotions`).
         self.change(store, vault_id, now, move |d, key| {
             d.promote_on_orphan(managers.clone())?.rotate(key)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Um membro trocou as chaves (conta comprometida) depois da última
+    /// rotação: quem gerencia rotaciona, porque a chave vigente foi entregue
+    /// à chave antiga dele, que pode estar com outra pessoa.
+    async fn rotate_if_member_rekeyed(
+        &mut self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        now: Timestamp,
+    ) -> Result<(), SyncError> {
+        let log = &self.vaults[vault_id].members;
+        if log.current().permission(&self.account_id) != Some(Permission::Manage) {
+            return Ok(());
+        }
+        let last_rotation = log
+            .entries()
+            .iter()
+            .rev()
+            .find(|e| matches!(e.op, MemberOp::RotateEpoch { .. }))
+            .map(|e| e.seq)
+            .unwrap_or(0);
+        let rekeyed = log.entries().iter().any(|e| {
+            e.seq > last_rotation && e.author != self.account_id && matches!(e.op, MemberOp::ChangeKeys { .. })
+        });
+        if !rekeyed {
+            return Ok(());
+        }
+        self.change(store, vault_id, now, |d, key| {
+            d.rotate(key)?;
             Ok(())
         })
         .await

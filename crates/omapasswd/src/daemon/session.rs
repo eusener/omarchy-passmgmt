@@ -451,6 +451,36 @@ impl Daemon {
                 device.unlock(&password).map_err(account_error)?;
                 super::devices::kit(device)
             }
+            "account.compromised" => {
+                let params = super::compromised::parse(p)?;
+                let mut s = self.session.lock().await;
+                if s.locked() {
+                    return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+                }
+                let id = match params.account_id.clone() {
+                    Some(id) => id,
+                    None => pick_account(&s, p)?.device.account_id.clone(),
+                };
+                let data_dir = s.data_dir.clone();
+                let acc = s
+                    .accounts
+                    .get_mut(&id)
+                    .ok_or_else(|| MethodError::new(codes::NOT_FOUND, "conta não destravada"))?;
+                // Como para ver o Kit: a senha mestra atual de novo, mesmo destravado.
+                acc.device.unlock(&SecretString::from(params.password)).map_err(account_error)?;
+                let r = super::compromised::run(
+                    &data_dir,
+                    acc,
+                    &SecretString::from(params.new_password),
+                    kdf_for_new_accounts(),
+                )
+                .await;
+                // O desbloqueio rápido guardava as chaves antigas.
+                s.quick = None;
+                drop(s);
+                let _ = self.events.send(Event { method: "vaults_changed".into(), params: json!(null) });
+                r
+            }
             "pair.start" | "devices" | "device.revoke" => {
                 let ctx = pick_account(&*self.session.lock().await, p)?.ctx()?;
                 match method {

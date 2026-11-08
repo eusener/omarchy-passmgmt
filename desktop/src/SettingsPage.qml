@@ -186,18 +186,108 @@ Flickable {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: stolenDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 48, 500)
-        modal: true
-        Overlay.modal: Rectangle { color: "#99000000" }
+        objectName: "stolenDialog"
+        width: Math.min(parent ? parent.width - 48 : 500, 500)
         title: qsTr("Device revoked")
-        standardButtons: Dialog.Close
-        contentItem: Label {
-            wrapMode: Text.Wrap
-            text: qsTr("That device keeps your Secret Key and an encrypted copy of your vaults. Revoking it stops syncing, but whoever has it can still try to guess your master password offline. If you think that's possible, run the compromised account flow: it creates a new Secret Key and new keys, and gives you a new Emergency Kit.")
+        ColumnLayout {
+            width: stolenDialog.availableWidth
+            Label {
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                text: qsTr("That device keeps your Secret Key and an encrypted copy of your vaults. Revoking it stops syncing, but whoever has it can still try to guess your master password offline. If you think that's possible, run the compromised account flow: it creates a new Secret Key and new keys, and gives you a new Emergency Kit.")
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            Button { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "startCompromised"
+                text: qsTr("Change my keys…")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: compromisedDialog.open()
+    }
+
+    // Fluxo de conta comprometida: senha atual, senha nova, e tudo é trocado.
+    ThemedDialog {
+        id: compromisedDialog
+        objectName: "compromisedDialog"
+        property string failure: ""
+        width: Math.min(parent ? parent.width - 48 : 540, 540)
+        title: qsTr("Change everything that protects your account")
+        closePolicy: backend.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+        onOpened: { failure = ""; current.text = ""; next.text = ""; repeat.text = ""; current.forceActiveFocus() }
+        ColumnLayout {
+            width: compromisedDialog.availableWidth
+            spacing: 10
+            Label {
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                opacity: 0.85
+                text: qsTr("You get a new Secret Key and a new master password. The vaults you manage get new keys, so nothing added from now on can be read with what the lost device holds. Your other devices are signed out and sign in again with the new Emergency Kit.")
+            }
+            TextField {
+                id: current
+                objectName: "compromisedCurrent"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Current master password")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+            }
+            TextField {
+                id: next
+                objectName: "compromisedNew"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("New master password")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+            }
+            TextField {
+                id: repeat
+                objectName: "compromisedRepeat"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Repeat the new master password")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+                onAccepted: if (changeButton.enabled) changeButton.clicked()
+            }
+            Label {
+                visible: next.text.length > 0 && next.text.length < 10
+                text: qsTr("Use at least 10 characters. A passphrase of four or more words is easier to remember.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                font.pixelSize: 12
+                color: "#d9a441"
+            }
+            Label {
+                visible: compromisedDialog.failure !== ""
+                text: compromisedDialog.failure
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                color: "#e05555"
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            Button {
+                text: qsTr("Cancel")
+                flat: true
+                enabled: !backend.busy
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                id: changeButton
+                objectName: "compromisedChange"
+                text: backend.busy ? qsTr("Changing…") : qsTr("Change everything")
+                highlighted: true
+                enabled: !backend.busy && current.text !== "" && next.text.length >= 10 && next.text === repeat.text
+                onClicked: { compromisedDialog.failure = ""; backend.startCompromisedFlow(current.text, next.text) }
+            }
         }
     }
 
@@ -206,6 +296,14 @@ Flickable {
         function onDeviceRevoked(offer) {
             if (offer) stolenDialog.open()
             else toast.show(qsTr("Device revoked."), false)
+        }
+        function onCompromisedFailed(message) { compromisedDialog.failure = message }
+        function onKitChanged() {
+            if (backend.kit.compromised === true) {
+                compromisedDialog.close()
+                // Os campos de senha não ficam na memória da janela.
+                current.text = ""; next.text = ""; repeat.text = ""
+            }
         }
     }
 

@@ -34,6 +34,10 @@ pub struct Contact {
     /// `AccountPublicKeys::to_bytes`.
     pub public_keys: Vec<u8>,
     pub verified_at: i64,
+    /// Chaves de assinatura anteriores (trocadas com declaração válida):
+    /// continuam ancorando os cofres que a conta criou antes da troca.
+    #[serde(default)]
+    pub previous_sign_keys: Vec<Vec<u8>>,
 }
 
 impl Contact {
@@ -58,6 +62,9 @@ pub enum PinCheck {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contacts {
     pub by_id: HashMap<String, Contact>,
+    /// Chaves de assinatura anteriores da própria conta, pelo mesmo motivo.
+    #[serde(default)]
+    pub own_previous_sign_keys: Vec<Vec<u8>>,
 }
 
 impl Contacts {
@@ -82,12 +89,67 @@ impl Contacts {
                 email: email.trim().to_lowercase(),
                 public_keys: public_keys.to_vec(),
                 verified_at: now,
+                previous_sign_keys: self
+                    .by_id
+                    .get(account_id)
+                    .map(|c| c.previous_sign_keys.clone())
+                    .unwrap_or_default(),
             },
         );
     }
 
     pub fn sign_key(&self, account_id: &str) -> Option<crate::crypto::sign::SigningPublicKey> {
         self.by_id.get(account_id).and_then(|c| c.keys().ok()).map(|k| k.sign)
+    }
+
+    /// Todas as chaves de assinatura conhecidas de uma conta, a atual primeiro.
+    pub fn sign_keys(&self, account_id: &str) -> Vec<crate::crypto::sign::SigningPublicKey> {
+        let Some(c) = self.by_id.get(account_id) else { return vec![] };
+        let current = c.keys().ok().map(|k| k.sign);
+        current
+            .into_iter()
+            .chain(
+                c.previous_sign_keys.iter().filter_map(|b| crate::crypto::sign::SigningPublicKey::from_bytes(b).ok()),
+            )
+            .collect()
+    }
+
+    /// Chaves anteriores da própria conta.
+    pub fn own_previous(&self) -> Vec<crate::crypto::sign::SigningPublicKey> {
+        self.own_previous_sign_keys
+            .iter()
+            .filter_map(|b| crate::crypto::sign::SigningPublicKey::from_bytes(b).ok())
+            .collect()
+    }
+
+    /// Segue as declarações de troca de chave de uma conta a partir das
+    /// chaves fixadas. Se a cadeia confere até `current`, atualiza a fixação
+    /// (guardando as chaves antigas) e devolve `true`: a troca foi assinada
+    /// pela chave que o usuário conferiu, então a identidade é a mesma.
+    pub fn follow_key_changes(&mut self, account_id: &str, statements: &[Vec<u8>], current: &[u8], now: i64) -> bool {
+        use crate::crypto::recovery::KeyChangeStatement;
+        let Some(contact) = self.by_id.get(account_id).cloned() else { return false };
+        let Ok(mut keys) = contact.keys() else { return false };
+        let mut parsed: Vec<KeyChangeStatement> =
+            statements.iter().filter_map(|b| KeyChangeStatement::from_bytes(b).ok()).collect();
+        parsed.sort_by_key(|s| s.new_generation);
+        let mut previous = contact.previous_sign_keys.clone();
+        for st in parsed.iter().filter(|s| s.account_id == account_id) {
+            if st.old_public != keys.to_bytes() {
+                continue;
+            }
+            let Ok(next) = st.verify(&keys) else { return false };
+            previous.push(keys.sign.as_bytes().to_vec());
+            keys = next;
+        }
+        if keys.to_bytes() != current {
+            return false;
+        }
+        let entry = self.by_id.get_mut(account_id).expect("existe");
+        entry.public_keys = current.to_vec();
+        entry.previous_sign_keys = previous;
+        entry.verified_at = now;
+        true
     }
 }
 
@@ -122,6 +184,8 @@ pub struct Draft<'a> {
     log: MemberLog,
     me: &'a str,
     sign: &'a SigningSecretKey,
+    /// Assina só a próxima entrada (a troca de chaves vai com a chave antiga).
+    next_signer: Option<SigningSecretKey>,
     now: i64,
     item_head: u64,
     out: Signed,
@@ -131,13 +195,14 @@ impl<'a> Draft<'a> {
     /// `item_head` é a cabeça do log de itens que o cliente já verificou: as
     /// mudanças valem a partir dela.
     pub fn new(log: &MemberLog, me: &'a str, sign: &'a SigningSecretKey, now: i64, item_head: u64) -> Self {
-        Self { log: log.clone(), me, sign, now, item_head, out: Signed::default() }
+        Self { log: log.clone(), me, sign, next_signer: None, now, item_head, out: Signed::default() }
     }
 
     fn push(&mut self, op: MemberOp) -> Result<(), ShareError> {
+        let signer = self.next_signer.take();
         let cur = self.log.current();
         let e = MemberEntry::sign(
-            self.sign,
+            signer.as_ref().unwrap_or(self.sign),
             &cur.vault_id,
             cur.head_seq + 1,
             cur.head_hash,
@@ -233,6 +298,22 @@ impl<'a> Draft<'a> {
             self.out.grants.push(VaultGrant::issue(self.sign, self.me, &id, &kem, &vault_id, epoch, &key)?);
         }
         self.out.new_key = Some((epoch, key));
+        Ok(self)
+    }
+
+    /// Troca as chaves da própria conta neste cofre (conta comprometida). O
+    /// rascunho já assina com a chave nova; só esta entrada vai com a antiga,
+    /// que é a que o log conhece.
+    pub fn change_keys(
+        &mut self,
+        old_sign: &SigningSecretKey,
+        new_public: &AccountPublicKeys,
+    ) -> Result<&mut Self, ShareError> {
+        self.next_signer = Some(old_sign.clone());
+        self.push(MemberOp::ChangeKeys {
+            sign_key: new_public.sign.as_bytes().to_vec(),
+            kem_key: new_public.kem.as_bytes().to_vec(),
+        })?;
         Ok(self)
     }
 
@@ -392,6 +473,48 @@ mod tests {
         assert!(matches!(d.remove_member(&ana.id, &key), Err(ShareError::LastManager)));
         assert!(matches!(d.set_permission(&ana.id, Permission::Read), Err(ShareError::LastManager)));
         assert!(matches!(d.add_member(&bia.id, &bia.public(), Permission::Read, &key), Err(ShareError::AlreadyMember)));
+    }
+
+    #[test]
+    fn key_change_then_rotation_reaches_the_new_key_only() {
+        let (ana, bia) = (Account::new("ana"), Account::new("bia"));
+        let (mut log, key0) = create(&ana);
+        let mut d = Draft::new(&log, &ana.id, &ana.sign, 1, 0);
+        d.add_member(&bia.id, &bia.public(), Permission::Read, &key0).unwrap();
+        apply(&mut log, &d.finish());
+        // A Ana trocou tudo: o rascunho assina com a chave nova.
+        let ana2 = Account::new("ana");
+        let mut d = Draft::new(&log, &ana.id, &ana2.sign, 2, 0);
+        d.change_keys(&ana.sign, &ana2.public()).unwrap().rotate(&key0).unwrap();
+        let signed = d.finish();
+        apply(&mut log, &signed);
+        let mine = signed.grants.iter().find(|g| g.recipient == "ana").unwrap();
+        assert!(mine.accept(&log, "ana", &ana2.kem).is_ok());
+        assert!(mine.accept(&log, "ana", &ana.kem).is_err(), "a chave antiga não abre a época nova");
+        let theirs = signed.grants.iter().find(|g| g.recipient == "bia").unwrap();
+        assert!(theirs.accept(&log, "bia", &bia.kem).is_ok());
+    }
+
+    #[test]
+    fn contacts_follow_a_signed_key_change() {
+        use crate::crypto::account::create_account;
+        use crate::crypto::kdf::KdfParams;
+        use crate::crypto::recovery::recover_compromised;
+        use secrecy::SecretString;
+        let ana = create_account("ana", &SecretString::from("pw"), KdfParams::FLOOR).unwrap();
+        let rec = recover_compromised(&ana.unlocked, 0, &SecretString::from("pw2"), KdfParams::FLOOR).unwrap();
+        let mut c = Contacts::default();
+        c.pin("ana", "ana@exemplo.com", &ana.unlocked.public.to_bytes(), 1);
+        let new = rec.unlocked.public.to_bytes();
+        assert!(matches!(c.check("ana", "ana@exemplo.com", &new), PinCheck::Changed { .. }));
+        // Sem declaração, nada muda; com ela, a fixação segue para a chave nova.
+        assert!(!c.follow_key_changes("ana", &[], &new, 2));
+        assert!(c.follow_key_changes("ana", &[rec.statement.to_bytes()], &new, 2));
+        assert_eq!(c.check("ana", "ana@exemplo.com", &new), PinCheck::Known);
+        assert_eq!(c.sign_keys("ana"), vec![rec.unlocked.public.sign.clone(), ana.unlocked.public.sign.clone()]);
+        // Uma chave qualquer, sem cadeia até ela, continua recusada.
+        let eve = create_account("eve", &SecretString::from("pw"), KdfParams::FLOOR).unwrap();
+        assert!(!c.follow_key_changes("ana", &[rec.statement.to_bytes()], &eve.unlocked.public.to_bytes(), 3));
     }
 
     #[test]

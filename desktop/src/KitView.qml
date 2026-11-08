@@ -25,7 +25,42 @@ Rectangle {
             width: Math.min(root.width - 64, 640)
             spacing: 14
 
-            Label { text: qsTr("Your Emergency Kit"); font.pixelSize: 24 }
+            Label { text: root.kit.compromised === true ? qsTr("Your new Emergency Kit") : qsTr("Your Emergency Kit"); font.pixelSize: 24 }
+            // Depois do fluxo de conta comprometida: o que mudou e o que falta.
+            Rectangle {
+                objectName: "compromisedNotes"
+                visible: root.kit.compromised === true
+                Layout.fillWidth: true
+                implicitHeight: notes.implicitHeight + 24
+                radius: Math.min(8, theme.radius)
+                color: "#3a2e14"
+                ColumnLayout {
+                    id: notes
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 6
+                    Label {
+                        text: qsTr("Your keys were changed. The old Emergency Kit no longer signs in; keep it only while you still need automatic backups made before today, which open with it.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        color: "#f0c674"
+                    }
+                    Label {
+                        visible: (root.kit.waiting_for_manager || []).length > 0
+                        text: qsTr("Shared vaults managed by someone else get new keys when their manager next syncs: %1.").arg((root.kit.waiting_for_manager || []).join(", "))
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        color: "#f0c674"
+                    }
+                    Label {
+                        visible: (root.kit.failed || []).length > 0
+                        text: qsTr("These vaults could not be updated: %1. Ask whoever manages them to remove you and share them with you again.").arg((root.kit.failed || []).map(f => f.vault).join(", "))
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        color: "#e05555"
+                    }
+                }
+            }
             Label {
                 text: qsTr("Save it as a PDF and print it, or store it somewhere only you can reach. With it and your master password you can sign in on any device. Nobody, not even your server, can recover your Secret Key.")
                 wrapMode: Text.Wrap

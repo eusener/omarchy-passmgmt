@@ -330,6 +330,53 @@ async fn finish_device(
     Ok(device)
 }
 
+/// Depois do fluxo de conta comprometida: o arquivo do dispositivo passa a
+/// guardar a nova Secret Key e o novo registro, o token e a chave do
+/// dispositivo são selados de novo com a chave de conta nova, e a conta nova
+/// emite outro certificado para este dispositivo.
+#[allow(clippy::too_many_arguments)]
+pub async fn rekey_device(
+    data_dir: &Path,
+    client: &SecureClient,
+    token: &str,
+    device: &mut DeviceFile,
+    old: &UnlockedAccount,
+    new: &UnlockedAccount,
+    record: AccountKeyRecord,
+    secret_key: &SecretKey,
+) -> Result<(), AccountError> {
+    let device_key = match device.device_signing_key(old) {
+        Some(k) => k,
+        None => omapasswd_core::crypto::sign::SigningSecretKey::generate()
+            .map_err(|e| AccountError::Invalid(e.to_string()))?,
+    };
+    let cert = omapasswd_core::crypto::device::DeviceCertificate::issue(
+        &new.private.sign,
+        &device.account_id,
+        &device.device_id,
+        &device_key.public_key(),
+        now_ms(),
+    )
+    .map_err(|e| AccountError::Invalid(e.to_string()))?;
+    client
+        .http()
+        .put(client.url(&format!("/v1/devices/{}/certificate", device.device_id)))
+        .bearer_auth(token)
+        .json(&omapasswd_proto::api::DeviceCertificateBody {
+            certificate: serde_json::to_vec(&cert).expect("serializa"),
+        })
+        .send()
+        .await?
+        .error_for_status()?;
+    device.key_record = record;
+    device.secret_key = secret_key.to_display().to_string();
+    device.session_token = seal_token(new, token)?;
+    device.device_key = seal_device_key(new, &device_key)?;
+    device.device_certificate = Some(cert);
+    device.password_used_at = now_ms();
+    save(data_dir, device)
+}
+
 /// Pedido de cadastro com convite.
 pub struct Register<'a> {
     pub server_url: &'a str,

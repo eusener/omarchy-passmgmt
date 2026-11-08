@@ -523,6 +523,58 @@ private slots:
         QCOMPARE(lastParams("shares.accept").toObject().value("fingerprint").toString(),
                  QString("SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"));
     }
+
+    void stolenDeviceLeadsToTheCompromisedFlow() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}, {"clipboard_clear_secs", 90}};
+            d.results["devices"] = QJsonArray{
+                QJsonObject{{"device_id", "d1"}, {"name", "desktop"}, {"current", true}, {"last_seen_at", qint64(1730000000000)}},
+                QJsonObject{{"device_id", "d2"}, {"name", "notebook"}, {"current", false}, {"last_seen_at", qint64(1729000000000)}}};
+            d.results["device.revoke"] = QJsonObject{{"offer_compromised_flow", true}};
+            d.results["account.compromised"] = QJsonObject{
+                {"kit", QJsonObject{{"email", "maria@exemplo.com"}, {"server_url", "https://senhas.exemplo.com"},
+                                    {"secret_key", "OP1-N7W2Q-4HD8K-P3R6T-Z1M5C-B9X0V-L4F2J"},
+                                    {"server_fingerprint", "SHA256:q7Lm3Vx2b9…"}, {"fresh", true}, {"compromised", true}}},
+                {"waiting_for_manager", QJsonArray{"Trabalho"}},
+                {"failed", QJsonArray{}}};
+            d.results["qr.encode"] = QJsonObject{{"svg", "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><rect width='1' height='1'/></svg>"}};
+        });
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        m_backend->revokeDevice("d2", true);
+        QTRY_VERIFY(find<QObject>("stolenDialog")->property("opened").toBool());
+        shot("stolen-device");
+        QMetaObject::invokeMethod(find("startCompromised"), "clicked");
+        QTRY_VERIFY(find<QObject>("compromisedDialog")->property("opened").toBool());
+
+        // Senha nova curta ou diferente da repetição: o botão não habilita.
+        auto *change = find("compromisedChange");
+        find("compromisedCurrent")->forceActiveFocus();
+        type("senha atual");
+        find("compromisedNew")->forceActiveFocus();
+        type("curta");
+        QVERIFY(!change->isEnabled());
+        find("compromisedNew")->setProperty("text", "uma senha nova e longa");
+        find("compromisedRepeat")->forceActiveFocus();
+        type("uma senha nova e longa");
+        QTRY_VERIFY(change->isEnabled());
+        shot("compromised-form");
+
+        // Senha atual errada: o erro aparece na própria caixa.
+        m_daemon->errors["account.compromised"] = "senha mestra ou Secret Key incorretas";
+        QMetaObject::invokeMethod(change, "clicked");
+        QTRY_COMPARE(find<QObject>("compromisedDialog")->property("failure").toString(),
+                     QString("senha mestra ou Secret Key incorretas"));
+        m_daemon->errors.remove("account.compromised");
+        QMetaObject::invokeMethod(change, "clicked");
+        QTRY_VERIFY(m_backend->kit().value("compromised").toBool());
+        QCOMPARE(lastParams("account.compromised").toObject().value("new_password").toString(),
+                 QString("uma senha nova e longa"));
+        QTRY_VERIFY(!find<QObject>("compromisedDialog")->property("opened").toBool());
+        QTRY_VERIFY(find("compromisedNotes") && find("compromisedNotes")->isVisible());
+        shot("compromised-kit");
+    }
 };
 
 QTEST_MAIN(GuiTests)

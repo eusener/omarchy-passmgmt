@@ -345,6 +345,10 @@ pub struct AccountPublic {
     /// `AccountPublicKeys::to_bytes`.
     #[serde(with = "crate::b64")]
     pub public_keys: Vec<u8>,
+    /// Declarações de troca de chave (`KeyChangeStatement`), da mais antiga
+    /// para a mais nova: quem fixou uma chave anterior segue a cadeia.
+    #[serde(default)]
+    pub key_changes: Vec<EncodedBytes>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,4 +370,20 @@ pub struct EpochConflict {
 pub struct MemberChanges {
     pub entries: Vec<EncodedBytes>,
     pub grants: Vec<EncodedBytes>,
+}
+
+/// `POST /v1/account/key-change`: fluxo de conta comprometida. Tudo novo:
+/// Secret Key (implícita no verificador), salt, chaves e registro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyChangeRequest {
+    /// `KeyChangeStatement` serializada, assinada pela chave antiga e pela nova.
+    #[serde(with = "crate::b64")]
+    pub statement: Vec<u8>,
+    #[serde(with = "crate::b64")]
+    pub key_record: Vec<u8>,
+    #[serde(with = "crate::b64")]
+    pub kdf_salt: Vec<u8>,
+    pub kdf_params: KdfParamsDto,
+    #[serde(with = "crate::b64")]
+    pub auth_secret: Vec<u8>,
 }

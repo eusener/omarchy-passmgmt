@@ -318,6 +318,7 @@ Item {
             TextField {
                 id: vaultName
                 objectName: "vaultName"
+                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Name, like Family or Work")
                 Layout.fillWidth: true
                 onAccepted: newVaultDialog.accept()

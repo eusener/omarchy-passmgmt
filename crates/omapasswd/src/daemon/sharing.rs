@@ -117,6 +117,13 @@ pub fn remember(store: &omapasswd_core::vault::store::VaultStore, report: &SyncR
     write_meta(store, PROMOTIONS_META, &notices);
 }
 
+/// Se a conta trocou as chaves com uma declaração assinada pela chave que o
+/// usuário conferiu, a fixação segue para a chave nova sem alerta.
+fn follow(contacts: &mut omapasswd_core::vault::sharing::Contacts, a: &AccountPublic) -> bool {
+    let statements: Vec<Vec<u8>> = a.key_changes.iter().map(|b| b.0.clone()).collect();
+    contacts.follow_key_changes(&a.account_id, &statements, &a.public_keys, now_ms())
+}
+
 fn log_for(acc: &OpenAccount, vault_id: &str) -> Option<MemberLog> {
     cached_members(&acc.store, vault_id, &acc.unlocked.account_id, &acc.unlocked.public.sign)
 }
@@ -234,7 +241,12 @@ pub async fn share(acc: &mut OpenAccount, vault_id: &str, p: &Value) -> MethodRe
         .map_err(|_| err(codes::SYNC, "o servidor mandou chaves inválidas"))?;
     let fingerprint = account_fingerprint(&keys);
     let mut contacts = load_contacts(&acc.store);
-    match contacts.check(&account.account_id, &account.email, &account.public_keys) {
+    let mut check = contacts.check(&account.account_id, &account.email, &account.public_keys);
+    if matches!(check, PinCheck::Changed { .. }) && follow(&mut contacts, &account) {
+        save_contacts(&acc.store, &contacts).map_err(sync_err)?;
+        check = PinCheck::Known;
+    }
+    match check {
         PinCheck::Known => {}
         PinCheck::Changed { previous_fingerprint } => {
             return Err(err(
@@ -306,7 +318,16 @@ pub async fn pending(acc: &mut OpenAccount) -> MethodResult {
     let ids: Vec<String> = pending.iter().map(|p| p.creator.clone()).collect();
     let (syncer, _, _) = acc.connect().await.map_err(|e| err(codes::UNAVAILABLE, e.message))?;
     let found = syncer.api().lookup(&[], &ids).await.map_err(sync_err)?;
-    let contacts = load_contacts(&acc.store);
+    let mut contacts = load_contacts(&acc.store);
+    let mut followed = false;
+    for a in &found {
+        if matches!(contacts.check(&a.account_id, &a.email, &a.public_keys), PinCheck::Changed { .. }) {
+            followed |= follow(&mut contacts, a);
+        }
+    }
+    if followed {
+        save_contacts(&acc.store, &contacts).map_err(sync_err)?;
+    }
     let out: Vec<Value> = pending
         .iter()
         .filter_map(|p| {
@@ -341,7 +362,9 @@ pub async fn accept(acc: &mut OpenAccount, p: &Value) -> MethodResult {
     let keys = AccountPublicKeys::from_bytes(&a.public_keys)
         .map_err(|_| err(codes::SYNC, "o servidor mandou chaves inválidas"))?;
     let mut contacts = load_contacts(&acc.store);
-    if let PinCheck::Changed { .. } = contacts.check(&a.account_id, &a.email, &a.public_keys) {
+    if let PinCheck::Changed { .. } = contacts.check(&a.account_id, &a.email, &a.public_keys)
+        && !follow(&mut contacts, &a)
+    {
         return Err(err(codes::KEY_CHANGED, format!("a chave de {} mudou desde que você a conferiu", a.email)));
     }
     if account_fingerprint(&keys) != confirmed {

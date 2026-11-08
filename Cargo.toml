@@ -24,6 +24,13 @@ codegen-units = 1
 panic = "abort"
 
 # Argon2id e os hashes ficam lentos demais sem otimização nos testes.
+# Só números de linha nos crates do projeto e nada nas dependências: os
+# binários de teste ficam pequenos e os backtraces continuam úteis.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]

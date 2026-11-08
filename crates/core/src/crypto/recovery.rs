@@ -30,7 +30,42 @@ pub struct KeyChangeStatement {
     pub signed_by_new: CompositeSignature,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StatementWire {
+    account_id: String,
+    new_generation: u32,
+    old_public: Vec<u8>,
+    new_public: Vec<u8>,
+    signed_by_old: Vec<u8>,
+    signed_by_new: Vec<u8>,
+}
+
 impl KeyChangeStatement {
+    /// Forma serializada, para o servidor guardar e os outros clientes conferirem.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        serde_json::to_vec(&StatementWire {
+            account_id: self.account_id.clone(),
+            new_generation: self.new_generation,
+            old_public: self.old_public.clone(),
+            new_public: self.new_public.clone(),
+            signed_by_old: self.signed_by_old.as_bytes().to_vec(),
+            signed_by_new: self.signed_by_new.as_bytes().to_vec(),
+        })
+        .expect("serializa")
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let w: StatementWire = serde_json::from_slice(bytes).map_err(|_| CryptoError::Format("declaração"))?;
+        Ok(Self {
+            account_id: w.account_id,
+            new_generation: w.new_generation,
+            old_public: w.old_public,
+            new_public: w.new_public,
+            signed_by_old: CompositeSignature::from_bytes(&w.signed_by_old)?,
+            signed_by_new: CompositeSignature::from_bytes(&w.signed_by_new)?,
+        })
+    }
+
     fn message(account_id: &str, generation: u32, old_public: &[u8], new_public: &[u8]) -> Vec<u8> {
         let mut m = Vec::new();
         for part in [account_id.as_bytes(), &generation.to_be_bytes(), old_public, new_public] {
@@ -174,5 +209,9 @@ mod tests {
 
         // Declaração para outra chave antiga (de outra conta) é recusada.
         assert!(rec.statement.verify(&attacker.unlocked.public).is_err());
+
+        // Ida e volta pela forma serializada.
+        let back = KeyChangeStatement::from_bytes(&rec.statement.to_bytes()).unwrap();
+        assert_eq!(back, rec.statement);
     }
 }
