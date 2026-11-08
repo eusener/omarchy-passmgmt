@@ -914,6 +914,55 @@ void Backend::loadWifiQr(const QString &vaultId, const QString &itemId) {
     });
 }
 
+// ---- Attachments ----
+
+void Backend::addAttachment() {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    if (!m_picker || id.isEmpty())
+        return;
+    m_picker->openFile(tr("Attach a file"), tr("Any file"), {"*"}, [this, vault, id](const QString &path) {
+        if (path.isEmpty())
+            return;
+        setBusy(true);
+        m_daemon->call("attachment.add", QJsonObject{{"vault", vault}, {"item", id}, {"path", path}},
+                       [this, vault, id](const QJsonValue &r, const QString &error, int) {
+                           setBusy(false);
+                           if (!error.isEmpty()) {
+                               setError(error);
+                               return;
+                           }
+                           selectItem(vault, id);
+                           emit attachmentDone("added", r.toObject().value("file_name").toString());
+                       });
+    });
+}
+
+void Backend::saveAttachment(const QString &attachmentId, const QString &fileName) {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    if (!m_picker || id.isEmpty())
+        return;
+    const QString pattern = fileName.contains('.') ? "*." + fileName.section('.', -1) : "*";
+    m_picker->saveFile(tr("Save attachment"), fileName, tr("Attachment"), pattern,
+                       [this, vault, id, attachmentId](const QString &path) {
+                           if (path.isEmpty())
+                               return;
+                           QJsonObject p{{"vault", vault}, {"item", id}, {"attachment", attachmentId}, {"path", path}};
+                           call("attachment.save", p, [this, path](const QJsonValue &) { emit attachmentDone("saved", path); });
+                       });
+}
+
+void Backend::removeAttachment(const QString &attachmentId) {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    call("attachment.remove", QJsonObject{{"vault", vault}, {"item", id}, {"attachment", attachmentId}},
+         [this, vault, id](const QJsonValue &) {
+             selectItem(vault, id);
+             emit attachmentDone("removed", QString());
+         });
+}
+
 // ---- Import, export and backups ----
 
 void Backend::pickImportFile() {

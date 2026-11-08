@@ -254,10 +254,10 @@ async fn export_and_restore_on_a_new_server_keeps_items_attachments_and_history(
     let p = c.call("import.preview", json!({ "path": pux, "vault": personal })).await.unwrap();
     c.call("import.commit", json!({ "id": p["id"], "vault": personal })).await.unwrap();
     // Um login com duas senhas anteriores no histórico.
-    let login = json!({ "title": "GitHub", "data": { "type": "login", "username": "ana", "password": "v1",
+    let login = json!({ "title": "GitHub", "data": { "type": "login", "username": "ana", "password": "senha-do-github-v1",
                         "urls": [{ "url": "https://github.com" }] } });
     let id = c.call("item.save", json!({ "vault": personal, "item": login })).await.unwrap()["id"].clone();
-    for pw in ["v2", "v3"] {
+    for pw in ["senha-do-github-v2", "senha-do-github-v3"] {
         let mut item =
             c.call("get", json!({ "vault": personal, "item": id, "reveal": true })).await.unwrap()["item"].clone();
         item["data"]["password"] = json!(pw);
@@ -278,7 +278,7 @@ async fn export_and_restore_on_a_new_server_keeps_items_attachments_and_history(
     assert_eq!((r["items"].clone(), r["attachments"].clone()), (json!(4), json!(1)));
     let bytes = std::fs::read(&file).unwrap();
     assert!(bytes.starts_with(b"OPWBACKUP"));
-    for plain in [&b"GitHub"[..], b"v3", b"recibo de 10%", "Família".as_bytes()] {
+    for plain in [&b"GitHub"[..], b"senha-do-github-v3", b"recibo de 10%", "Família".as_bytes()] {
         assert!(!bytes.windows(plain.len()).any(|w| w == plain), "texto em claro no backup");
     }
     assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "sem arquivos temporários");
@@ -305,7 +305,7 @@ async fn export_and_restore_on_a_new_server_keeps_items_attachments_and_history(
     let gh = &normalize(&restored)[1]["items"];
     let gh = gh.as_array().unwrap().iter().find(|i| i["item"]["title"] == json!("GitHub")).unwrap();
     let old: Vec<&Value> = gh["history"].as_array().unwrap().iter().map(|h| &h["data"]["password"]).collect();
-    assert_eq!(old, [&json!("v1"), &json!("v2")]);
+    assert_eq!(old, [&json!("senha-do-github-v1"), &json!("senha-do-github-v2")]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

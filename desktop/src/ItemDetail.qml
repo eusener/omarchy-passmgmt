@@ -103,6 +103,12 @@ Rectangle {
         return out
     }
 
+    function fileSize(bytes) {
+        if (bytes >= 1024 * 1024) return qsTr("%1 MB").arg((bytes / 1048576).toLocaleString(Qt.locale(), 'f', 1))
+        if (bytes >= 1024) return qsTr("%1 KB").arg(Math.round(bytes / 1024).toLocaleString(Qt.locale(), 'f', 0))
+        return qsTr("%1 bytes").arg(bytes)
+    }
+
     function startNew(kind) {
         trashMode = false
         totpError = ""
@@ -183,6 +189,11 @@ Rectangle {
             if (!root.draft.title && issuer) root.change(["title"], issuer)
             if (!(root.draft.data || {}).username && account) root.change(["data", "username"], account)
             toast.show(qsTr("2FA added from the QR code."))
+        }
+        function onAttachmentDone(action, detail) {
+            if (action === "added") toast.show(qsTr("%1 attached. It is encrypted and goes to your other devices on the next sync.").arg(detail))
+            else if (action === "saved") toast.show(qsTr("Saved to %1").arg(detail))
+            else toast.show(qsTr("Attachment removed."))
         }
         function onBreachChecked(count) {
             if (!root.awaitingBreachCheck) return
@@ -427,6 +438,62 @@ Rectangle {
             }
             WifiQrDialog { id: wifiQr }
 
+            // Anexos: só fora da edição, porque anexar grava o item na hora.
+            ColumnLayout {
+                id: attachmentsBox
+                objectName: "attachments"
+                visible: !root.editing && root.current.id !== undefined
+                readonly property var list: root.current.attachments || []
+                readonly property var missing: backend.selected.missing_attachments || []
+                Layout.fillWidth: true
+                spacing: 4
+                Label {
+                    visible: attachmentsBox.list.length > 0
+                    text: qsTr("Attachments")
+                    opacity: 0.6
+                    font.pixelSize: 12
+                }
+                Repeater {
+                    model: attachmentsBox.list
+                    delegate: RowLayout {
+                        id: attRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool absent: attachmentsBox.missing.indexOf(modelData.id) >= 0
+                        Layout.fillWidth: true
+                        Label { text: attRow.modelData.file_name; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        Label {
+                            text: attRow.absent ? qsTr("not downloaded yet") : root.fileSize(attRow.modelData.size)
+                            color: attRow.absent ? "#d9a441" : "white"
+                            opacity: attRow.absent ? 1 : 0.6
+                            font.pixelSize: 12
+                        }
+                        Button {
+                            objectName: "saveAttachment_" + attRow.index
+                            text: qsTr("Save…")
+                            flat: true
+                            enabled: !attRow.absent
+                            onClicked: backend.saveAttachment(attRow.modelData.id, attRow.modelData.file_name)
+                        }
+                        Button {
+                            objectName: "removeAttachment_" + attRow.index
+                            visible: !root.readOnly
+                            text: qsTr("Remove")
+                            flat: true
+                            onClicked: { removeAttachmentDialog.attachment = attRow.modelData; removeAttachmentDialog.open() }
+                        }
+                    }
+                }
+                Button {
+                    objectName: "addAttachment"
+                    visible: !root.readOnly && !root.trashMode
+                    text: qsTr("Attach file…")
+                    flat: true
+                    enabled: !backend.busy
+                    onClicked: backend.addAttachment()
+                }
+            }
+
             FieldRow {
                 spec: ({ key: "_notes", label: qsTr("Notes"), multiline: true })
                 display: root.shown.notes || ""
@@ -458,6 +525,32 @@ Rectangle {
                 }
             }
         }
+    }
+
+    ThemedDialog {
+        id: removeAttachmentDialog
+        objectName: "removeAttachmentDialog"
+        property var attachment: ({})
+        title: qsTr("Remove %1?").arg(attachment.file_name || "")
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: qsTr("The attachment leaves this item on all devices. The previous version of the item, in its history, still has it.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "removeAttachmentConfirm"
+                text: qsTr("Remove")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: backend.removeAttachment(attachment.id)
     }
 
     ThemedDialog {

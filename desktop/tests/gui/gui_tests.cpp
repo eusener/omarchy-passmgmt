@@ -851,6 +851,54 @@ private slots:
         shot("watchtower-off");
     }
 
+    void attachmentsAddSaveAndRemove() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}}};
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"missing_attachments", QJsonArray{"a2"}},
+                {"item", QJsonObject{{"id", "n1"}, {"title", "Documentos da casa"},
+                                     {"attachments", QJsonArray{
+                                         QJsonObject{{"id", "a1"}, {"file_name", "certidão.pdf"}, {"mime_type", "application/pdf"}, {"size", 300000}},
+                                         QJsonObject{{"id", "a2"}, {"file_name", "recibo.txt"}, {"mime_type", "text/plain"}, {"size", 6}}}},
+                                     {"data", QJsonObject{{"type", "secure_note"}}}}}};
+            d.results["attachment.add"] = QJsonObject{{"id", "a3"}, {"file_name", "planta.png"}, {"size", 20}};
+            d.results["attachment.save"] = QJsonObject{{"path", "/home/ana/certidão.pdf"}, {"size", 300000}};
+            d.results["attachment.remove"] = QJsonObject{{"removed", "a1"}};
+        });
+        m_backend->selectItem("v1", "n1");
+        QTRY_VERIFY(find("saveAttachment_1"));
+        QVERIFY(find("attachments")->isVisible());
+        QVERIFY(find("saveAttachment_0")->isEnabled());
+        QVERIFY(!find("saveAttachment_1")->isEnabled());
+        shot("attachments");
+
+        m_picker->path = "/home/ana/certidão.pdf";
+        QMetaObject::invokeMethod(find("saveAttachment_0"), "clicked");
+        QCOMPARE(m_picker->asked.last(), QString("save:certidão.pdf:*.pdf"));
+        QCOMPARE(lastParams("attachment.save").toObject(),
+                 (QJsonObject{{"vault", "v1"}, {"item", "n1"}, {"attachment", "a1"}, {"path", "/home/ana/certidão.pdf"}}));
+
+        m_picker->path = "/home/ana/planta.png";
+        QMetaObject::invokeMethod(find("addAttachment"), "clicked");
+        QCOMPARE(lastParams("attachment.add").toObject(),
+                 (QJsonObject{{"vault", "v1"}, {"item", "n1"}, {"path", "/home/ana/planta.png"}}));
+
+        QMetaObject::invokeMethod(find("removeAttachment_0"), "clicked");
+        QObject *dialog = find<QObject>("removeAttachmentDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!m_daemon->called("attachment.remove"));
+        shot("attachments-remove");
+        QMetaObject::invokeMethod(find("removeAttachmentConfirm"), "clicked");
+        QTRY_VERIFY(m_daemon->called("attachment.remove"));
+        QCOMPARE(lastParams("attachment.remove").toObject().value("attachment").toString(), QString("a1"));
+
+        // Em edição, os anexos saem de cena (anexar grava o item na hora).
+        key(Qt::Key_E, Qt::ControlModifier);
+        QTRY_VERIFY(!find("attachments")->isVisible());
+    }
+
     void importExportAndBackupWizards() {
         open([](FakeDaemon &d) {
             unlocked(d);

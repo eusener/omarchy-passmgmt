@@ -198,6 +198,10 @@ public:
     Q_INVOKABLE void checkBreach(const QString &password);
     // Import: pick the file, preview (mapping is null until the user maps a
     // generic CSV), then commit or cancel.
+    // Attachments of the selected item.
+    Q_INVOKABLE void addAttachment();
+    Q_INVOKABLE void saveAttachment(const QString &attachmentId, const QString &fileName);
+    Q_INVOKABLE void removeAttachment(const QString &attachmentId);
     Q_INVOKABLE void pickImportFile();
     Q_INVOKABLE void previewImport(const QString &path, const QVariant &mapping, const QString &vaultId);
     Q_INVOKABLE void commitImport(const QString &id, const QString &vaultId, const QString &duplicates);
@@ -242,6 +246,7 @@ signals:
     void wifiFailed(const QString &message, bool denied);
     void wifiQrReady(const QString &ssid, const QString &svg);
     void watchtowerChanged();
+    void attachmentDone(const QString &action, const QString &detail);
     void importPreviewed(const QString &path, const QVariantMap &preview);
     void importDone(const QVariantMap &result);
     void importFailed(const QString &message);

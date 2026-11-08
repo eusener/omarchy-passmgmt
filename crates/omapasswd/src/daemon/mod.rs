@@ -2,6 +2,7 @@
 //! GUI, o CLI e a extensão por um socket Unix.
 
 pub mod accounts;
+pub mod attachments;
 pub mod autolock;
 pub mod backups;
 pub mod clipboard;

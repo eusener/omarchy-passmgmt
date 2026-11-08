@@ -27,6 +27,8 @@ agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 
 `omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue a cor de destaque e o arredondamento do tema do Omarchy, e o idioma escolhido em Configuração › Idioma, ao vivo.
 
+Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do item). O anexo é cifrado com a chave do cofre, sobe ao servidor no sync antes do item que o cita e é baixado pelos outros dispositivos e membros do cofre. "Salvar…" grava uma cópia decifrada (modo 0600) onde você escolher.
+
 | Atalho | O que faz |
 |---|---|
 | `Ctrl+F` | Buscar |

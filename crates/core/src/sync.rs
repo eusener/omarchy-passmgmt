@@ -160,6 +160,8 @@ pub struct SyncReport {
     /// Desvio do relógio local em relação ao servidor, em segundos (positivo:
     /// adiantado), quando o servidor mandou o cabeçalho `Date`.
     pub clock_skew: Option<i64>,
+    pub attachments_uploaded: usize,
+    pub attachments_downloaded: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -412,7 +414,11 @@ impl Syncer {
         let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
         state.verifier.check_head(head_seq, head_hash).map_err(|e| integrity(vault_id, e))?;
         report.pulled += self.pull_items(store, vault_id, now, report).await?;
+        // Os anexos sobem antes dos itens que os citam, para que outro
+        // dispositivo nunca receba um item com anexo que ainda não existe.
+        self.upload_attachments(store, vault_id, report).await?;
         report.pushed += self.push(store, vault_id, now, report).await?;
+        self.download_attachments(store, vault_id, report).await?;
         Ok(())
     }
 
@@ -807,8 +813,77 @@ impl Syncer {
             if apply_remote(store, entry, envelope, now)? {
                 report.conflicts += 1;
             }
+            // Anexos citados pela versão recebida e que ainda não estão aqui.
+            if !entry.deleted
+                && let Ok(item) = store.get_item(vault_id, &entry.item_id)
+            {
+                for a in &item.attachments {
+                    if !store.cache().has_attachment(&a.id)? {
+                        store.cache().want_attachment(vault_id, &a.id)?;
+                    }
+                }
+            }
         }
         Ok(batch.len())
+    }
+
+    /// Envia os anexos gravados aqui. Já existir no servidor conta como
+    /// enviado (outra tentativa que não recebeu a resposta). Sem permissão de
+    /// escrita, o anexo fica só local e o item, de qualquer modo, é recusado.
+    async fn upload_attachments(
+        &self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        report: &mut SyncReport,
+    ) -> Result<(), SyncError> {
+        for (id, envelope) in store.cache().attachments_to_upload(vault_id)? {
+            let r = self
+                .api
+                .http
+                .put(format!("{}/v1/vaults/{vault_id}/attachments/{id}", self.api.base))
+                .bearer_auth(&self.api.token)
+                .body(envelope)
+                .send()
+                .await?;
+            match r.status().as_u16() {
+                200..=299 | 409 => {
+                    store.cache().mark_attachment_uploaded(&id)?;
+                    report.attachments_uploaded += 1;
+                }
+                403 => {}
+                _ => {
+                    check(r).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Baixa os anexos citados por itens recebidos. Um anexo que o servidor
+    /// não tem (404) deixa de ser procurado; o item mostra que ele falta.
+    async fn download_attachments(
+        &self,
+        store: &mut VaultStore,
+        vault_id: &str,
+        report: &mut SyncReport,
+    ) -> Result<(), SyncError> {
+        for id in store.cache().wanted_attachments(vault_id)? {
+            let r = self
+                .api
+                .http
+                .get(format!("{}/v1/vaults/{vault_id}/attachments/{id}", self.api.base))
+                .bearer_auth(&self.api.token)
+                .send()
+                .await?;
+            if r.status().as_u16() == 404 {
+                store.cache().drop_attachment_want(vault_id, &id)?;
+                continue;
+            }
+            let bytes = check(r).await?.bytes().await?;
+            store.cache().put_downloaded_attachment(&id, vault_id, &bytes)?;
+            report.attachments_downloaded += 1;
+        }
+        Ok(())
     }
 
     /// Publica um checkpoint com as entradas guardadas até a cabeça.

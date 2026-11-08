@@ -708,6 +708,22 @@ impl Daemon {
             }
             "ssh.generate" => super::ssh_keys::generate(self, p).await,
             "ssh.import" => super::ssh_keys::import(self, p).await,
+            "attachment.add" | "attachment.save" | "attachment.remove" => {
+                let mut s = self.session.lock().await;
+                if s.locked() {
+                    return Err(MethodError::new(codes::LOCKED, "cofre travado"));
+                }
+                let r = match method {
+                    "attachment.add" => super::attachments::add(&mut s, p),
+                    "attachment.save" => return super::attachments::save(&s, p),
+                    _ => super::attachments::remove(&mut s, p),
+                };
+                drop(s);
+                if r.is_ok() {
+                    let _ = self.events.send(Event { method: "vaults_changed".into(), params: json!(null) });
+                }
+                r
+            }
             "import.preview" => super::import::preview(&mut *self.session.lock().await, p),
             "import.commit" => {
                 let r = super::import::commit(&mut *self.session.lock().await, p);

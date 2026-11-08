@@ -192,7 +192,7 @@ pub fn search_items(s: &Session, p: &Value) -> MethodResult {
     ))
 }
 
-fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount, String, Item), MethodError> {
+pub(crate) fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount, String, Item), MethodError> {
     let wanted = p.get("item").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?;
     let candidates: Vec<(&OpenAccount, String)> = match p.get("vault").and_then(Value::as_str) {
         Some(v) => vec![find_vault(s, p, v)?],
@@ -229,7 +229,14 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
     let (acc, vault, item) = item_of(s, p)?;
     let reveal = p.get("reveal").and_then(Value::as_bool).unwrap_or(false);
     let pending = acc.store.is_pending(&vault, &item.id).unwrap_or(false);
-    Ok(json!({ "vault_id": vault, "item": full(&item, reveal), "pending": pending }))
+    // Anexos citados que ainda não chegaram do servidor (ou que ele perdeu).
+    let missing: Vec<&str> = item
+        .attachments
+        .iter()
+        .filter(|a| !acc.store.cache().has_attachment(&a.id).unwrap_or(false))
+        .map(|a| a.id.as_str())
+        .collect();
+    Ok(json!({ "vault_id": vault, "item": full(&item, reveal), "pending": pending, "missing_attachments": missing }))
 }
 
 /// `read`/`resolve`: o valor de uma referência `opw://`.

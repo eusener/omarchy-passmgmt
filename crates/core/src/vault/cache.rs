@@ -111,6 +111,16 @@ const MIGRATIONS: &[&str] = &[
         envelope   BLOB NOT NULL
     );
     "#,
+    // 3: anexos no servidor. `uploaded` marca o que já subiu; `attachment_wants`
+    // guarda os anexos citados por itens recebidos e ainda não baixados.
+    r#"
+    ALTER TABLE attachments ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE attachment_wants (
+        vault_id      TEXT NOT NULL,
+        attachment_id TEXT NOT NULL,
+        PRIMARY KEY (vault_id, attachment_id)
+    );
+    "#,
 ];
 
 /// Uma linha de item cifrado.
@@ -282,9 +292,17 @@ impl Cache {
     }
 
     pub fn delete_vault(&self, vault_id: &str) -> Result<()> {
-        for table in
-            ["items", "item_revisions", "item_bases", "attachments", "logs", "cursors", "server_heads", "outbox"]
-        {
+        for table in [
+            "items",
+            "item_revisions",
+            "item_bases",
+            "attachments",
+            "attachment_wants",
+            "logs",
+            "cursors",
+            "server_heads",
+            "outbox",
+        ] {
             self.conn.execute(&format!("DELETE FROM {table} WHERE vault_id = ?1"), [vault_id])?;
         }
         self.conn.execute("DELETE FROM vaults WHERE vault_id = ?1", [vault_id])?;
@@ -431,6 +449,63 @@ impl Cache {
 
     pub fn delete_attachment(&self, attachment_id: &str) -> Result<()> {
         self.conn.execute("DELETE FROM attachments WHERE attachment_id = ?1", [attachment_id])?;
+        Ok(())
+    }
+
+    pub fn has_attachment(&self, attachment_id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM attachments WHERE attachment_id = ?1", [attachment_id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    /// Anexos do cofre gravados aqui e ainda não enviados ao servidor.
+    pub fn attachments_to_upload(&self, vault_id: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT attachment_id, envelope FROM attachments WHERE vault_id = ?1 AND uploaded = 0")?;
+        let rows = st.query_map([vault_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn mark_attachment_uploaded(&self, attachment_id: &str) -> Result<()> {
+        self.conn.execute("UPDATE attachments SET uploaded = 1 WHERE attachment_id = ?1", [attachment_id])?;
+        Ok(())
+    }
+
+    /// Guarda um anexo que veio do servidor (já está lá).
+    pub fn put_downloaded_attachment(&self, attachment_id: &str, vault_id: &str, envelope: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO attachments (attachment_id, vault_id, envelope, uploaded) VALUES (?1, ?2, ?3, 1)",
+            params![attachment_id, vault_id, envelope],
+        )?;
+        self.conn.execute(
+            "DELETE FROM attachment_wants WHERE vault_id = ?1 AND attachment_id = ?2",
+            params![vault_id, attachment_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn want_attachment(&self, vault_id: &str, attachment_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO attachment_wants (vault_id, attachment_id) VALUES (?1, ?2)",
+            params![vault_id, attachment_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn wanted_attachments(&self, vault_id: &str) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT attachment_id FROM attachment_wants WHERE vault_id = ?1")?;
+        let rows = st.query_map([vault_id], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn drop_attachment_want(&self, vault_id: &str, attachment_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM attachment_wants WHERE vault_id = ?1 AND attachment_id = ?2",
+            params![vault_id, attachment_id],
+        )?;
         Ok(())
     }
 
@@ -604,10 +679,10 @@ mod tests {
     #[test]
     fn applies_later_migrations_once() {
         let mut c = Cache::in_memory().unwrap();
-        let extra = [MIGRATIONS[0], "CREATE TABLE extra (x INTEGER);"];
+        let extra: Vec<&str> = MIGRATIONS.iter().copied().chain(["CREATE TABLE extra (x INTEGER);"]).collect();
         c.migrate(&extra).unwrap();
         c.migrate(&extra).unwrap();
-        assert_eq!(c.schema_version().unwrap(), 2);
+        assert_eq!(c.schema_version().unwrap(), MIGRATIONS.len() as u32 + 1);
     }
 
     #[test]
