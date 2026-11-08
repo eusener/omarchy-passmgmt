@@ -718,6 +718,100 @@ private slots:
         QTRY_VERIFY(!dialog->property("opened").toBool());
     }
 
+    void wifiBackupRestoreQrAndDenied() {
+        auto wifi = [](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}}};
+            auto net = [](const char *ssid, const char *sec, bool available, const char *reason, bool inVault, bool hidden = false) {
+                QJsonObject n{{"ssid", ssid}, {"security", sec}, {"available", available}, {"in_vault", inVault}, {"hidden", hidden}};
+                n.insert("unavailable_reason", reason ? QJsonValue(reason) : QJsonValue());
+                return n;
+            };
+            d.results["wifi.status"] = QJsonObject{
+                {"backend", "networkmanager"},
+                {"system", QJsonArray{net("Café da Esquina ☕📶", "wpa_psk", true, nullptr, true, true), net("Casa", "sae", true, nullptr, false),
+                                      net("Escritório", "wpa_psk", false, "agent", false),
+                                      net("Empresa", "unsupported", false, "unsupported", false)}},
+                {"vault", QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "w1"}, {"ssid", "Café da Esquina ☕📶"}, {"security", "wpa_psk"}, {"on_system", true}},
+                                     QJsonObject{{"vault_id", "v1"}, {"id", "w2"}, {"ssid", "Praia"}, {"security", "wpa_psk"}, {"on_system", false}}}}};
+        };
+        open(wifi);
+        QMetaObject::invokeMethod(find("navWifi"), "clicked");
+        QTRY_VERIFY(find("wifiPage"));
+        QTRY_VERIFY(find("wifiReason_2"));
+        QVERIFY(find("wifiReason_2")->isVisible());
+        QVERIFY(!find("wifiSystem_2")->isEnabled());
+        QVERIFY(!find("wifiBackup")->isEnabled());
+        shot("wifi");
+
+        // Backup das redes disponíveis: as indisponíveis ficam de fora.
+        m_daemon->results["wifi.backup"] = QJsonObject{{"created", QJsonArray{"Casa"}}, {"updated", QJsonArray{"Café da Esquina ☕📶"}},
+                                                       {"unchanged", QJsonArray{}}, {"unavailable", QJsonArray{}}};
+        QMetaObject::invokeMethod(find("wifiSelectAllSystem"), "clicked");
+        QTRY_VERIFY(find("wifiBackup")->isEnabled());
+        QMetaObject::invokeMethod(find("wifiBackup"), "clicked");
+        QStringList ssids;
+        for (const auto &v : lastParams("wifi.backup").toObject().value("ssids").toArray())
+            ssids << v.toString();
+        ssids.sort();
+        QCOMPARE(ssids, (QStringList{"Café da Esquina ☕📶", "Casa"}));
+        QTRY_VERIFY(find("wifiMessage")->isVisible());
+        shot("wifi-backup-done");
+
+        // Restaurar com uma rede que já existe: pergunta antes de substituir.
+        m_daemon->results["wifi.restore"] = QJsonObject{{"written", QJsonArray{"Praia"}}, {"unchanged", QJsonArray{}},
+                                                        {"conflicts", QJsonArray{"Café da Esquina ☕📶"}}, {"rejected", QJsonArray{}}};
+        find("wifiVault_0")->setProperty("checked", true);
+        QMetaObject::invokeMethod(find("wifiVault_0"), "toggled");
+        find("wifiVault_1")->setProperty("checked", true);
+        QMetaObject::invokeMethod(find("wifiVault_1"), "toggled");
+        QTRY_VERIFY(find("wifiRestore")->isEnabled());
+        QMetaObject::invokeMethod(find("wifiRestore"), "clicked");
+        QCOMPARE(lastParams("wifi.restore").toObject().value("items").toArray().size(), 2);
+        QObject *replace = find<QObject>("wifiReplaceDialog");
+        QTRY_VERIFY(replace->property("opened").toBool());
+        shot("wifi-replace");
+        QMetaObject::invokeMethod(find("wifiReplaceConfirm"), "clicked");
+        const QJsonObject again = lastParams("wifi.restore").toObject();
+        QCOMPARE(again.value("replace").toArray(), (QJsonArray{"Café da Esquina ☕📶"}));
+        QCOMPARE(again.value("items").toArray(), (QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "w1"}}}));
+        QTRY_VERIFY(!replace->property("opened").toBool());
+
+        // Autorização negada.
+        m_daemon->errors["wifi.backup"] = "a autorização do sistema foi negada";
+        m_daemon->errorCodes["wifi.backup"] = -32004;
+        QMetaObject::invokeMethod(find("wifiSelectAllSystem"), "clicked");
+        QTRY_VERIFY(find("wifiBackup")->isEnabled());
+        QMetaObject::invokeMethod(find("wifiBackup"), "clicked");
+        QTRY_VERIFY(find("wifiPage")->property("messageIsError").toBool());
+        QVERIFY(find("wifiPage")->property("message").toString().contains(m_translator->language() == "pt-BR" ? "negada" : "denied"));
+        shot("wifi-denied");
+
+        // QR code de uma rede do cofre.
+        m_daemon->results["wifi.qr"] = QJsonObject{
+            {"ssid", "Café da Esquina ☕📶"},
+            {"svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 21 21\"><rect width=\"21\" height=\"21\" fill=\"#fff\"/>"
+                    "<rect width=\"7\" height=\"7\"/><rect x=\"14\" width=\"7\" height=\"7\"/><rect y=\"14\" width=\"7\" height=\"7\"/></svg>"}};
+        QMetaObject::invokeMethod(find("wifiQr_0"), "clicked");
+        QObject *qr = find<QObject>("wifiPageQr");
+        QTRY_VERIFY(qr->property("opened").toBool());
+        QCOMPARE(lastParams("wifi.qr").toObject(), (QJsonObject{{"vault_id", "v1"}, {"id", "w1"}}));
+        QQuickItem *image = qr->findChild<QQuickItem *>("wifiQrImage");
+        QVERIFY(image);
+        QTRY_COMPARE(image->property("status").toInt(), 1);  // Image.Ready
+        shot("wifi-qr");
+
+        // Sem NetworkManager nem iwd.
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["wifi.status"] = QJsonObject{{"backend", QJsonValue()}, {"system", QJsonArray{}}, {"vault", QJsonArray{}}};
+        });
+        QMetaObject::invokeMethod(find("navWifi"), "clicked");
+        QTRY_VERIFY(find("wifiNoBackend") && find("wifiNoBackend")->isVisible());
+        QVERIFY(!find("wifiBackup")->isVisible());
+        shot("wifi-no-manager");
+    }
+
     void stolenDeviceLeadsToTheCompromisedFlow() {
         open([](FakeDaemon &d) {
             unlocked(d);

@@ -135,6 +135,7 @@ Item {
                 }
                 Item { Layout.fillHeight: true }
                 SidebarEntry { text: qsTr("Trash"); onClicked: { root.page = "items"; backend.loadTrash(); detail.showTrash() } }
+                SidebarEntry { objectName: "navWifi"; text: qsTr("Wi-Fi"); active: root.page === "wifi"; onClicked: root.page = "wifi" }
                 SidebarEntry { objectName: "navIntegrity"; text: qsTr("Integrity"); active: root.page === "integrity"; onClicked: root.page = "integrity" }
                 SidebarEntry { text: qsTr("Settings"); active: root.page === "settings"; onClicked: root.page = "settings" }
                 Label {
@@ -245,7 +246,7 @@ Item {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : 0
+                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : root.page === "wifi" ? 4 : 0
 
                 RowLayout {
                     spacing: 0
@@ -313,6 +314,7 @@ Item {
                 Loader { active: root.page === "settings"; sourceComponent: SettingsPage {} }
                 Loader { active: root.page === "integrity"; sourceComponent: IntegrityPage {} }
                 Loader { active: root.page === "vault"; sourceComponent: VaultPage { vaultId: root.pageVault } }
+                Loader { active: root.page === "wifi"; sourceComponent: WifiPage {} }
             }
         }
     }

@@ -848,6 +848,58 @@ void Backend::saveSettings(const QVariantMap &settings) {
     });
 }
 
+// ---- Wi-Fi ----
+
+void Backend::loadWifi() {
+    m_daemon->call("wifi.status", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        QVariantMap w = r.toObject().toVariantMap();
+        w.insert("loaded", true);
+        if (!error.isEmpty())
+            w.insert("error", error);
+        m_wifi = w;
+        emit wifiChanged();
+    });
+}
+
+void Backend::backupWifi(const QStringList &ssids) {
+    setBusy(true);
+    m_daemon->call("wifi.backup", QJsonObject{{"vault", writableVault()}, {"ssids", QJsonArray::fromStringList(ssids)}},
+                   [this](const QJsonValue &r, const QString &error, int code) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           emit wifiFailed(error, code == -32004);  // DENIED
+                           return;
+                       }
+                       loadItems();
+                       loadWifi();
+                       emit wifiDone("backup", r.toObject().toVariantMap());
+                   });
+}
+
+void Backend::restoreWifi(const QVariantList &items, const QStringList &replace) {
+    setBusy(true);
+    QJsonObject p{{"items", QJsonArray::fromVariantList(items)}, {"replace", QJsonArray::fromStringList(replace)}};
+    m_daemon->call("wifi.restore", p, [this, items](const QJsonValue &r, const QString &error, int code) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            emit wifiFailed(error, code == -32004);
+            return;
+        }
+        QVariantMap result = r.toObject().toVariantMap();
+        // The dialog asking to replace needs the same items to send again.
+        result.insert("items", items);
+        loadWifi();
+        emit wifiDone("restore", result);
+    });
+}
+
+void Backend::loadWifiQr(const QString &vaultId, const QString &itemId) {
+    call("wifi.qr", QJsonObject{{"vault_id", vaultId}, {"id", itemId}}, [this](const QJsonValue &r) {
+        const QJsonObject o = r.toObject();
+        emit wifiQrReady(o.value("ssid").toString(), o.value("svg").toString());
+    });
+}
+
 void Backend::loadIntegrity() {
     call("integrity", QJsonValue(), [this](const QJsonValue &r) {
         m_integrity = r.toArray().toVariantList();

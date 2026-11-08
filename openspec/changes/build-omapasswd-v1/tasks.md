@@ -161,7 +161,7 @@
 
 ## 16. Backup de Wi-Fi (wifi-backup)
 
-- [ ] 16.1 Implementar a detecção de NetworkManager ou iwd e o backup e a restauração via D-Bus do NetworkManager (sem duplicar, confirmando antes de substituir, marcando senhas guardadas no agente do usuário). Verificar nesta máquina (que usa NM) com uma rede de teste criada e removida, incluindo um SSID com acento e emoji.
+- [x] 16.1 Implementar a detecção de NetworkManager ou iwd e o backup e a restauração via D-Bus do NetworkManager (sem duplicar, confirmando antes de substituir, marcando senhas guardadas no agente do usuário). Verificar nesta máquina (que usa NM) com uma rede de teste criada e removida, incluindo um SSID com acento e emoji.
 - [ ] 16.2 Implementar o `omapasswd-wifi-helper` (via pkexec, só `.psk`/`.open`, nome codificado no formato `=hex` do iwd, conteúdo restrito a `Passphrase`, `PreSharedKey`, `Hidden` e `AutoConnect`). Verificar com testes do helper sobre um diretório temporário, incluindo SSID com `../` e campos extras rejeitados, e manualmente numa VM ou máquina com iwd.
 - [ ] 16.3 Implementar a tela de Wi-Fi na GUI (lista do sistema e do cofre, backup e restauração em lote, autorização negada, "senha não disponível") e o QR code de rede. Verificar pelo harness e lendo o QR com um celular.
 

@@ -48,6 +48,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
+    Q_PROPERTY(QVariantMap wifi READ wifi NOTIFY wifiChanged)
     Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
     Q_PROPERTY(QVariantList pendingShares READ pendingShares NOTIFY pendingSharesChanged)
     Q_PROPERTY(QVariantList promotions READ promotions NOTIFY stateChanged)
@@ -94,6 +95,7 @@ public:
     QVariantList devices() const { return m_devices; }
     QVariantMap settings() const { return m_settings; }
     QVariantList integrity() const { return m_integrity; }
+    QVariantMap wifi() const { return m_wifi; }
 
     void setFilePicker(FilePicker *picker) { m_picker = picker; }
 
@@ -178,6 +180,11 @@ public:
     Q_INVOKABLE void generateSshKey(const QString &title, const QString &kind);
     Q_INVOKABLE void pickSshKeyFile();
     Q_INVOKABLE void importSshKey(const QString &title, const QString &path, const QString &passphrase);
+    // Wi-Fi: the system's networks and the vault's, backup, restore and the QR.
+    Q_INVOKABLE void loadWifi();
+    Q_INVOKABLE void backupWifi(const QStringList &ssids);
+    Q_INVOKABLE void restoreWifi(const QVariantList &items, const QStringList &replace);
+    Q_INVOKABLE void loadWifiQr(const QString &vaultId, const QString &itemId);
     // Compromised account flow: new Secret Key, keys and Emergency Kit.
     Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
@@ -204,6 +211,10 @@ signals:
     void devicesChanged();
     void settingsChanged();
     void integrityChanged();
+    void wifiChanged();
+    void wifiDone(const QString &action, const QVariantMap &result);
+    void wifiFailed(const QString &message, bool denied);
+    void wifiQrReady(const QString &ssid, const QString &svg);
     void qrScanned(const QString &text);
     void totpChecked(const QString &text, const QString &error);
     void totpScanned(const QString &text, const QString &issuer, const QString &account);
@@ -274,6 +285,7 @@ private:
     QVariantList m_devices;
     QVariantMap m_settings;
     QVariantList m_integrity;
+    QVariantMap m_wifi;
     QVariantMap m_members;
     QVariantList m_pendingShares;
     QVariantList m_promotions;

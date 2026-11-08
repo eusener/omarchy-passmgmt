@@ -5,6 +5,8 @@
         <file alias="AddDeviceView.qml">AddDeviceView.qml</file>
         <file alias="SettingsPage.qml">SettingsPage.qml</file>
         <file alias="IntegrityPage.qml">IntegrityPage.qml</file>
+        <file alias="WifiPage.qml">WifiPage.qml</file>
+        <file alias="WifiQrDialog.qml">WifiQrDialog.qml</file>
         <file alias="VaultPage.qml">VaultPage.qml</file>
         <file alias="ThemedDialog.qml">ThemedDialog.qml</file>
         <file alias="icons/shared.svg">icons/shared.svg</file>

@@ -393,6 +393,15 @@ Rectangle {
                 }
             }
 
+            Button {
+                objectName: "showWifiQr"
+                visible: !root.editing && root.data_.type === "wifi_network"
+                text: qsTr("Show QR code")
+                flat: true
+                onClicked: wifiQr.show(backend.selected.vault_id, root.current.id)
+            }
+            WifiQrDialog { id: wifiQr }
+
             FieldRow {
                 spec: ({ key: "_notes", label: qsTr("Notes"), multiline: true })
                 display: root.shown.notes || ""

@@ -117,6 +117,16 @@ git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
 
 Com `SSH_AUTH_SOCK` (ou o `IdentityAgent` do `ssh setup`) apontando para o agente, `git commit -S` assina pelo omapasswd, e a confirmação mostra "um commit do Git". No GitHub, cadastre a mesma chave pública como "Signing key".
 
+## Wi-Fi
+
+A tela Wi-Fi do app lista as redes salvas no computador e as do cofre. Marque as redes e escolha "Fazer backup" para guardá-las como itens Rede Wi-Fi (uma rede que já está no cofre é atualizada, não duplicada), ou "Restaurar" numa máquina nova. Antes de trocar a senha de uma rede que já existe no sistema, o app pergunta; IP, DNS e o resto da configuração dela não mudam. Cada rede do cofre tem um QR code para o celular de visitas entrar sem digitar a senha.
+
+- **NetworkManager:** tudo vai pelo D-Bus, e o polkit pede sua senha se a política do sistema exigir. Redes com a senha guardada no chaveiro da sessão (e não no sistema) aparecem como "senha não disponível para backup".
+- **iwd:** a lista vem do D-Bus do iwd; para ler as senhas e gravar perfis em `/var/lib/iwd`, o app chama o `omapasswd-wifi-helper` pelo `pkexec`, que pede a senha de administrador. O helper só lê e grava arquivos `.psk` e `.open`, com o nome no formato do iwd, e só as chaves `Passphrase`, `PreSharedKey`, `Hidden` e `AutoConnect`.
+- Redes corporativas (802.1X) e WEP ficam de fora.
+
+O teste com o NetworkManager de verdade cria e apaga redes de teste, por isso não roda no `just check`: `cargo test -p omapasswd --test wifi_nm -- --ignored`.
+
 ## Extensão de navegador
 
 A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha gerada em cadastros e pergunta se quer salvar um login novo ou atualizar uma senha alterada. Ela fala só com o app local (native messaging pelo `omapasswd native-host`) e não guarda segredos no navegador.

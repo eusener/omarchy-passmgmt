@@ -25,3 +25,4 @@ pub mod ssh_agent;
 pub mod ssh_keys;
 pub mod terminal;
 pub mod vaultapi;
+pub mod wifi;

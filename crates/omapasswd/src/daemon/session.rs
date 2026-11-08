@@ -702,6 +702,10 @@ impl Daemon {
             }
             "ssh.generate" => super::ssh_keys::generate(self, p).await,
             "ssh.import" => super::ssh_keys::import(self, p).await,
+            "wifi.status" => super::wifi::status(self).await,
+            "wifi.backup" => super::wifi::backup(self, p).await,
+            "wifi.restore" => super::wifi::restore(self, p).await,
+            "wifi.qr" => super::wifi::qr(self, p).await,
             "unlock.quick" => self.unlock_quick().await,
             "unlock.fido2" => {
                 let pin = p.get("pin").and_then(Value::as_str).map(str::to_owned);

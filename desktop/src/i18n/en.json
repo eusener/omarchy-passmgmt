@@ -1,4 +1,16 @@
 {
+  "%n already configured": {
+    "one": "%n already configured",
+    "other": "%n already configured"
+  },
+  "%n already up to date": {
+    "one": "%n already up to date",
+    "other": "%n already up to date"
+  },
+  "%n configured": {
+    "one": "%n configured",
+    "other": "%n configured"
+  },
   "%n minutes": {
     "one": "%n minute",
     "other": "%n minutes"
@@ -6,6 +18,10 @@
   "%n minutes without use": {
     "one": "%n minute without use",
     "other": "%n minutes without use"
+  },
+  "%n new": {
+    "one": "%n new",
+    "other": "%n new"
   },
   "%n seconds": {
     "one": "%n second",
@@ -19,6 +35,18 @@
     "one": "%n second until the next code",
     "other": "%n seconds until the next code"
   },
+  "%n updated": {
+    "one": "%n updated",
+    "other": "%n updated"
+  },
+  "Already configured on this computer with a different password or security: %1. Replace with the vault's version? Other settings of the network(s) stay as they are.": {
+    "one": "This network is already configured on this computer with a different password or security: %1. Replace it with the vault's version? Its other settings stay as they are.",
+    "other": "These networks are already configured on this computer with a different password or security: %1. Replace them with the vault's version? Their other settings stay as they are."
+  },
+  "Back up %n network(s)": {
+    "one": "Back up %n network",
+    "other": "Back up %n networks"
+  },
   "Listening on the local network · %n device(s) seen": {
     "one": "Listening on the local network · %n device seen",
     "other": "Listening on the local network · %n devices seen"
@@ -26,5 +54,13 @@
   "Recovery codes · %n of %1 left": {
     "one": "Recovery codes · %n of %1 left",
     "other": "Recovery codes · %n of %1 left"
+  },
+  "Replace %n network(s)?": {
+    "one": "Replace %n network?",
+    "other": "Replace %n networks?"
+  },
+  "Restore %n network(s)": {
+    "one": "Restore %n network",
+    "other": "Restore %n networks"
   }
 }
