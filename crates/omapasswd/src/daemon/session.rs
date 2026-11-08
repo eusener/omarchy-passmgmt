@@ -133,6 +133,8 @@ impl OpenAccount {
             ("password", ItemData::WifiNetwork(w)) => Some(w.password.clone()),
             ("number", ItemData::Card(c)) => Some(c.number.clone()),
             ("cvv", ItemData::Card(c)) => Some(c.cvv.clone()),
+            ("public_key", ItemData::SshKey(k)) => Some(k.public_key.clone()),
+            ("fingerprint", ItemData::SshKey(k)) => Some(k.fingerprint.clone()),
             _ => item
                 .fields
                 .iter()
@@ -165,6 +167,8 @@ pub struct Session {
     /// Último desbloqueio completo (senha, chave FIDO2 ou autenticação do
     /// sistema), em ms: a verificação do usuário das passkeys vale por 5 minutos.
     pub full_unlock_at: i64,
+    /// Assinaturas SSH aprovadas com "lembrar até travar".
+    pub ssh_approvals: super::ssh_agent::Approvals,
     pub accounts: HashMap<String, OpenAccount>,
     /// Última chamada que conta como atividade.
     pub last_activity: Instant,
@@ -353,6 +357,7 @@ impl Daemon {
                 quick_ttl: super::quick::QUICK_TTL,
                 failed_unlocks: 0,
                 full_unlock_at: 0,
+                ssh_approvals: Default::default(),
                 retry_after: None,
             })),
             events: broadcast::channel(256).0,
@@ -695,6 +700,8 @@ impl Daemon {
                     _ => ext::update_login(&mut s, p),
                 }
             }
+            "ssh.generate" => super::ssh_keys::generate(self, p).await,
+            "ssh.import" => super::ssh_keys::import(self, p).await,
             "unlock.quick" => self.unlock_quick().await,
             "unlock.fido2" => {
                 let pin = p.get("pin").and_then(Value::as_str).map(str::to_owned);
@@ -841,6 +848,7 @@ impl Daemon {
         let mut s = self.session.lock().await;
         s.accounts.clear();
         s.cli_approvals.clear();
+        s.ssh_approvals.clear();
         let _ = self.events.send(Event { method: "locked".into(), params: json!({ "reason": reason }) });
     }
 

@@ -333,6 +333,61 @@ void Backend::setRequireSecondFactor(bool required) {
                    });
 }
 
+QString Backend::writableVault() const {
+    const QString current = m_currentVault;
+    if (!current.isEmpty() && vaultById(current).value("permission").toString() != "read")
+        return current;
+    for (const auto &v : m_vaults) {
+        const QVariantMap m = v.toMap();
+        if (m.value("permission").toString() != "read")
+            return m.value("vault_id").toString();
+    }
+    return {};
+}
+
+void Backend::generateSshKey(const QString &title, const QString &kind) {
+    setBusy(true);
+    m_daemon->call("ssh.generate", QJsonObject{{"vault", writableVault()}, {"title", title}, {"kind", kind}},
+                   [this](const QJsonValue &r, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           emit sshKeyFailed(error, false);
+                           return;
+                       }
+                       const QJsonObject o = r.toObject();
+                       loadItems();
+                       emit sshKeyCreated(o.value("vault_id").toString(), o.value("id").toString());
+                       selectItem(o.value("vault_id").toString(), o.value("id").toString());
+                   });
+}
+
+void Backend::pickSshKeyFile() {
+    if (!m_picker)
+        return;
+    m_picker->openFile(tr("Import SSH key"), tr("OpenSSH private key"), {"*"}, [this](const QString &path) {
+        if (!path.isEmpty())
+            emit sshKeyFilePicked(path);
+    });
+}
+
+void Backend::importSshKey(const QString &title, const QString &path, const QString &passphrase) {
+    setBusy(true);
+    QJsonObject p{{"vault", writableVault()}, {"title", title}, {"path", path}};
+    if (!passphrase.isEmpty())
+        p.insert("passphrase", passphrase);
+    m_daemon->call("ssh.import", p, [this](const QJsonValue &r, const QString &error, int code) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            emit sshKeyFailed(error, code == -32015);  // PASSPHRASE_REQUIRED
+            return;
+        }
+        const QJsonObject o = r.toObject();
+        loadItems();
+        emit sshKeyCreated(o.value("vault_id").toString(), o.value("id").toString());
+        selectItem(o.value("vault_id").toString(), o.value("id").toString());
+    });
+}
+
 void Backend::unlockQuick() {
     setBusy(true);
     m_daemon->call("unlock.quick", QJsonValue(), [this](const QJsonValue &, const QString &error, int) {

@@ -67,6 +67,13 @@ async fn main() -> ExitCode {
                     tracing::warn!(%e, "logind indisponível: o cofre não travará ao suspender");
                 }
             });
+            // Agente SSH: socket do systemd, ou criado aqui.
+            match server::systemd_listener_at(1).map(Ok).unwrap_or_else(|| server::bind(&paths::ssh_agent_socket())) {
+                Ok(agent) => {
+                    tokio::spawn(omapasswd::daemon::ssh_agent::serve(agent, daemon.clone()));
+                }
+                Err(e) => tracing::warn!(%e, "agente SSH sem socket"),
+            }
             server::serve(listener, daemon).await;
             ExitCode::SUCCESS
         }

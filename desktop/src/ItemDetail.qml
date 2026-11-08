@@ -62,8 +62,8 @@ Rectangle {
             { key: "hidden", label: qsTr("Hidden network"), kind: "bool" }
         ],
         ssh_key: [
-            { key: "public_key", label: qsTr("Public key"), mono: true, readOnly: true },
-            { key: "fingerprint", label: qsTr("Fingerprint"), mono: true, readOnly: true },
+            { key: "public_key", label: qsTr("Public key"), mono: true, readOnly: true, copy: "public_key" },
+            { key: "fingerprint", label: qsTr("Fingerprint"), mono: true, readOnly: true, copy: "fingerprint" },
             { key: "use_in_agent", label: qsTr("Use in the SSH agent"), kind: "bool" },
             { key: "allow_forwarding", label: qsTr("Allow agent forwarding"), kind: "bool" }
         ],

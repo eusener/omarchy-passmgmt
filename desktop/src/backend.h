@@ -174,6 +174,10 @@ public:
     // `keep` lists the other keys that stay, as {method_id, pin}: each is touched again.
     Q_INVOKABLE void removeSecurityKey(const QString &methodId, const QString &password, const QVariantList &keep);
     Q_INVOKABLE void setRequireSecondFactor(bool required);
+    // SSH keys: generated or imported by the daemon, which keeps the private key.
+    Q_INVOKABLE void generateSshKey(const QString &title, const QString &kind);
+    Q_INVOKABLE void pickSshKeyFile();
+    Q_INVOKABLE void importSshKey(const QString &title, const QString &path, const QString &passphrase);
     // Compromised account flow: new Secret Key, keys and Emergency Kit.
     Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
@@ -218,6 +222,9 @@ signals:
     void securityKeyAdded(const QString &name);
     void securityKeyRemoved();
     void securityKeyFailed(const QString &message);
+    void sshKeyFilePicked(const QString &path);
+    void sshKeyCreated(const QString &vaultId, const QString &itemId);
+    void sshKeyFailed(const QString &message, bool needsPassphrase);
 
 private:
     void onNotification(const QString &method, const QJsonValue &params);
@@ -275,6 +282,7 @@ private:
     QVariantMap m_securityKeys;
     bool m_secondFactorNeeded = false;
     void setSecondFactorNeeded(bool needed);
+    QString writableVault() const;
     void finishAddAccount(const QJsonValue &r, const QString &error, int code);
     FilePicker *m_picker = nullptr;
 };

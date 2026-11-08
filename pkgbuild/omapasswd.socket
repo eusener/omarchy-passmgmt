@@ -3,6 +3,8 @@ Description=omapasswd: socket do daemon local
 
 [Socket]
 ListenStream=%t/omapasswd/daemon.sock
+# Agente SSH: o ssh conectando aqui também inicia o daemon.
+ListenStream=%t/omapasswd/ssh-agent.sock
 SocketMode=0600
 DirectoryMode=0700
 

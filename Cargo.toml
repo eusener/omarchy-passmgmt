@@ -43,3 +43,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
+
+# Gerar e usar chaves RSA de 4096 bits sem otimização leva minutos nos testes.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3

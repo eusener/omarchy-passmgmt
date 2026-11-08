@@ -91,6 +91,32 @@ echo 'DATABASE_URL=opw://Dev/Postgres/url' > .env
 omapasswd run --env-file .env -- ./app
 ```
 
+## Agente SSH
+
+As chaves SSH ficam no cofre (item "Chave SSH": gere uma Ed25519 ou RSA 4096, ou importe `~/.ssh/id_*`, inclusive com senha; o arquivo original não é alterado). O daemon expõe um agente compatível com o `ssh-agent` em `$XDG_RUNTIME_DIR/omapasswd/ssh-agent.sock`, com só as chaves marcadas "usar no agente".
+
+```sh
+omapasswd ssh setup        # mostra o trecho do ~/.ssh/config e pergunta antes de acrescentar
+ssh-add -l                 # com SSH_AUTH_SOCK apontando para o agente
+```
+
+- Cada assinatura pede confirmação no app, com a chave, o processo e o host de destino (o OpenSSH 8.9+ informa o host ao agente, e o nome vem do `known_hosts`). "Permitir até travar" vale para aquela chave, aquele host e aquela sessão de terminal; outro host pede de novo.
+- Pedidos por encaminhamento (`ssh -A`) são recusados, a não ser que a chave tenha "permitir encaminhamento"; então cada uso pede confirmação mostrando o host intermediário e o de destino.
+- Com o cofre travado, o `ssh` faz o app pedir o desbloqueio.
+
+### Assinar commits com SSH
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey "key::$(omapasswd get "Notebook" --json | jq -r .item.data.public_key)"
+git config --global commit.gpgsign true
+# Para o git log --show-signature reconhecer as próprias assinaturas:
+echo "$(git config user.email) $(git config user.signingkey | sed 's/^key:://')" >> ~/.ssh/allowed_signers
+git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+```
+
+Com `SSH_AUTH_SOCK` (ou o `IdentityAgent` do `ssh setup`) apontando para o agente, `git commit -S` assina pelo omapasswd, e a confirmação mostra "um commit do Git". No GitHub, cadastre a mesma chave pública como "Signing key".
+
 ## Extensão de navegador
 
 A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha gerada em cadastros e pergunta se quer salvar um login novo ou atualizar uma senha alterada. Ela fala só com o app local (native messaging pelo `omapasswd native-host`) e não guarda segredos no navegador.

@@ -52,8 +52,11 @@ Rectangle {
         }
         Label {
             visible: panel.p.kind === "ssh.sign"
-            text: panel.d.forwarded ? qsTr("The request came through agent forwarding from another machine.")
-                                    : qsTr("Requested by %1.").arg(panel.d.process || qsTr("a local program"))
+            text: panel.d.forwarded
+                ? qsTr("Forwarded from %1 to %2 (agent forwarding). Confirm only if you started this.").arg(panel.d.via || qsTr("another machine")).arg(panel.d.host || qsTr("an unknown host"))
+                : panel.d.namespace
+                    ? qsTr("Signature for %1 (namespace “%2”), requested by %3.").arg(panel.d.namespace === "git" ? qsTr("a Git commit") : qsTr("data")).arg(panel.d.namespace).arg(panel.d.process || "?")
+                    : qsTr("Requested by %1 (PID %2).").arg(panel.d.process || qsTr("a local program")).arg(panel.d.pid || "?")
             wrapMode: Text.Wrap
             opacity: 0.7
             Layout.fillWidth: true
@@ -78,9 +81,17 @@ Rectangle {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
             Button { objectName: "promptDeny"; text: qsTr("Deny"); flat: true; onClicked: panel.answer(false) }
+            // SSH: lembrar para esta chave, este host e este terminal, até o cofre travar.
+            Button {
+                objectName: "promptRemember"
+                visible: panel.p.kind === "ssh.sign" && panel.d.can_remember === true
+                text: qsTr("Allow until lock")
+                flat: true
+                onClicked: { backend.answerPromptWith({ approved: true, remember: true }); panel.answered() }
+            }
             Button {
                 objectName: "promptAllow"
-                text: panel.needsPassword ? qsTr("Confirm") : qsTr("Allow")
+                text: panel.needsPassword ? qsTr("Confirm") : panel.p.kind === "ssh.sign" ? qsTr("Allow once") : qsTr("Allow")
                 highlighted: true
                 visible: panel.p.kind !== "unlock"
                 enabled: !panel.needsPassword || password.text !== ""

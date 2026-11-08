@@ -117,6 +117,9 @@ pub enum Command {
     /// Instala a skill para agentes de código.
     #[command(subcommand)]
     Skill(SkillCommand),
+    /// Agente SSH.
+    #[command(subcommand)]
+    Ssh(SshCommand),
     /// Abre a janela principal.
     Open,
     /// Abre a busca flutuante (para um atalho global do Hyprland).
@@ -203,6 +206,60 @@ pub struct RunArgs {
     no_masking: bool,
     #[arg(last = true, required = true)]
     command: Vec<String>,
+}
+
+#[derive(Subcommand)]
+pub enum SshCommand {
+    /// Mostra a configuração do cliente SSH e, com confirmação, a acrescenta ao ~/.ssh/config.
+    Setup {
+        /// Acrescenta sem perguntar.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// Marca do trecho que `ssh setup` acrescenta ao `~/.ssh/config`.
+const SSH_MARKER: &str = "# omapasswd: agente SSH";
+
+/// O trecho de configuração do cliente SSH para o socket do agente.
+pub fn ssh_config_snippet() -> String {
+    // Com XDG_RUNTIME_DIR, o caminho fica independente do UID.
+    let agent = if std::env::var_os("XDG_RUNTIME_DIR").is_some() {
+        "${XDG_RUNTIME_DIR}/omapasswd/ssh-agent.sock".to_owned()
+    } else {
+        crate::paths::ssh_agent_socket().display().to_string()
+    };
+    format!("{SSH_MARKER}\nHost *\n    IdentityAgent \"{agent}\"\n")
+}
+
+/// Acrescenta o trecho ao arquivo, uma vez só, de forma atômica e com modo 0600.
+pub fn append_ssh_config(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let current = std::fs::read_to_string(path).unwrap_or_default();
+    if current.contains(SSH_MARKER) {
+        return Ok(false);
+    }
+    let dir = path.parent().expect("arquivo dentro de um diretório");
+    if !dir.exists() {
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let mode = std::fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
+    let mut next = current.clone();
+    if !next.is_empty() && !next.ends_with('\n') {
+        next.push('\n');
+    }
+    if !next.is_empty() {
+        next.push('\n');
+    }
+    next.push_str(&ssh_config_snippet());
+    let tmp = path.with_extension("omapasswd-tmp");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
+    f.write_all(next.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    Ok(true)
 }
 
 #[derive(Subcommand)]
@@ -622,6 +679,29 @@ pub async fn execute(command: Command) -> R<i32> {
         Command::Run(args) => return run(args).await,
         Command::Open => return Err(exec_gui(&[])),
         Command::Quick => return Err(exec_gui(&["--quick"])),
+        Command::Ssh(SshCommand::Setup { yes }) => {
+            let path =
+                std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".ssh/config");
+            println!("Trecho para {}:\n", path.display());
+            println!("{}", ssh_config_snippet());
+            println!("Ou, só neste shell: export SSH_AUTH_SOCK={}", crate::paths::ssh_agent_socket().display());
+            println!();
+            let confirmed = yes || {
+                print!("Acrescentar ao {}? [s/N] ", path.display());
+                let _ = std::io::stdout().flush();
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer).map_err(|e| CliError(e.to_string()))?;
+                matches!(answer.trim().to_lowercase().as_str(), "s" | "sim" | "y" | "yes")
+            };
+            if !confirmed {
+                println!("Nada foi alterado.");
+                return Ok(0);
+            }
+            match append_ssh_config(&path).map_err(|e| CliError(format!("{}: {e}", path.display())))? {
+                true => println!("Acrescentado a {}.", path.display()),
+                false => println!("{} já tem a configuração do omapasswd.", path.display()),
+            }
+        }
         Command::Skill(SkillCommand::Install { dir }) => {
             let dir = dir.unwrap_or_else(|| {
                 std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))

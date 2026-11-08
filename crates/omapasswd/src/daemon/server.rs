@@ -41,14 +41,21 @@ pub fn bind(socket: &Path) -> std::io::Result<UnixListener> {
 /// Socket herdado do systemd (ativação por socket), se houver: `LISTEN_FDS=1`
 /// com `LISTEN_PID` igual ao processo atual, no descritor 3.
 pub fn systemd_listener() -> Option<UnixListener> {
+    systemd_listener_at(0)
+}
+
+/// O socket `index` passado pelo systemd (0 = `daemon.sock`, 1 = `ssh-agent.sock`,
+/// na ordem dos `ListenStream` de `omapasswd.socket`).
+pub fn systemd_listener_at(index: u32) -> Option<UnixListener> {
     use std::os::fd::FromRawFd;
     let pid: u32 = std::env::var("LISTEN_PID").ok()?.parse().ok()?;
     let fds: u32 = std::env::var("LISTEN_FDS").ok()?.parse().ok()?;
-    if pid != std::process::id() || fds < 1 {
+    if pid != std::process::id() || fds <= index {
         return None;
     }
-    // SAFETY: o systemd entregou o descritor 3 a este processo, e ele não é usado em outro lugar.
-    let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(3) };
+    // SAFETY: o systemd entregou os descritores a partir do 3 a este processo, e
+    // cada um é usado uma vez só.
+    let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(3 + index as i32) };
     std_listener.set_nonblocking(true).ok()?;
     UnixListener::from_std(std_listener).ok()
 }

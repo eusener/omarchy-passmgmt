@@ -154,10 +154,10 @@
 
 ## 15. Agente SSH (ssh-agent)
 
-- [ ] 15.1 Implementar a geração (Ed25519 e RSA 4096) e a importação de chaves OpenSSH, incluindo as protegidas por senha, sem tocar o arquivo original. Verificar com testes que importam chaves de exemplo e conferem a impressão digital com `ssh-keygen -lf`.
-- [ ] 15.2 Implementar o socket do agente (list e sign) só com as chaves marcadas "usar no agente", o desbloqueio sob demanda e a extensão `session-bind@openssh.com`. Verificar com `SSH_AUTH_SOCK=… ssh-add -l` e `ssh -T` contra um `sshd` de teste em contêiner, conferindo que o host de destino chega ao prompt.
-- [ ] 15.3 Implementar a confirmação por uso (processo identificado por pid + `starttime`, host de destino, "aprovar uma vez" e "lembrar até travar" por chave, host e sessão) e a recusa de pedidos encaminhados, a não ser que a chave permita encaminhamento. Verificar com testes de integração: outro host pede nova confirmação e um pedido via `ForwardAgent` é recusado.
-- [ ] 15.4 Implementar `omapasswd ssh setup` (mostrar e, com confirmação, acrescentar ao `~/.ssh/config`) e documentar a assinatura de commits com SSH. Verificar com `git commit -S` num repositório temporário e `git log --show-signature`.
+- [x] 15.1 Implementar a geração (Ed25519 e RSA 4096) e a importação de chaves OpenSSH, incluindo as protegidas por senha, sem tocar o arquivo original. Verificar com testes que importam chaves de exemplo e conferem a impressão digital com `ssh-keygen -lf`.
+- [x] 15.2 Implementar o socket do agente (list e sign) só com as chaves marcadas "usar no agente", o desbloqueio sob demanda e a extensão `session-bind@openssh.com`. Verificar com `SSH_AUTH_SOCK=… ssh-add -l` e `ssh -T` contra um `sshd` de teste em contêiner, conferindo que o host de destino chega ao prompt.
+- [x] 15.3 Implementar a confirmação por uso (processo identificado por pid + `starttime`, host de destino, "aprovar uma vez" e "lembrar até travar" por chave, host e sessão) e a recusa de pedidos encaminhados, a não ser que a chave permita encaminhamento. Verificar com testes de integração: outro host pede nova confirmação e um pedido via `ForwardAgent` é recusado.
+- [x] 15.4 Implementar `omapasswd ssh setup` (mostrar e, com confirmação, acrescentar ao `~/.ssh/config`) e documentar a assinatura de commits com SSH. Verificar com `git commit -S` num repositório temporário e `git log --show-signature`.
 
 ## 16. Backup de Wi-Fi (wifi-backup)
 

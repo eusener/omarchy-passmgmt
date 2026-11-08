@@ -96,6 +96,7 @@ Item {
                             MenuItem { text: qsTr("Card"); onTriggered: root.newItem("card") }
                             MenuItem { text: qsTr("Identity"); onTriggered: root.newItem("identity") }
                             MenuItem { text: qsTr("Wi-Fi network"); onTriggered: root.newItem("wifi_network") }
+                            MenuItem { objectName: "newSshKey"; text: qsTr("SSH key…"); onTriggered: sshKeyDialog.openFresh() }
                             MenuSeparator {}
                             MenuItem { objectName: "newVault"; text: qsTr("Vault…"); onTriggered: newVaultDialog.open() }
                         }
@@ -317,6 +318,118 @@ Item {
     }
 
     // Cofre novo: só o nome; o compartilhamento vem depois, na página dele.
+    // Chave SSH: gerada ou importada pelo daemon, que guarda a chave privada.
+    ThemedDialog {
+        id: sshKeyDialog
+        objectName: "sshKeyDialog"
+        property string path: ""
+        property bool needsPassphrase: false
+        property string failure: ""
+        function openFresh() {
+            if (backend.vaultById(backend.currentVault).permission === "read") {
+                toast.show(qsTr("You can only read this vault. Pick another vault for new items."), true)
+                return
+            }
+            path = ""; needsPassphrase = false; failure = ""; sshTitle.text = ""; sshPassphrase.text = ""
+            open()
+            sshTitle.forceActiveFocus()
+        }
+        title: qsTr("New SSH key")
+        ColumnLayout {
+            width: sshKeyDialog.availableWidth
+            spacing: 8
+            TextField {
+                id: sshTitle
+                objectName: "sshTitle"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Name (e.g. Notebook, GitHub)")
+                Layout.fillWidth: true
+            }
+            Label { text: qsTr("Generate a new key"); font.bold: true; Layout.topMargin: 4 }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    objectName: "generateEd25519"
+                    text: qsTr("Ed25519 (recommended)")
+                    highlighted: true
+                    enabled: !backend.busy
+                    onClicked: { sshKeyDialog.failure = ""; backend.generateSshKey(sshTitle.text, "ed25519") }
+                }
+                Button {
+                    objectName: "generateRsa"
+                    text: qsTr("RSA 4096")
+                    flat: true
+                    enabled: !backend.busy
+                    onClicked: { sshKeyDialog.failure = ""; backend.generateSshKey(sshTitle.text, "rsa4096") }
+                }
+            }
+            Label { text: qsTr("Or import an existing key"); font.bold: true; Layout.topMargin: 8 }
+            Label {
+                text: qsTr("The file is only read: it stays where it is, untouched. A key with a passphrase is decrypted here and saved without it, protected by your vault.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                opacity: 0.7
+                font.pixelSize: 12
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    objectName: "pickSshFile"
+                    text: qsTr("Choose file…")
+                    flat: true
+                    enabled: !backend.busy
+                    onClicked: backend.pickSshKeyFile()
+                }
+                Label {
+                    text: sshKeyDialog.path
+                    elide: Text.ElideMiddle
+                    Layout.fillWidth: true
+                    opacity: 0.8
+                    font.family: "monospace"
+                }
+            }
+            TextField {
+                id: sshPassphrase
+                objectName: "sshPassphrase"
+                visible: sshKeyDialog.needsPassphrase
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Passphrase of the key file")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+                onAccepted: importButton.clicked()
+            }
+            Button {
+                id: importButton
+                objectName: "importSshKey"
+                visible: sshKeyDialog.path !== ""
+                text: qsTr("Import")
+                highlighted: true
+                enabled: !backend.busy && (!sshKeyDialog.needsPassphrase || sshPassphrase.text !== "")
+                onClicked: { sshKeyDialog.failure = ""; backend.importSshKey(sshTitle.text, sshKeyDialog.path, sshPassphrase.text) }
+            }
+            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            Label {
+                objectName: "sshFailure"
+                visible: sshKeyDialog.failure !== ""
+                text: sshKeyDialog.failure
+                color: "#e05555"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+        }
+        standardButtons: Dialog.Cancel
+        Connections {
+            target: backend
+            function onSshKeyFilePicked(p) { sshKeyDialog.path = p; sshKeyDialog.needsPassphrase = false }
+            function onSshKeyFailed(message, needsPassphrase) {
+                sshKeyDialog.needsPassphrase = needsPassphrase || sshKeyDialog.needsPassphrase
+                sshKeyDialog.failure = needsPassphrase ? "" : message
+                if (needsPassphrase) sshPassphrase.forceActiveFocus()
+            }
+            function onSshKeyCreated() { sshKeyDialog.close(); sshPassphrase.text = ""; toast.show(qsTr("SSH key saved.")) }
+        }
+    }
+
     ThemedDialog {
         id: newVaultDialog
         objectName: "newVaultDialog"

@@ -38,6 +38,10 @@ x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1.9.1", features = ["derive"] }
 zxcvbn = "3.1.1"
 psl = "2.1.248"
+ssh-encoding = { version = "0.2.0", features = ["alloc"] }
+ssh-signature = { package = "signature", version = "2.2.0" }
+ssh-key = { version = "0.6.7", features = ["ed25519", "rsa", "p256", "encryption", "getrandom", "std"] }
+rsa = { version = "0.9", features = ["sha2"] }
 
 [features]
 # Autenticador FIDO2 em software, para os testes do daemon e do servidor.

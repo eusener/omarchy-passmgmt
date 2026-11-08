@@ -94,6 +94,8 @@ pub mod codes {
     pub const UV_REQUIRED: i64 = -32013;
     /// Já existe uma passkey desta conta no site (`excludeCredentials`).
     pub const PASSKEY_EXISTS: i64 = -32014;
+    /// A chave SSH importada é protegida por senha: informe `passphrase`.
+    pub const PASSPHRASE_REQUIRED: i64 = -32015;
 }
 
 impl Response {

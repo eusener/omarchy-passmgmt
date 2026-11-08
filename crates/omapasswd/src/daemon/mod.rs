@@ -21,5 +21,7 @@ pub mod server;
 pub mod session;
 pub mod settings;
 pub mod sharing;
+pub mod ssh_agent;
+pub mod ssh_keys;
 pub mod terminal;
 pub mod vaultapi;

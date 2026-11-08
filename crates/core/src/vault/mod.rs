@@ -14,5 +14,6 @@ pub mod passkey;
 pub mod reference;
 pub mod search;
 pub mod sharing;
+pub mod ssh;
 pub mod store;
 pub mod totp;

@@ -666,6 +666,58 @@ private slots:
         shot("onboarding-security-key");
     }
 
+    void sshSignPromptsAndKeyImport() {
+        // Pedido local: "permitir até travar" lembra a aprovação.
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{
+                {"id", "p1"}, {"kind", "ssh.sign"},
+                {"details", QJsonObject{{"key", "Notebook"}, {"host", "vps.exemplo.com"}, {"process", "ssh"}, {"pid", 4242},
+                                        {"forwarded", false}, {"can_remember", true}}}}};
+        });
+        QVERIFY(find("promptRemember")->isVisible());
+        shot("prompt-ssh-remember");
+        QMetaObject::invokeMethod(find("promptRemember"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("remember").toBool(), true);
+
+        // Encaminhado: os dois hosts, sem "lembrar".
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{
+                {"id", "p2"}, {"kind", "ssh.sign"},
+                {"details", QJsonObject{{"key", "Notebook"}, {"host", "db.interno"}, {"via", "bastiao.exemplo.com"},
+                                        {"forwarded", true}, {"can_remember", false}}}}};
+        });
+        QVERIFY(!find("promptRemember")->isVisible());
+        shot("prompt-ssh-forwarded");
+
+        // Importar uma chave com senha.
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}}};
+            d.errors["ssh.import"] = "a chave é protegida por senha: informe a senha da chave";
+            d.errorCodes["ssh.import"] = -32015;
+        });
+        QObject *dialog = find<QObject>("sshKeyDialog");
+        QMetaObject::invokeMethod(dialog, "openFresh");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        emit m_backend->sshKeyFilePicked("/home/ana/.ssh/id_ed25519");
+        QTRY_VERIFY(find("importSshKey")->isVisible());
+        QMetaObject::invokeMethod(find("importSshKey"), "clicked");
+        QTRY_VERIFY(find("sshPassphrase")->isVisible());
+        QVERIFY(!find("importSshKey")->isEnabled());
+        find("sshPassphrase")->forceActiveFocus();
+        type("senha da chave");
+        shot("ssh-import-passphrase");
+        m_daemon->errors.clear();
+        m_daemon->results["ssh.import"] = QJsonObject{{"vault_id", "v1"}, {"id", "k1"}};
+        QMetaObject::invokeMethod(find("importSshKey"), "clicked");
+        const QJsonObject p = lastParams("ssh.import").toObject();
+        QCOMPARE(p.value("path").toString(), QString("/home/ana/.ssh/id_ed25519"));
+        QCOMPARE(p.value("passphrase").toString(), QString("senha da chave"));
+        QTRY_VERIFY(!dialog->property("opened").toBool());
+    }
+
     void stolenDeviceLeadsToTheCompromisedFlow() {
         open([](FakeDaemon &d) {
             unlocked(d);
