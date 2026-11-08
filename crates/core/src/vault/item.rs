@@ -39,6 +39,10 @@ pub struct Item {
     /// Marca de conflito resolvido automaticamente, mostrada ao usuário.
     #[serde(default)]
     pub conflict_resolved: bool,
+    /// Alertas da Watchtower dispensados: um hash da senha do momento. O item
+    /// volta à Watchtower quando a senha muda (ver `vault::watchtower`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watchtower_ignore: Option<String>,
     pub data: ItemData,
 }
 
@@ -303,6 +307,7 @@ impl Item {
             use_count: 0,
             last_used_at: None,
             conflict_resolved: false,
+            watchtower_ignore: None,
             data,
         }
     }

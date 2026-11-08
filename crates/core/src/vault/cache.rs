@@ -103,6 +103,14 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     );
     "#,
+    // 2: cache das faixas de senhas vazadas (cifradas, por HMAC do prefixo).
+    r#"
+    CREATE TABLE breach_ranges (
+        tag        BLOB PRIMARY KEY,
+        fetched_at INTEGER NOT NULL,
+        envelope   BLOB NOT NULL
+    );
+    "#,
 ];
 
 /// Uma linha de item cifrado.
@@ -212,6 +220,34 @@ impl Cache {
 
     pub fn meta(&self, key: &str) -> Result<Option<Vec<u8>>> {
         Ok(self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    // ---- faixas de senhas vazadas ----
+
+    pub fn breach_range(&self, tag: &[u8]) -> Result<Option<(i64, Vec<u8>)>> {
+        Ok(self
+            .conn
+            .query_row("SELECT fetched_at, envelope FROM breach_ranges WHERE tag = ?1", [tag], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?)
+    }
+
+    pub fn put_breach_range(&self, tag: &[u8], fetched_at: i64, envelope: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO breach_ranges (tag, fetched_at, envelope) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(tag) DO UPDATE SET fetched_at = excluded.fetched_at, envelope = excluded.envelope",
+            params![tag, fetched_at, envelope],
+        )?;
+        Ok(())
+    }
+
+    /// Todas as linhas do cache de vazamentos, como estão no disco (testes e
+    /// conferência de que nada fica em claro).
+    pub fn dump_breach_rows(&self) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        let mut st = self.conn.prepare("SELECT tag, envelope FROM breach_ranges")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     // ---- cofres ----

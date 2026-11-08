@@ -41,6 +41,9 @@ pub struct OpenAccount {
     /// O registro de chaves veio alterado do servidor (assinado pela conta) e
     /// ainda não foi gravado; `true` quando a chave de conta foi trocada.
     pub record_changed: Option<bool>,
+    /// Forças de senha já estimadas pela Watchtower, por HMAC (chave local da
+    /// conta) do item e da senha. Some quando a conta trava.
+    pub strength_memo: std::sync::Mutex<HashMap<[u8; 32], omapasswd_core::vault::generator::Strength>>,
 }
 
 impl OpenAccount {
@@ -55,7 +58,7 @@ impl OpenAccount {
         ) {
             tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
         }
-        Self { device, unlocked, store, clock_skew: None, record_changed: None }
+        Self { device, unlocked, store, clock_skew: None, record_changed: None, strength_memo: Default::default() }
     }
 
     /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
@@ -702,6 +705,12 @@ impl Daemon {
             }
             "ssh.generate" => super::ssh_keys::generate(self, p).await,
             "ssh.import" => super::ssh_keys::import(self, p).await,
+            "watchtower" => super::watchtower::report(&*self.session.lock().await),
+            "watchtower.check" => {
+                super::watchtower::check(self, p.get("force").and_then(Value::as_bool).unwrap_or(false)).await
+            }
+            "watchtower.password" => super::watchtower::check_password(self, p).await,
+            "watchtower.ignore" => super::watchtower::ignore(&mut *self.session.lock().await, p),
             "wifi.status" => super::wifi::status(self).await,
             "wifi.backup" => super::wifi::backup(self, p).await,
             "wifi.restore" => super::wifi::restore(self, p).await,

@@ -139,9 +139,23 @@ Rectangle {
         draft = JSON.parse(redoStack[redoStack.length - 1])
         redoStack = redoStack.slice(0, -1)
     }
+    // Salvar um login com senha nova passa antes pela checagem de vazamentos
+    // (só o prefixo do hash sai da máquina). Se a senha aparece num vazamento,
+    // o usuário decide antes de concluir.
+    property bool awaitingBreachCheck: false
     function save() {
         if (!draft.title) { toast.show(qsTr("Give the item a title."), true); return }
         if (totpError !== "") { toast.show(qsTr("Fix the 2FA secret before saving."), true); return }
+        const d = draft.data || {}
+        const before = draft.id && draft.id === current.id ? (current.data || {}).password : undefined
+        if (d.type === "login" && (d.password || "") !== "" && d.password !== before) {
+            awaitingBreachCheck = true
+            backend.checkBreach(d.password)
+            return
+        }
+        finishSave()
+    }
+    function finishSave() {
         backend.saveItem(draft)
         editing = false
     }
@@ -153,7 +167,8 @@ Rectangle {
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.redo() }
     Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.save() }
     Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; enabled: !root.editing && !root.readOnly && root.current.id !== undefined; onActivated: root.startEdit() }
-    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: root.editing; onActivated: root.cancel() }
+    // Com um diálogo aberto, o Esc é dele (fecha o diálogo, não a edição).
+    Shortcut { sequence: "Esc"; context: Qt.ApplicationShortcut; enabled: root.editing && !breachDialog.opened && !generator.opened; onActivated: root.cancel() }
 
     Connections {
         target: backend
@@ -168,6 +183,16 @@ Rectangle {
             if (!root.draft.title && issuer) root.change(["title"], issuer)
             if (!(root.draft.data || {}).username && account) root.change(["data", "username"], account)
             toast.show(qsTr("2FA added from the QR code."))
+        }
+        function onBreachChecked(count) {
+            if (!root.awaitingBreachCheck) return
+            root.awaitingBreachCheck = false
+            if (count > 0) {
+                breachDialog.count = count
+                breachDialog.open()
+            } else {
+                root.finishSave()
+            }
         }
         function onSelectedChanged() {
             root.trashMode = false
@@ -435,8 +460,45 @@ Rectangle {
         }
     }
 
+    ThemedDialog {
+        id: breachDialog
+        objectName: "breachDialog"
+        property int count: 0
+        title: qsTr("This password has been leaked")
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: qsTr("It appears %Ln time(s) in known data breaches, so attackers try it first. Generate a new password instead?", "", breachDialog.count)
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            // Fechar com Esc volta à edição; salvar com a senha vazada é uma escolha explícita.
+            Button {
+                objectName: "breachSaveAnyway"
+                text: qsTr("Save anyway")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: { breachDialog.close(); root.finishSave() }
+            }
+            Button {
+                objectName: "breachGenerate"
+                text: qsTr("Generate new password")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: {
+            generator.target = root.specs.login.find(f => f.key === "password")
+            generator.open()
+        }
+    }
+
     GeneratorPopup {
         id: generator
+        objectName: "generatorPopup"
         property var target
         anchors.centerIn: parent
         onAccepted: value => root.setValue(target, value)

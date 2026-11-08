@@ -23,6 +23,10 @@
     "one": "%n new",
     "other": "%n new"
   },
+  "%n password(s) not checked for breaches yet.": {
+    "one": "%n password not checked for breaches yet.",
+    "other": "%n passwords not checked for breaches yet."
+  },
   "%n seconds": {
     "one": "%n second",
     "other": "%n seconds"
@@ -47,6 +51,10 @@
     "one": "Back up %n network",
     "other": "Back up %n networks"
   },
+  "It appears %Ln time(s) in known data breaches, so attackers try it first. Generate a new password instead?": {
+    "one": "It appears %Ln time in known data breaches, so attackers try it first. Generate a new password instead?",
+    "other": "It appears %Ln times in known data breaches, so attackers try it first. Generate a new password instead?"
+  },
   "Listening on the local network · %n device(s) seen": {
     "one": "Listening on the local network · %n device seen",
     "other": "Listening on the local network · %n devices seen"
@@ -62,5 +70,13 @@
   "Restore %n network(s)": {
     "one": "Restore %n network",
     "other": "Restore %n networks"
+  },
+  "Same password in %n item(s)": {
+    "one": "Same password in %n item",
+    "other": "Same password in %n items"
+  },
+  "Seen %Ln time(s) in data breaches. Change it on the site and here.": {
+    "one": "Seen %Ln time in data breaches. Change it on the site and here.",
+    "other": "Seen %Ln times in data breaches. Change it on the site and here."
   }
 }

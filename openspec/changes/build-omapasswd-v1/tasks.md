@@ -167,9 +167,9 @@
 
 ## 17. Senhas vazadas e Watchtower (breach-check)
 
-- [ ] 17.1 Implementar a consulta HIBP por prefixo com `Add-Padding`, o cache cifrado de 7 dias e o desligamento nas configurações. Verificar com um teste contra um servidor HTTP falso que confere que só o prefixo de 5 caracteres é enviado e que nada é enviado com a checagem desligada.
-- [ ] 17.2 Implementar a detecção local de senhas reutilizadas e fracas, os logins sem 2FA e a opção "Ignorar" até a senha mudar. Verificar com testes sobre um cofre de exemplo.
-- [ ] 17.3 Implementar a checagem ao salvar (aviso antes de concluir), a checagem semanal e a tela Watchtower na GUI. Verificar pelo harness com um cofre de exemplo contendo senhas vazadas e reutilizadas.
+- [x] 17.1 Implementar a consulta HIBP por prefixo com `Add-Padding`, o cache cifrado de 7 dias e o desligamento nas configurações. Verificar com um teste contra um servidor HTTP falso que confere que só o prefixo de 5 caracteres é enviado e que nada é enviado com a checagem desligada.
+- [x] 17.2 Implementar a detecção local de senhas reutilizadas e fracas, os logins sem 2FA e a opção "Ignorar" até a senha mudar. Verificar com testes sobre um cofre de exemplo.
+- [x] 17.3 Implementar a checagem ao salvar (aviso antes de concluir), a checagem semanal e a tela Watchtower na GUI. Verificar pelo harness com um cofre de exemplo contendo senhas vazadas e reutilizadas.
 
 ## 18. Importação, exportação e backup (data-import)
 

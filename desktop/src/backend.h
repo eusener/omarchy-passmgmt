@@ -49,6 +49,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
     Q_PROPERTY(QVariantMap wifi READ wifi NOTIFY wifiChanged)
+    Q_PROPERTY(QVariantMap watchtower READ watchtower NOTIFY watchtowerChanged)
+    Q_PROPERTY(bool watchtowerChecking READ watchtowerChecking NOTIFY watchtowerChanged)
     Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
     Q_PROPERTY(QVariantList pendingShares READ pendingShares NOTIFY pendingSharesChanged)
     Q_PROPERTY(QVariantList promotions READ promotions NOTIFY stateChanged)
@@ -96,6 +98,8 @@ public:
     QVariantMap settings() const { return m_settings; }
     QVariantList integrity() const { return m_integrity; }
     QVariantMap wifi() const { return m_wifi; }
+    QVariantMap watchtower() const { return m_watchtower; }
+    bool watchtowerChecking() const { return m_watchtowerChecking; }
 
     void setFilePicker(FilePicker *picker) { m_picker = picker; }
 
@@ -185,6 +189,11 @@ public:
     Q_INVOKABLE void backupWifi(const QStringList &ssids);
     Q_INVOKABLE void restoreWifi(const QVariantList &items, const QStringList &replace);
     Q_INVOKABLE void loadWifiQr(const QString &vaultId, const QString &itemId);
+    Q_INVOKABLE void loadWatchtower();
+    Q_INVOKABLE void checkWatchtower(bool force);
+    Q_INVOKABLE void ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored);
+    // Before saving a login with a new password: is it in a known breach?
+    Q_INVOKABLE void checkBreach(const QString &password);
     // Compromised account flow: new Secret Key, keys and Emergency Kit.
     Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
@@ -215,6 +224,9 @@ signals:
     void wifiDone(const QString &action, const QVariantMap &result);
     void wifiFailed(const QString &message, bool denied);
     void wifiQrReady(const QString &ssid, const QString &svg);
+    void watchtowerChanged();
+    // count: occurrences in breaches; -1 when unknown (check off or offline).
+    void breachChecked(int count);
     void qrScanned(const QString &text);
     void totpChecked(const QString &text, const QString &error);
     void totpScanned(const QString &text, const QString &issuer, const QString &account);
@@ -286,6 +298,8 @@ private:
     QVariantMap m_settings;
     QVariantList m_integrity;
     QVariantMap m_wifi;
+    QVariantMap m_watchtower;
+    bool m_watchtowerChecking = false;
     QVariantMap m_members;
     QVariantList m_pendingShares;
     QVariantList m_promotions;

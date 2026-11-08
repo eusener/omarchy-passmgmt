@@ -17,3 +17,4 @@ pub mod sharing;
 pub mod ssh;
 pub mod store;
 pub mod totp;
+pub mod watchtower;

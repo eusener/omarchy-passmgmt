@@ -140,6 +140,10 @@ void Backend::dropDecrypted() {
     m_pendingShares.clear();
     m_promotions.clear();
     m_securityKeys.clear();
+    m_wifi.clear();
+    m_watchtower.clear();
+    emit wifiChanged();
+    emit watchtowerChanged();
     emit securityKeysChanged();
     emit membersChanged();
     emit pendingSharesChanged();
@@ -166,6 +170,9 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         refreshStatus();
     } else if (method == "unlocked") {
         refreshStatus();
+    } else if (method == "watchtower_changed") {
+        if (!m_watchtower.isEmpty())
+            loadWatchtower();
     } else if (method == "vaults_changed") {
         loadVaults();
         loadItems();
@@ -528,6 +535,8 @@ void Backend::saveItem(const QVariantMap &item) {
         const QJsonObject o = r.toObject();
         emit saved(o.value("id").toString());
         loadItems();
+        if (!m_watchtower.isEmpty())
+            loadWatchtower();
         selectItem(o.value("vault_id").toString(), o.value("id").toString());
     });
 }
@@ -898,6 +907,51 @@ void Backend::loadWifiQr(const QString &vaultId, const QString &itemId) {
         const QJsonObject o = r.toObject();
         emit wifiQrReady(o.value("ssid").toString(), o.value("svg").toString());
     });
+}
+
+// ---- Watchtower ----
+
+void Backend::loadWatchtower() {
+    m_daemon->call("watchtower", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+        QVariantMap w = r.toObject().toVariantMap();
+        w.insert("loaded", true);
+        if (!error.isEmpty())
+            w.insert("error", error);
+        m_watchtower = w;
+        emit watchtowerChanged();
+    });
+}
+
+void Backend::checkWatchtower(bool force) {
+    m_watchtowerChecking = true;
+    emit watchtowerChanged();
+    m_daemon->call("watchtower.check", QJsonObject{{"force", force}},
+                   [this](const QJsonValue &r, const QString &error, int) {
+                       m_watchtowerChecking = false;
+                       if (!error.isEmpty()) {
+                           m_watchtower.insert("error", error);
+                           emit watchtowerChanged();
+                           return;
+                       }
+                       QVariantMap w = r.toObject().toVariantMap();
+                       w.insert("loaded", true);
+                       m_watchtower = w;
+                       emit watchtowerChanged();
+                   });
+}
+
+void Backend::ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored) {
+    call("watchtower.ignore", QJsonObject{{"vault", vaultId}, {"item", itemId}, {"ignored", ignored}},
+         [this](const QJsonValue &) { loadWatchtower(); });
+}
+
+void Backend::checkBreach(const QString &password) {
+    m_daemon->call("watchtower.password", QJsonObject{{"password", password}},
+                   [this](const QJsonValue &r, const QString &error, int) {
+                       // Offline or switched off: saving goes on without the warning.
+                       const QJsonValue count = r.toObject().value("count");
+                       emit breachChecked(!error.isEmpty() || count.isNull() ? -1 : count.toInt());
+                   });
 }
 
 void Backend::loadIntegrity() {

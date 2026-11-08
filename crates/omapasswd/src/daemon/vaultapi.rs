@@ -66,14 +66,14 @@ pub(crate) fn find_vault_mut<'a>(
 
 /// Membro somente leitura não grava nem localmente: a alteração ficaria na
 /// fila para sempre, recusada pelo servidor.
-fn require_write(acc: &OpenAccount, vault_id: &str) -> Result<(), MethodError> {
+pub(crate) fn require_write(acc: &OpenAccount, vault_id: &str) -> Result<(), MethodError> {
     match super::sharing::vault_info(acc, vault_id).0 {
         Some("read") => Err(err(codes::DENIED, "você só tem permissão de leitura neste cofre")),
         _ => Ok(()),
     }
 }
 
-fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
+pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
     let (username, urls) = match &item.data {
         ItemData::Login(l) => (Some(l.username.clone()), l.urls.iter().map(|u| u.url.clone()).collect::<Vec<_>>()),
         _ => (None, vec![]),

@@ -127,6 +127,14 @@ A tela Wi-Fi do app lista as redes salvas no computador e as do cofre. Marque as
 
 O teste com o NetworkManager de verdade cria e apaga redes de teste, por isso não roda no `just check`: `cargo test -p omapasswd --test wifi_nm -- --ignored`.
 
+## Watchtower
+
+A Watchtower, na barra lateral, lista as senhas vazadas, as reutilizadas (agrupadas por senha) e as fracas, e os logins de sites com domínio público que não têm código 2FA nem passkey. "Corrigir" abre o item já em edição; "Ignorar" tira o item da lista até a senha dele mudar (para uma senha de teste, por exemplo).
+
+- **Vazamentos:** a checagem consulta a base Pwned Passwords por k-anonimato. Só os 5 primeiros caracteres hexadecimais do SHA-1 de cada senha saem do computador, com o preenchimento de respostas ligado; a comparação com o resto do hash é feita aqui. As respostas ficam num cache local cifrado por 7 dias.
+- **Quando:** ao salvar um login com senha nova (se ela aparece em vazamentos, o app avisa antes de concluir e oferece gerar outra), uma vez por semana com o cofre destravado (se estiver travado na hora, logo depois do desbloqueio) e no botão "Checar agora".
+- **Desligar:** em Configurações › Verificar senhas vazadas. Desligada, nenhuma consulta é feita; reutilizadas, fracas e logins sem 2FA continuam sendo analisados localmente.
+
 ## Extensão de navegador
 
 A extensão preenche logins, cartões, endereços e códigos 2FA, oferece senha gerada em cadastros e pergunta se quer salvar um login novo ou atualizar uma senha alterada. Ela fala só com o app local (native messaging pelo `omapasswd native-host`) e não guarda segredos no navegador.

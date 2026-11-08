@@ -2838,6 +2838,7 @@ dependencies = [
  "clap",
  "deadpool-postgres",
  "futures-util",
+ "hmac 0.13.0",
  "hyper-util",
  "image",
  "libc",

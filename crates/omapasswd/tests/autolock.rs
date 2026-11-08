@@ -123,6 +123,7 @@ async fn inactivity_locks_after_the_timeout_and_activity_postpones_it() {
                 store: VaultStore::new(Cache::in_memory().unwrap()),
                 clock_skew: None,
                 record_changed: None,
+                strength_memo: Default::default(),
             },
         );
         s.last_activity = std::time::Instant::now();

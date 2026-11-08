@@ -3,6 +3,7 @@
 //! Este crate não depende de UI nem de APIs do sistema operacional, para ser
 //! reaproveitado pelo daemon, pelo servidor e, depois, pelos apps mobile.
 
+pub mod breach;
 pub mod crypto;
 pub mod lan;
 pub mod net;

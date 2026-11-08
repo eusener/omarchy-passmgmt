@@ -718,6 +718,133 @@ private slots:
         QTRY_VERIFY(!dialog->property("opened").toBool());
     }
 
+    void watchtowerListsIssuesFixesAndWarnsOnSave() {
+        auto vault = [](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}}};
+            auto item = [](const char *id, const char *title, const char *user) {
+                QJsonObject o = summary(id, title, user);
+                return o;
+            };
+            QJsonObject router = item("r1", "Roteador da sala", "admin");
+            QJsonObject leaked = router;
+            leaked["count"] = 4242;
+            QJsonObject weak = router;
+            weak["strength"] = 0;
+            d.results["watchtower"] = QJsonObject{
+                {"breach_check", true},
+                {"last_check", 1762600000000.0},
+                {"unchecked", 0},
+                {"breached", QJsonArray{leaked}},
+                {"reused", QJsonArray{QJsonObject{{"total", 3},
+                                                  {"items", QJsonArray{item("l1", "Loja Exemplo", "ana@exemplo.com"),
+                                                                       item("l2", "Fórum de Fotografia", "ana"),
+                                                                       item("l3", "Banco Exemplo", "ana.silva")}}}}},
+                {"weak", QJsonArray{weak}},
+                {"no_2fa", QJsonArray{item("e1", "E-mail pessoal", "ana@exemplo.com")}},
+                {"ignored", QJsonArray{item("n1", "NAS de testes", "admin")}}};
+            d.results["watchtower.check"] = d.results["watchtower"];
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"item", QJsonObject{{"id", "r1"}, {"title", "Roteador da sala"},
+                                     {"data", QJsonObject{{"type", "login"}, {"username", "admin"}, {"password", "admin123"},
+                                                          {"urls", QJsonArray{QJsonObject{{"url", "http://192.168.0.1"}}}}}}}}};
+            d.results["item.save"] = QJsonObject{{"vault_id", "v1"}, {"id", "r1"}};
+        };
+        open(vault);
+        // O número de vazadas aparece na barra lateral desde o desbloqueio.
+        QTRY_VERIFY(find("navWatchtower")->property("text").toString().contains("(1)"));
+        QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
+        QTRY_VERIFY(find("watchtowerPage"));
+        QTRY_VERIFY(find("watchtowerBreachedTitle")->isVisible());
+        QVERIFY(find("watchtowerReusedTitle")->property("text").toString().contains("(3)"));
+        QVERIFY(find("watchtowerWeakTitle")->isVisible());
+        QVERIFY(find("watchtowerNo2faTitle")->isVisible());
+        QVERIFY(find("watchtowerFix_reused_l2"));
+        QVERIFY(!find("watchtowerOff")->isVisible());
+        shot("watchtower");
+
+        // Checar agora.
+        QMetaObject::invokeMethod(find("watchtowerCheck"), "clicked");
+        QTRY_VERIFY(m_daemon->called("watchtower.check"));
+        QCOMPARE(lastParams("watchtower.check").toObject().value("force").toBool(), false);
+
+        // Ignorar uma fraca e voltar a mostrar uma ignorada.
+        QMetaObject::invokeMethod(find("watchtowerIgnore_weak_r1"), "clicked");
+        QCOMPARE(lastParams("watchtower.ignore").toObject(),
+                 (QJsonObject{{"vault", "v1"}, {"item", "r1"}, {"ignored", true}}));
+        QMetaObject::invokeMethod(find("watchtowerShowIgnored"), "clicked");
+        QTRY_VERIFY(find("watchtowerUnignore_ignored_n1"));
+        shot("watchtower-ignored");
+        QMetaObject::invokeMethod(find("watchtowerUnignore_ignored_n1"), "clicked");
+        QCOMPARE(lastParams("watchtower.ignore").toObject(),
+                 (QJsonObject{{"vault", "v1"}, {"item", "n1"}, {"ignored", false}}));
+
+        // Corrigir: abre o item já em edição.
+        QMetaObject::invokeMethod(find("watchtowerFix_breached_r1"), "clicked");
+        QTRY_VERIFY(find("edit_password") && find("edit_password")->isVisible());
+        QCOMPARE(lastParams("get").toObject().value("item").toString(), QString("r1"));
+
+        // Senha nova que aparece em vazamentos: aviso antes de concluir.
+        m_daemon->results["watchtower.password"] = QJsonObject{{"breach_check", true}, {"count", 37615}};
+        find("edit_password")->forceActiveFocus();
+        key(Qt::Key_A, Qt::ControlModifier);
+        type("senha123");
+        key(Qt::Key_S, Qt::ControlModifier);
+        QObject *warning = find<QObject>("breachDialog");
+        QTRY_VERIFY(warning->property("opened").toBool());
+        QCOMPARE(lastParams("watchtower.password").toObject().value("password").toString(), QString("senha123"));
+        QVERIFY(!m_daemon->called("item.save"));
+        shot("watchtower-save-warning");
+
+        // "Gerar outra" volta à edição com o gerador aberto, sem salvar.
+        QMetaObject::invokeMethod(find("breachGenerate"), "clicked");
+        QTRY_VERIFY(!warning->property("opened").toBool());
+        QObject *generator = find<QObject>("generatorPopup");
+        QTRY_VERIFY(generator->property("opened").toBool());
+        QMetaObject::invokeMethod(generator, "close");
+        QTRY_VERIFY(!generator->property("opened").toBool());
+        QVERIFY(!m_daemon->called("item.save"));
+
+        // Esc fecha o aviso sem salvar; "Salvar mesmo assim" salva.
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(warning->property("opened").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!warning->property("opened").toBool());
+        QVERIFY(!m_daemon->called("item.save"));
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(warning->property("opened").toBool());
+        QMetaObject::invokeMethod(find("breachSaveAnyway"), "clicked");
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        QTRY_VERIFY(!warning->property("opened").toBool());
+
+        // Senha fora dos vazamentos, ou checagem desligada: salva direto.
+        m_daemon->calls.clear();
+        m_daemon->results["watchtower.password"] = QJsonObject{{"breach_check", false}, {"count", QJsonValue()}};
+        m_backend->selectItem("v1", "r1");
+        QTRY_VERIFY(find("value_password"));
+        key(Qt::Key_E, Qt::ControlModifier);
+        QTRY_VERIFY(find("edit_password") && find("edit_password")->isVisible());
+        find("edit_password")->forceActiveFocus();
+        key(Qt::Key_A, Qt::ControlModifier);
+        type("Outra-Senha-Forte-2026");
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        QVERIFY(!warning->property("opened").toBool());
+
+        // Checagem desligada: a Watchtower avisa e não oferece "Checar agora".
+        m_daemon->results["watchtower"] = QJsonObject{{"breach_check", false}, {"breached", QJsonArray{}},
+                                                       {"reused", QJsonArray{}}, {"weak", QJsonArray{}},
+                                                       {"no_2fa", QJsonArray{}}, {"ignored", QJsonArray{}}};
+        QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
+        m_backend->loadWatchtower();
+        QTRY_VERIFY(find("watchtowerOff") && find("watchtowerOff")->isVisible());
+        QVERIFY(!find("watchtowerCheck")->isVisible());
+        QVERIFY(find("watchtowerClean")->isVisible());
+        QVERIFY(!find("navWatchtower")->property("text").toString().contains("("));
+        shot("watchtower-off");
+    }
+
     void wifiBackupRestoreQrAndDenied() {
         auto wifi = [](FakeDaemon &d) {
             unlocked(d);

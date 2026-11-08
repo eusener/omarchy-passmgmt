@@ -22,6 +22,24 @@ Item {
         detail.startNew(kind)
     }
     function openVault(id) { pageVault = id; page = "vault" }
+    // "Corrigir" na Watchtower: abre o item já em edição, quando ele carregar.
+    property string pendingEdit: ""
+    // O número de vazadas aparece na barra lateral desde o desbloqueio.
+    Component.onCompleted: backend.loadWatchtower()
+    function fixItem(vaultId, itemId) {
+        page = "items"
+        pendingEdit = itemId
+        backend.selectItem(vaultId, itemId)
+    }
+    Connections {
+        target: backend
+        function onSelectedChanged() {
+            if (root.pendingEdit !== "" && (backend.selected.item || {}).id === root.pendingEdit) {
+                root.pendingEdit = ""
+                detail.startEdit()
+            }
+        }
+    }
 
     Shortcut { sequence: "Ctrl+F"; context: Qt.ApplicationShortcut; onActivated: { root.page = "items"; search.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+N"; context: Qt.ApplicationShortcut; onActivated: root.newItem("login") }
@@ -135,6 +153,13 @@ Item {
                 }
                 Item { Layout.fillHeight: true }
                 SidebarEntry { text: qsTr("Trash"); onClicked: { root.page = "items"; backend.loadTrash(); detail.showTrash() } }
+                SidebarEntry {
+                    objectName: "navWatchtower"
+                    readonly property int alerts: (backend.watchtower.breached || []).length
+                    text: alerts > 0 ? qsTr("Watchtower (%1)").arg(alerts) : qsTr("Watchtower")
+                    active: root.page === "watchtower"
+                    onClicked: root.page = "watchtower"
+                }
                 SidebarEntry { objectName: "navWifi"; text: qsTr("Wi-Fi"); active: root.page === "wifi"; onClicked: root.page = "wifi" }
                 SidebarEntry { objectName: "navIntegrity"; text: qsTr("Integrity"); active: root.page === "integrity"; onClicked: root.page = "integrity" }
                 SidebarEntry { text: qsTr("Settings"); active: root.page === "settings"; onClicked: root.page = "settings" }
@@ -246,7 +271,7 @@ Item {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : root.page === "wifi" ? 4 : 0
+                currentIndex: root.page === "settings" ? 1 : root.page === "integrity" ? 2 : root.page === "vault" ? 3 : root.page === "wifi" ? 4 : root.page === "watchtower" ? 5 : 0
 
                 RowLayout {
                     spacing: 0
@@ -315,6 +340,10 @@ Item {
                 Loader { active: root.page === "integrity"; sourceComponent: IntegrityPage {} }
                 Loader { active: root.page === "vault"; sourceComponent: VaultPage { vaultId: root.pageVault } }
                 Loader { active: root.page === "wifi"; sourceComponent: WifiPage {} }
+                Loader {
+                    active: root.page === "watchtower"
+                    sourceComponent: WatchtowerPage { onFixItem: (vaultId, itemId) => root.fixItem(vaultId, itemId) }
+                }
             }
         }
     }
