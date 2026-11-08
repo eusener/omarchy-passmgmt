@@ -20,6 +20,7 @@ class FakePicker : public FilePicker {
 public:
     QString path;
     void saveFile(const QString &, const QString &, const QString &, const QString &, Callback cb) override { cb(path); }
+    void openFile(const QString &, const QString &, const QStringList &, Callback cb) override { cb(path); }
 };
 
 static const char *QR_SVG =
@@ -263,6 +264,42 @@ private slots:
         QCOMPARE(b.missingTools(), QStringList{"wl-copy"});
         QVERIFY(!b.wayland());
         QVERIFY(!b.extensionConnected());
+    }
+
+    void totpQrFromAnImageGoesThroughThePicker() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["totp.scan"] = QJsonObject{{"text", "otpauth://totp/Exemplo:ana?secret=JBSWY3DPEHPK3PXP"},
+                                             {"issuer", "Exemplo"}, {"account", "ana"}};
+        Backend b(&d);
+        FakePicker picker;
+        picker.path = "/tmp/qr.png";
+        b.setFilePicker(&picker);
+        QSignalSpy scanned(&b, &Backend::totpScanned);
+        b.scanTotp("file");
+        QCOMPARE(scanned.count(), 1);
+        QCOMPARE(scanned.first().at(1).toString(), QString("Exemplo"));
+        QCOMPARE(d.calls.last().second.toObject().value("path").toString(), QString("/tmp/qr.png"));
+        // Cancelar o seletor não lê nada.
+        picker.path.clear();
+        d.calls.clear();
+        b.scanTotp("file");
+        QVERIFY(!d.called("totp.scan"));
+        // Um QR que não é de 2FA vira erro visível.
+        d.errors["totp.scan"] = "este QR code não é de um código 2FA";
+        b.scanTotp("screen");
+        QCOMPARE(b.error(), QString("este QR code não é de um código 2FA"));
+        QCOMPARE(scanned.count(), 1);
+    }
+
+    void clockSkewComesFromTheStatus() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"clock_skew", -95}};
+        Backend b(&d);
+        QCOMPARE(b.clockSkew(), -95);
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"clock_skew", QJsonValue()}};
+        b.refreshStatus();
+        QCOMPARE(b.clockSkew(), 0);
     }
 
 private:

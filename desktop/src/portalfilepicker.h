@@ -15,11 +15,15 @@ public:
     explicit PortalFilePicker(QObject *parent = nullptr);
     void saveFile(const QString &title, const QString &suggestedName, const QString &filterName,
                   const QString &filterPattern, Callback callback) override;
+    void openFile(const QString &title, const QString &filterName, const QStringList &filterPatterns,
+                  Callback callback) override;
 
 private slots:
     void onResponse(uint response, const QVariantMap &results);
 
 private:
+    void request(const QString &method, const QString &title, QVariantMap options, Callback callback);
+
     Callback m_pending;
     QString m_requestPath;
     int m_counter = 0;

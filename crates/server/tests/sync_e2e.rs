@@ -327,3 +327,21 @@ async fn keys_are_restored_offline_from_the_cache() {
     assert_eq!(opened, vec![vault.clone()]);
     assert_eq!(password(&store.get_item(&vault, "banco").unwrap()), "s");
 }
+
+#[tokio::test]
+async fn clock_skew_comes_from_the_server_date_header() {
+    let s = common::start().await;
+    let (session, new) = register(&s, "eu@exemplo.com").await;
+    let mut d = device(&s, &session.session_token, &new);
+    let real = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+
+    // Relógio injetado 2 minutos adiantado: o desvio aparece e merece aviso.
+    let r = d.syncer.sync(&mut d.store, real + 120_000).await.unwrap();
+    let skew = r.clock_skew.expect("o servidor manda Date");
+    assert!((118..=122).contains(&skew), "{skew}");
+    assert!(omapasswd_core::vault::totp::skew_matters(skew));
+
+    // Relógio certo: nada a avisar.
+    let r = d.syncer.sync(&mut d.store, real).await.unwrap();
+    assert!(!omapasswd_core::vault::totp::skew_matters(r.clock_skew.unwrap()));
+}

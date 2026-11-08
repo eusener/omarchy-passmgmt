@@ -122,6 +122,13 @@ async fn create_read_list_get_totp_edit_delete() {
     assert_eq!(t.code, 0);
     assert_eq!(t.stdout.trim().len(), 6);
     assert!(t.stdout.trim().chars().all(|c| c.is_ascii_digit()));
+    // Em JSON, com o tempo restante do código.
+    let j: Value = serde_json::from_str(&env.cli(&["totp", "GitHub", "--json"]).await.stdout).unwrap();
+    assert_eq!(j["code"].as_str().unwrap().len(), 6);
+    assert!((1..=30).contains(&j["remaining"].as_u64().unwrap()));
+    // Item sem 2FA: erro claro e saída 1.
+    let none = env.cli(&["totp", "GitHub-inexistente"]).await;
+    assert_eq!(none.code, 1);
 
     // Ambiguidade: dois itens com o mesmo nome.
     env.cli(&["create", "login", "--title", "GitHub", "--username", "outro"]).await;

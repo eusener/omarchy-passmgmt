@@ -36,6 +36,8 @@ pub struct OpenAccount {
     pub device: DeviceFile,
     pub unlocked: UnlockedAccount,
     pub store: VaultStore,
+    /// Desvio do relógio em relação ao servidor no último sync, em segundos.
+    pub clock_skew: Option<i64>,
 }
 
 impl OpenAccount {
@@ -50,7 +52,7 @@ impl OpenAccount {
         ) {
             tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
         }
-        Self { device, unlocked, store }
+        Self { device, unlocked, store, clock_skew: None }
     }
 
     /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
@@ -103,6 +105,7 @@ impl OpenAccount {
             let _ = self.store.cache().set_meta("device_count", &(list.len() as u64).to_be_bytes());
         }
         super::sharing::remember(&self.store, &report);
+        self.clock_skew = report.clock_skew;
         Ok(report)
     }
 
@@ -398,6 +401,10 @@ impl Daemon {
                     "wayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
                     // Promoções em cofres órfãos, em destaque até serem dispensadas.
                     "promotions": s.accounts.values().flat_map(super::sharing::active_promotions).collect::<Vec<_>>(),
+                    // Relógio desviado do servidor: os códigos 2FA podem falhar.
+                    "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
+                        .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))
+                        .max_by_key(|k| k.abs()),
                 }))
             }
             "lock" => match p.get("account_id").and_then(Value::as_str) {
@@ -519,6 +526,24 @@ impl Daemon {
                 };
                 r.map(|text| json!({ "text": text })).map_err(|e| MethodError::new(codes::NOT_FOUND, e.to_string()))
             }
+            "totp.parse" => super::vaultapi::describe_totp(p.get("text").and_then(Value::as_str).unwrap_or_default()),
+            "totp.scan" => {
+                // QR de um site que mostra o 2FA: a região da tela ou uma imagem.
+                use super::qr;
+                let r = match p.get("source").and_then(Value::as_str).unwrap_or("screen") {
+                    "file" => {
+                        qr::decode_file(std::path::Path::new(p.get("path").and_then(Value::as_str).unwrap_or_default()))
+                    }
+                    _ => qr::scan_screen().await,
+                };
+                let text = r.map_err(|e| MethodError::new(codes::NOT_FOUND, e.to_string()))?;
+                if !text.starts_with("otpauth://") {
+                    return Err(MethodError::new(codes::INVALID_PARAMS, "este QR code não é de um código 2FA"));
+                }
+                let mut out = super::vaultapi::describe_totp(&text)?;
+                out["text"] = json!(text);
+                Ok(out)
+            }
             "settings" => Ok(serde_json::to_value(&self.session.lock().await.settings).expect("serializa")),
             "settings.set" => {
                 let new: super::settings::Settings = params(p)?;
@@ -582,7 +607,7 @@ impl Daemon {
                 r
             }
             "vaults" | "list" | "search" | "get" | "read" | "resolve" | "totp" | "create" | "edit" | "delete"
-            | "item.save" | "history" | "history.restore" | "trash" | "trash.restore" => {
+            | "item.save" | "history" | "history.restore" | "trash" | "trash.restore" | "recovery_code.mark" => {
                 use super::vaultapi as api;
                 let mut s = self.session.lock().await;
                 if s.locked() {
@@ -602,6 +627,7 @@ impl Daemon {
                     "history.restore" => api::history_restore(&mut s, p),
                     "trash" => api::trash(&s, p),
                     "trash.restore" => api::trash_restore(&mut s, p),
+                    "recovery_code.mark" => api::mark_recovery_code(&mut s, p),
                     _ => api::delete(&mut s, p),
                 }
             }

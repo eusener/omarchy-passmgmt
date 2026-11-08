@@ -117,7 +117,12 @@ async fn inactivity_locks_after_the_timeout_and_activity_postpones_it() {
         };
         s.accounts.insert(
             new.record.account_id.clone(),
-            OpenAccount { device, unlocked: new.unlocked, store: VaultStore::new(Cache::in_memory().unwrap()) },
+            OpenAccount {
+                device,
+                unlocked: new.unlocked,
+                store: VaultStore::new(Cache::in_memory().unwrap()),
+                clock_skew: None,
+            },
         );
         s.last_activity = std::time::Instant::now();
     }

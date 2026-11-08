@@ -160,6 +160,23 @@ impl Totp {
     }
 }
 
+/// Desvio a partir do qual os códigos 2FA podem ser recusados pelos sites.
+pub const MAX_CLOCK_SKEW_SECS: i64 = 30;
+
+/// Desvio do relógio local em relação ao cabeçalho `Date` de uma resposta do
+/// servidor, em segundos: positivo quando o relógio local está adiantado.
+/// O `Date` tem resolução de um segundo, o que basta para o limite de 30 s.
+pub fn clock_skew(server_date: &str, local_now_ms: i64) -> Option<i64> {
+    let server = httpdate::parse_http_date(server_date.trim()).ok()?;
+    let server = server.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    Some(local_now_ms.div_euclid(1000) - server)
+}
+
+/// O desvio passa do limite e merece aviso.
+pub fn skew_matters(skew_secs: i64) -> bool {
+    skew_secs.abs() > MAX_CLOCK_SKEW_SECS
+}
+
 macro_rules! hmac_with {
     ($name:ident, $digest:ty) => {
         fn $name(key: &[u8], msg: &[u8]) -> Vec<u8> {
@@ -228,5 +245,21 @@ mod tests {
         assert!(Totp::parse("otpauth://hotp/x?secret=JBSW").is_err());
         assert!(Totp::parse("não é base32!").is_err());
         assert!(Totp::parse("otpauth://totp/x?secret=JBSWY3DP&digits=9").is_err());
+    }
+
+    #[test]
+    fn clock_skew_from_the_server_date_header() {
+        // 2026-11-07 12:00:00 UTC.
+        let date = "Sat, 07 Nov 2026 12:00:00 GMT";
+        let server_ms = 1_794_052_800_000_i64;
+        assert_eq!(clock_skew(date, server_ms), Some(0));
+        // Relógio local 2 minutos adiantado: avisa.
+        let ahead = clock_skew(date, server_ms + 120_000).unwrap();
+        assert_eq!(ahead, 120);
+        assert!(skew_matters(ahead));
+        // Atrasado 31 s também; 30 s ainda não.
+        assert!(skew_matters(clock_skew(date, server_ms - 31_000).unwrap()));
+        assert!(!skew_matters(clock_skew(date, server_ms + 30_999).unwrap()));
+        assert_eq!(clock_skew("ontem", server_ms), None);
     }
 }

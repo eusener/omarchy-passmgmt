@@ -1,14 +1,30 @@
 {
+  "%n minutes": {
+    "one": "%n minute",
+    "other": "%n minutes"
+  },
   "%n minutes without use": {
     "one": "%n minute without use",
     "other": "%n minutes without use"
+  },
+  "%n seconds": {
+    "one": "%n second",
+    "other": "%n seconds"
   },
   "%n seconds after copying": {
     "one": "%n second after copying",
     "other": "%n seconds after copying"
   },
+  "%n seconds until the next code": {
+    "one": "%n second until the next code",
+    "other": "%n seconds until the next code"
+  },
   "Listening on the local network · %n device(s) seen": {
     "one": "Listening on the local network · %n device seen",
     "other": "Listening on the local network · %n devices seen"
+  },
+  "Recovery codes · %n of %1 left": {
+    "one": "Recovery codes · %n of %1 left",
+    "other": "Recovery codes · %n of %1 left"
   }
 }

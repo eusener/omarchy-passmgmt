@@ -113,4 +113,22 @@ mod tests {
         image::GrayImage::from_pixel(64, 64, image::Luma([255])).save(&path).unwrap();
         assert!(matches!(decode_file(&path), Err(QrError::NotFound)));
     }
+
+    /// Imagem fixa, gerada fora do projeto: o QR que um site mostra ao ligar o 2FA.
+    #[test]
+    fn reads_a_totp_qr_from_a_fixed_image() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/totp-qr.png");
+        let text = decode_file(&path).unwrap();
+        assert!(text.starts_with("otpauth://totp/Exemplo:"), "{text}");
+        let totp = omapasswd_core::vault::totp::Totp::parse(&text).unwrap();
+        assert_eq!(totp.issuer.as_deref(), Some("Exemplo"));
+        assert_eq!(totp.account.as_deref(), Some("ana@exemplo.com"));
+    }
+
+    #[tokio::test]
+    async fn a_missing_tool_is_named() {
+        let e = run("omapasswd-ferramenta-inexistente", &[]).await.unwrap_err();
+        assert!(matches!(e, QrError::MissingTool("omapasswd-ferramenta-inexistente")));
+        assert!(e.to_string().contains("omapasswd-ferramenta-inexistente"));
+    }
 }

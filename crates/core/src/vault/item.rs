@@ -118,6 +118,42 @@ pub struct RecoveryCode {
     pub used: bool,
 }
 
+impl RecoveryCode {
+    /// Lê os códigos de recuperação colados do site: um por linha ou separados
+    /// por vírgula. Espaços dentro do código ficam (o Google mostra `1234 5678`),
+    /// repetidos são descartados, e quem já estava marcado como usado continua.
+    pub fn parse_list(text: &str, previous: &[RecoveryCode]) -> Vec<RecoveryCode> {
+        let mut out: Vec<RecoveryCode> = Vec::new();
+        for raw in text.split(['\n', '\r', ',', ';']) {
+            let code = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+            if code.is_empty() || out.iter().any(|c| c.code == code) {
+                continue;
+            }
+            let used = previous.iter().any(|p| p.code == code && p.used);
+            out.push(RecoveryCode { code, used });
+        }
+        out
+    }
+
+    /// Quantos códigos ainda não foram usados.
+    pub fn remaining(codes: &[RecoveryCode]) -> usize {
+        codes.iter().filter(|c| !c.used).count()
+    }
+}
+
+impl Login {
+    /// Marca (ou desmarca) o código de recuperação na posição `index`.
+    pub fn mark_recovery_code(&mut self, index: usize, used: bool) -> bool {
+        match self.recovery_codes.get_mut(index) {
+            Some(c) => {
+                c.used = used;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 pub struct Card {
     #[serde(default)]
@@ -430,5 +466,31 @@ mod tests {
         assert_eq!(item.schema, 3);
         // Faltando uma etapa, o erro diz de onde parou.
         assert!(matches!(decode_with(v1, &[v1_to_v2], 3), Err(SchemaError::Invalid(_))));
+    }
+
+    #[test]
+    fn recovery_codes_are_parsed_marked_and_counted() {
+        let pasted = "abcd-efgh\n 1234  5678 \r\nabcd-efgh, ijkl-mnop;\n\n";
+        let codes = RecoveryCode::parse_list(pasted, &[]);
+        let texts: Vec<_> = codes.iter().map(|c| c.code.as_str()).collect();
+        assert_eq!(texts, ["abcd-efgh", "1234 5678", "ijkl-mnop"]);
+        assert_eq!(RecoveryCode::remaining(&codes), 3);
+
+        let mut login = Login { recovery_codes: codes, ..Login::default() };
+        assert!(login.mark_recovery_code(1, true));
+        assert!(!login.mark_recovery_code(7, true));
+        assert_eq!(RecoveryCode::remaining(&login.recovery_codes), 2);
+
+        // Colar de novo a lista (com um código novo) mantém o usado marcado.
+        let again = RecoveryCode::parse_list("1234 5678\nqrst-uvwx", &login.recovery_codes);
+        assert_eq!(
+            again,
+            [
+                RecoveryCode { code: "1234 5678".into(), used: true },
+                RecoveryCode { code: "qrst-uvwx".into(), used: false },
+            ]
+        );
+        assert!(login.mark_recovery_code(1, false));
+        assert_eq!(RecoveryCode::remaining(&login.recovery_codes), 3);
     }
 }

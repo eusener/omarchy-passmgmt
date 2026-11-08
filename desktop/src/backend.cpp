@@ -14,6 +14,18 @@
 
 Backend::Backend(DaemonClient *daemon, QObject *parent) : QObject(parent), m_daemon(daemon) {
     connect(m_daemon, &DaemonClient::notification, this, &Backend::onNotification);
+    m_totpTimer = new QTimer(this);
+    m_totpTimer->setInterval(1000);
+    connect(m_totpTimer, &QTimer::timeout, this, [this] {
+        if (m_totpCode.isEmpty()) {
+            m_totpTimer->stop();
+            return;
+        }
+        if (--m_totpRemaining <= 0)
+            refreshTotp();
+        else
+            emit totpChanged();
+    });
     connect(m_daemon, &DaemonClient::connectedChanged, this, [this] {
         emit connectedChanged();
         if (m_daemon->isConnected())
@@ -92,6 +104,7 @@ void Backend::refreshStatus() {
             m_missingTools.append(t.toString());
         m_wayland = s.value("wayland").toBool(true);
         m_promotions = s.value("promotions").toArray().toVariantList();
+        m_clockSkew = s.value("clock_skew").toInt();
         emit stateChanged();
         if (!m_locked && (wasLocked || m_vaults.isEmpty()))
             reloadAll();
@@ -116,6 +129,7 @@ void Backend::dropDecrypted() {
     m_trash.clear();
     m_generated.clear();
     m_totpCode.clear();
+    m_totpTimer->stop();
     m_revealed = false;
     m_kit.clear();
     m_pairing.clear();
@@ -439,6 +453,7 @@ void Backend::refreshTotp() {
     const QVariantMap item = m_selected.value("item").toMap();
     const QVariant totp = item.value("data").toMap().value("totp");
     if (!totp.isValid() || totp.isNull()) {
+        m_totpTimer->stop();
         if (!m_totpCode.isEmpty()) {
             m_totpCode.clear();
             emit totpChanged();
@@ -449,7 +464,59 @@ void Backend::refreshTotp() {
          [this](const QJsonValue &r) {
              m_totpCode = r.toObject().value("code").toString();
              m_totpRemaining = r.toObject().value("remaining").toInt();
+             m_totpPeriod = r.toObject().value("period").toInt(30);
+             m_totpTimer->start();
              emit totpChanged();
+         });
+}
+
+void Backend::checkTotp(const QString &text) {
+    if (text.trimmed().isEmpty()) {
+        emit totpChecked(text, {});
+        return;
+    }
+    m_daemon->call("totp.parse", QJsonObject{{"text", text}}, [this, text](const QJsonValue &, const QString &error, int) {
+        emit totpChecked(text, error);
+    });
+}
+
+void Backend::scanTotp(const QString &source) {
+    auto scan = [this](const QJsonObject &params) {
+        setBusy(true);
+        m_daemon->call("totp.scan", params, [this](const QJsonValue &r, const QString &error, int) {
+            setBusy(false);
+            if (!error.isEmpty()) {
+                setError(error);
+                return;
+            }
+            const QJsonObject o = r.toObject();
+            emit totpScanned(o.value("text").toString(), o.value("issuer").toString(), o.value("account").toString());
+        });
+    };
+    if (source != "file") {
+        scan(QJsonObject{{"source", "screen"}});
+        return;
+    }
+    if (!m_picker)
+        return;
+    m_picker->openFile(tr("Open QR code image"), tr("Images"), {"*.png", "*.jpg", "*.jpeg"}, [scan](const QString &path) {
+        if (!path.isEmpty())
+            scan(QJsonObject{{"source", "file"}, {"path", path}});
+    });
+}
+
+void Backend::markRecoveryCode(int index, bool used) {
+    const QString vault = m_selected.value("vault_id").toString();
+    const QString id = m_selected.value("item").toMap().value("id").toString();
+    if (id.isEmpty())
+        return;
+    const bool wasRevealed = m_revealed;
+    call("recovery_code.mark", QJsonObject{{"vault", vault}, {"item", id}, {"index", index}, {"used", used}},
+         [this, vault, id, wasRevealed](const QJsonValue &) {
+             call("get", QJsonObject{{"vault", vault}, {"item", id}, {"reveal", wasRevealed}}, [this](const QJsonValue &r) {
+                 m_selected = r.toObject().toVariantMap();
+                 emit selectedChanged();
+             });
          });
 }
 

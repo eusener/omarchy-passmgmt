@@ -53,6 +53,15 @@ Item {
             list.push(qsTr("The last sync failed. Open Integrity for details, or press Ctrl+R to try again."))
         if (!backend.wayland)
             list.push(qsTr("WAYLAND_DISPLAY is not set for the omapasswd service: copying won't work. Run `systemctl --user import-environment WAYLAND_DISPLAY` and restart it."))
+        if (backend.clockSkew !== 0) {
+            // O servidor manda a hora em cada resposta; um relógio desviado faz os sites recusarem os códigos 2FA.
+            const secs = Math.abs(backend.clockSkew)
+            const amount = secs >= 120 ? qsTr("%n minutes", "", Math.round(secs / 60)) : qsTr("%n seconds", "", secs)
+            list.push((backend.clockSkew > 0
+                ? qsTr("This computer's clock is %1 ahead of the server, so 2FA codes may be rejected.")
+                : qsTr("This computer's clock is %1 behind the server, so 2FA codes may be rejected.")).arg(amount)
+                + " " + qsTr("Turn on automatic time with `timedatectl set-ntp true`."))
+        }
         if (backend.missingTools.indexOf("wl-copy") >= 0)
             list.push(qsTr("wl-copy is missing, so passwords can't be copied. Install the wl-clipboard package."))
         return list

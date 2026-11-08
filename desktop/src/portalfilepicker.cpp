@@ -56,6 +56,24 @@ PortalFilePicker::PortalFilePicker(QObject *parent) : FilePicker(parent) {
 
 void PortalFilePicker::saveFile(const QString &title, const QString &suggestedName, const QString &filterName,
                                 const QString &filterPattern, Callback callback) {
+    QVariantMap options;
+    options.insert("current_name", suggestedName);
+    const QList<Filter> filters{Filter{filterName, {FilterRule{0, filterPattern}}}};
+    options.insert("filters", QVariant::fromValue(filters));
+    request("SaveFile", title, options, std::move(callback));
+}
+
+void PortalFilePicker::openFile(const QString &title, const QString &filterName, const QStringList &filterPatterns,
+                                Callback callback) {
+    QList<FilterRule> rules;
+    for (const QString &pattern : filterPatterns)
+        rules.append(FilterRule{0, pattern});
+    QVariantMap options;
+    options.insert("filters", QVariant::fromValue(QList<Filter>{Filter{filterName, rules}}));
+    request("OpenFile", title, options, std::move(callback));
+}
+
+void PortalFilePicker::request(const QString &method, const QString &title, QVariantMap options, Callback callback) {
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) {
         callback({});
@@ -72,14 +90,10 @@ void PortalFilePicker::saveFile(const QString &title, const QString &suggestedNa
     bus.connect("org.freedesktop.portal.Desktop", m_requestPath, "org.freedesktop.portal.Request", "Response", this,
                 SLOT(onResponse(uint, QVariantMap)));
 
-    QVariantMap options;
     options.insert("handle_token", token);
-    options.insert("current_name", suggestedName);
     options.insert("modal", true);
-    const QList<Filter> filters{Filter{filterName, {FilterRule{0, filterPattern}}}};
-    options.insert("filters", QVariant::fromValue(filters));
     QDBusMessage call = QDBusMessage::createMethodCall("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-                                                       "org.freedesktop.portal.FileChooser", "SaveFile");
+                                                       "org.freedesktop.portal.FileChooser", method);
     call << QString() << title << options;
     const QDBusMessage reply = bus.call(call);
     if (reply.type() == QDBusMessage::ErrorMessage && m_pending) {

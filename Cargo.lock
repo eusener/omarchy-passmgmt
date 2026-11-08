@@ -2085,6 +2085,7 @@ dependencies = [
  "hex",
  "hkdf",
  "hmac",
+ "httpdate",
  "hyper-util",
  "libcrux-ml-dsa",
  "libcrux-ml-kem",

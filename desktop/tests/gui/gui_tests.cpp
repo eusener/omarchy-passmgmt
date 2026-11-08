@@ -524,6 +524,65 @@ private slots:
                  QString("SHA256:9f2c 41ab 77d0 e3c1 05aa 6b19 c8e4 2d70"));
     }
 
+    void totpCodeRecoveryCodesAndQr() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            QJsonObject status = d.results["status"].toObject();
+            status["clock_skew"] = 125;
+            d.results["status"] = status;
+            const QJsonValue hidden = QString("••••••");
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"item", QJsonObject{{"id", "i2"}, {"title", "GitHub"},
+                                     {"data", QJsonObject{{"type", "login"}, {"username", "maria.dev"}, {"password", hidden},
+                                                          {"totp", hidden},
+                                                          {"recovery_codes", QJsonArray{
+                                                              QJsonObject{{"code", hidden}, {"used", true}},
+                                                              QJsonObject{{"code", hidden}, {"used", false}},
+                                                              QJsonObject{{"code", hidden}, {"used", false}}}}}}}}};
+            d.results["totp"] = QJsonObject{{"code", "123456"}, {"remaining", 3}, {"period", 30}};
+            d.results["recovery_code.mark"] = QJsonObject{{"remaining", 1}};
+            d.results["totp.scan"] = QJsonObject{{"text", "otpauth://totp/Exemplo:ana%40exemplo.com?secret=JBSWY3DPEHPK3PXP"},
+                                                 {"issuer", "Exemplo"}, {"account", "ana@exemplo.com"}};
+        });
+        m_backend->selectItem("v1", "i2");
+        QTRY_VERIFY(find("totpCountdown") && find("totpCountdown")->isVisible());
+        QCOMPARE(find("value__totp")->property("text").toString(), QString("123 456"));
+        QVERIFY(find("recoveryCount")->property("text").toString().contains(QRegularExpression("2\\D+3")));
+        shot("totp-item");
+
+        // O anel conta os segundos e busca o próximo código ao zerar.
+        QTRY_COMPARE(m_backend->totpRemaining(), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(count("totp") >= 2, 5000);
+
+        // Marcar o terceiro código como usado.
+        QQuickItem *box = find("recovery_2")->childItems().first();
+        QTest::mouseClick(window(), Qt::LeftButton, {}, box->mapToScene(QPointF(box->width() / 2, box->height() / 2)).toPoint());
+        QTRY_VERIFY(m_daemon->called("recovery_code.mark"));
+        QCOMPARE(lastParams("recovery_code.mark").toObject().value("index").toInt(), 2);
+        QCOMPARE(lastParams("recovery_code.mark").toObject().value("used").toBool(), true);
+
+        // Item novo pelo QR: segredo, emissor e conta preenchidos.
+        key(Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY(find("titleField") && find("titleField")->isVisible());
+        QMetaObject::invokeMethod(find("scanTotpScreen"), "clicked");
+        QTRY_COMPARE(find("titleField")->property("text").toString(), QString("Exemplo"));
+        QCOMPARE(find("edit_username")->property("text").toString(), QString("ana@exemplo.com"));
+        QVERIFY(find("edit_totp")->property("text").toString().startsWith("otpauth://totp/Exemplo"));
+        shot("totp-scanned");
+
+        // Segredo inválido: o erro aparece e o item não é salvo.
+        m_daemon->errors["totp.parse"] = "segredo 2FA inválido (Base32)";
+        m_daemon->errorCodes["totp.parse"] = -32602;
+        find("edit_totp")->setProperty("text", "");
+        find("edit_totp")->forceActiveFocus();
+        type("abc!");
+        QTRY_VERIFY(find("totpError")->isVisible());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QVERIFY(!m_daemon->called("item.save"));
+        shot("totp-invalid");
+    }
+
     void stolenDeviceLeadsToTheCompromisedFlow() {
         open([](FakeDaemon &d) {
             unlocked(d);

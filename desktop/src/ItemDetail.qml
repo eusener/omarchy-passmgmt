@@ -19,6 +19,8 @@ Rectangle {
     readonly property var shown: editing ? draft : current
     readonly property var data_: shown.data || ({})
     readonly property bool dirty: editing && JSON.stringify(draft) !== JSON.stringify(current)
+    // Erro do segredo 2FA digitado ou colado; impede salvar.
+    property string totpError: ""
     // Membro somente leitura do cofre do item: nada de edição.
     readonly property bool readOnly: backend.vaultById(backend.selected.vault_id || "").permission === "read"
 
@@ -85,12 +87,25 @@ Rectangle {
     }
     function setValue(spec, v) {
         if (spec.key === "url") change(["data", "urls"], v ? [{ url: v, exact_host: false, allow_http: false }] : [])
-        else if (spec.key === "totp") change(["data", "totp"], v === "" ? null : v)
+        else if (spec.key === "totp") { change(["data", "totp"], v === "" ? null : v); backend.checkTotp(v) }
         else change(["data", spec.key], v)
+    }
+
+    // Os códigos de recuperação colados do site: um por linha (ou separados por
+    // vírgula), sem repetidos, mantendo marcados os que já foram usados.
+    function parseRecoveryCodes(text, previous) {
+        const out = []
+        for (const raw of text.split(/[\n\r,;]/)) {
+            const code = raw.trim().split(/\s+/).join(" ")
+            if (code === "" || out.some(c => c.code === code)) continue
+            out.push({ code: code, used: (previous || []).some(p => p.code === code && p.used) })
+        }
+        return out
     }
 
     function startNew(kind) {
         trashMode = false
+        totpError = ""
         draft = backend.newItem(kind)
         undoStack = []; redoStack = []
         editing = true
@@ -100,6 +115,7 @@ Rectangle {
         backend.reveal()
         draft = JSON.parse(JSON.stringify(current))
         undoStack = []; redoStack = []
+        totpError = ""
         editing = true
     }
     function change(path, value) {
@@ -125,6 +141,7 @@ Rectangle {
     }
     function save() {
         if (!draft.title) { toast.show(qsTr("Give the item a title."), true); return }
+        if (totpError !== "") { toast.show(qsTr("Fix the 2FA secret before saving."), true); return }
         backend.saveItem(draft)
         editing = false
     }
@@ -140,18 +157,23 @@ Rectangle {
 
     Connections {
         target: backend
+        function onTotpChecked(text, error) {
+            if (root.editing && (root.draft.data || {}).totp === text) root.totpError = error
+            else if (text === "") root.totpError = ""
+        }
+        function onTotpScanned(text, issuer, account) {
+            if (!root.editing) return
+            root.change(["data", "totp"], text)
+            root.totpError = ""
+            if (!root.draft.title && issuer) root.change(["title"], issuer)
+            if (!(root.draft.data || {}).username && account) root.change(["data", "username"], account)
+            toast.show(qsTr("2FA added from the QR code."))
+        }
         function onSelectedChanged() {
             root.trashMode = false
             if (root.editing && backend.revealed && root.draft.id === root.current.id)
                 root.draft = JSON.parse(JSON.stringify(root.current))
         }
-    }
-
-    Timer {
-        interval: 1000
-        repeat: true
-        running: backend.totpCode !== ""
-        onTriggered: if (backend.totpRemaining <= 1) backend.refreshTotp()
     }
 
     Label {
@@ -212,6 +234,8 @@ Rectangle {
                     placeholderText: qsTr("Title")
                     font.pixelSize: 20
                     Layout.fillWidth: true
+                    // Espaço para o rótulo flutuante, que o recorte do Flickable cortaria.
+                    Layout.topMargin: 8
                     onTextEdited: root.change(["title"], text)
                     Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
                 }
@@ -262,12 +286,111 @@ Rectangle {
                 }
             }
 
-            // Código 2FA atual (o segredo só aparece na edição).
+            // Cadastro do 2FA: ler o QR que o site mostra, da tela ou de uma imagem.
+            RowLayout {
+                visible: root.editing && root.data_.type === "login"
+                Layout.topMargin: -8
+                Button {
+                    objectName: "scanTotpScreen"
+                    text: qsTr("Read QR from screen")
+                    flat: true
+                    enabled: !backend.busy
+                    onClicked: backend.scanTotp("screen")
+                }
+                Button {
+                    objectName: "scanTotpFile"
+                    text: qsTr("Open QR image…")
+                    flat: true
+                    enabled: !backend.busy
+                    onClicked: backend.scanTotp("file")
+                }
+            }
+            Label {
+                objectName: "totpError"
+                visible: root.editing && root.totpError !== ""
+                text: root.totpError
+                color: "#e05555"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                Layout.topMargin: -10
+            }
+
+            // Código 2FA atual (o segredo só aparece na edição), com o tempo
+            // que resta num anel que esvazia até o próximo código.
             FieldRow {
                 visible: !root.editing && backend.totpCode !== ""
                 spec: ({ key: "_totp", label: qsTr("2FA code"), copy: "totp", mono: true })
-                display: backend.totpCode.slice(0, 3) + " " + backend.totpCode.slice(3)
-                extraText: backend.totpRemaining + " s"
+                display: backend.totpCode.length > 6
+                    ? backend.totpCode.slice(0, 4) + " " + backend.totpCode.slice(4)
+                    : backend.totpCode.slice(0, 3) + " " + backend.totpCode.slice(3)
+                countdown: true
+            }
+
+            // Códigos de recuperação do 2FA.
+            ColumnLayout {
+                id: recovery
+                readonly property var codes: root.data_.recovery_codes || []
+                readonly property int unused: codes.filter(c => !c.used).length
+                visible: root.data_.type === "login" && (root.editing || codes.length > 0)
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    objectName: "recoveryCount"
+                    text: root.editing || recovery.codes.length === 0
+                        ? qsTr("Recovery codes (one per line)")
+                        : qsTr("Recovery codes · %n of %1 left", "", recovery.unused).arg(recovery.codes.length)
+                    opacity: 0.6
+                    font.pixelSize: 12
+                }
+                TextArea {
+                    id: recoveryEdit
+                    objectName: "recoveryEdit"
+                    visible: root.editing
+                    // Sem ligação: o texto digitado fica como está (com a linha
+                    // em branco do Enter) enquanto a lista é atualizada.
+                    function load() { if (!activeFocus) text = recovery.codes.map(c => c.code).join("\n") }
+                    onVisibleChanged: if (visible) load()
+                    // Os códigos revelados chegam depois de abrir a edição; desfazer também muda a lista.
+                    Connections { target: root; function onDraftChanged() { recoveryEdit.load() } }
+                    font.family: "monospace"
+                    wrapMode: TextEdit.NoWrap
+                    Layout.fillWidth: true
+                    onTextChanged: if (activeFocus) root.change(["data", "recovery_codes"], root.parseRecoveryCodes(text, recovery.codes))
+                }
+                Repeater {
+                    model: root.editing ? [] : recovery.codes
+                    RowLayout {
+                        objectName: "recovery_" + index
+                        required property var modelData
+                        required property int index
+                        spacing: 4
+                        CheckBox {
+                            checked: modelData.used === true
+                            enabled: !root.readOnly
+                            onToggled: backend.markRecoveryCode(index, checked)
+                            ToolTip.visible: hovered
+                            ToolTip.text: checked ? qsTr("Used") : qsTr("Mark as used")
+                        }
+                        TextEdit {
+                            text: backend.revealed ? modelData.code : "••••••"
+                            readOnly: true
+                            selectByMouse: backend.revealed
+                            font.family: "monospace"
+                            font.pixelSize: 15
+                            font.strikeout: modelData.used === true
+                            color: "white"
+                            opacity: modelData.used === true ? 0.45 : 1
+                            selectionColor: theme.accent
+                            selectedTextColor: "black"
+                        }
+                    }
+                }
+                Button {
+                    visible: !root.editing && !backend.revealed && recovery.codes.length > 0
+                    text: qsTr("Reveal codes")
+                    flat: true
+                    onClicked: backend.reveal()
+                }
             }
 
             FieldRow {
@@ -337,6 +460,8 @@ Rectangle {
         // Para campos fora de `data` (notas, tags, código 2FA).
         property var display: undefined
         property string extraText: ""
+        // Anel com o tempo restante do código 2FA.
+        property bool countdown: false
         signal editedText(string v)
         readonly property var value: display !== undefined ? display : root.valueOf(spec)
         readonly property bool masked: spec.secret === true && !backend.revealed
@@ -349,8 +474,13 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             TextField {
+                objectName: "edit_" + (field.spec.key || "")
                 visible: root.editing && !field.spec.multiline && !field.spec.kind && !field.spec.readOnly
                 text: String(field.value)
+                // Digitar desfaz a ligação de `text`; valores que chegam de fora
+                // (QR lido, senha gerada, desfazer) ainda precisam aparecer.
+                readonly property string bound: String(field.value)
+                onBoundChanged: if (!activeFocus && text !== bound) text = bound
                 echoMode: field.masked ? TextInput.Password : TextInput.Normal
                 font.family: field.spec.mono ? "monospace" : Qt.application.font.family
                 Layout.fillWidth: true
@@ -401,6 +531,42 @@ Rectangle {
                 }
             }
             Label { visible: field.extraText !== ""; text: field.extraText; opacity: 0.6 }
+            Item {
+                objectName: "totpCountdown"
+                visible: field.countdown
+                implicitWidth: 28
+                implicitHeight: 28
+                readonly property real fraction: backend.totpPeriod > 0 ? backend.totpRemaining / backend.totpPeriod : 0
+                // Nos últimos 5 segundos o anel fica vermelho: melhor esperar o próximo.
+                readonly property color tint: backend.totpRemaining <= 5 ? "#e05555" : theme.accent
+                onFractionChanged: ring.requestPaint()
+                onTintChanged: ring.requestPaint()
+                Canvas {
+                    id: ring
+                    anchors.fill: parent
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        const r = width / 2 - 2
+                        ctx.lineWidth = 3
+                        ctx.strokeStyle = "#33ffffff"
+                        ctx.beginPath(); ctx.arc(width / 2, height / 2, r, 0, 2 * Math.PI); ctx.stroke()
+                        ctx.strokeStyle = parent.tint
+                        ctx.beginPath()
+                        ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * parent.fraction)
+                        ctx.stroke()
+                    }
+                }
+                Label {
+                    anchors.centerIn: parent
+                    text: backend.totpRemaining
+                    font.pixelSize: 10
+                    color: parent.tint
+                }
+                ToolTip.visible: countdownHover.hovered
+                ToolTip.text: qsTr("%n seconds until the next code", "", backend.totpRemaining)
+                HoverHandler { id: countdownHover }
+            }
             Button {
                 visible: root.editing && field.spec.generate === true
                 text: qsTr("Generate")

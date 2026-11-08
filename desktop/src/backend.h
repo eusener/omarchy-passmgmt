@@ -7,6 +7,7 @@
 
 class DaemonClient;
 class FilePicker;
+class QTimer;
 
 // Everything the window shows comes from the daemon. The backend keeps the
 // current lists and selection, and drops all of it when the vault locks, so
@@ -35,6 +36,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString generated READ generated NOTIFY generatedChanged)
     Q_PROPERTY(QString totpCode READ totpCode NOTIFY totpChanged)
     Q_PROPERTY(int totpRemaining READ totpRemaining NOTIFY totpChanged)
+    Q_PROPERTY(int totpPeriod READ totpPeriod NOTIFY totpChanged)
+    // Seconds the local clock is off from the server (0 when within 30 s).
+    Q_PROPERTY(int clockSkew READ clockSkew NOTIFY stateChanged)
     Q_PROPERTY(bool extensionConnected READ extensionConnected NOTIFY stateChanged)
     Q_PROPERTY(QStringList missingTools READ missingTools NOTIFY stateChanged)
     Q_PROPERTY(bool wayland READ wayland NOTIFY stateChanged)
@@ -74,6 +78,8 @@ public:
     QString generated() const { return m_generated; }
     QString totpCode() const { return m_totpCode; }
     int totpRemaining() const { return m_totpRemaining; }
+    int totpPeriod() const { return m_totpPeriod; }
+    int clockSkew() const { return m_clockSkew; }
     bool extensionConnected() const { return m_extensionConnected; }
     QStringList missingTools() const { return m_missingTools; }
     bool wayland() const { return m_wayland; }
@@ -111,6 +117,10 @@ public:
     // Answer with extra data, e.g. the master password for a passkey re-verification.
     Q_INVOKABLE void answerPromptWith(const QVariantMap &answer);
     Q_INVOKABLE void refreshTotp();
+    // 2FA setup: validate a pasted secret, read a QR from the screen or an image.
+    Q_INVOKABLE void checkTotp(const QString &text);
+    Q_INVOKABLE void scanTotp(const QString &source);
+    Q_INVOKABLE void markRecoveryCode(int index, bool used);
     Q_INVOKABLE void clearError();
 
     // Onboarding and devices.
@@ -175,6 +185,8 @@ signals:
     void settingsChanged();
     void integrityChanged();
     void qrScanned(const QString &text);
+    void totpChecked(const QString &text, const QString &error);
+    void totpScanned(const QString &text, const QString &issuer, const QString &account);
     void pairingJoined(const QString &pairingId, const QString &email, const QString &server);
     void kitSaved(const QString &path);
     void deviceRevoked(bool offerCompromisedFlow);
@@ -220,6 +232,10 @@ private:
     QString m_generated;
     QString m_totpCode;
     int m_totpRemaining = 0;
+    int m_totpPeriod = 30;
+    // Counts the current 2FA code down each second and fetches the next one.
+    QTimer *m_totpTimer = nullptr;
+    int m_clockSkew = 0;
     bool m_extensionConnected = false;
     QStringList m_missingTools;
     bool m_wayland = true;

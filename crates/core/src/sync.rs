@@ -115,6 +115,14 @@ impl Api {
         check(r).await?.json().await.map_err(|e| SyncError::Invalid(e.to_string()))
     }
 
+    /// Como `get`, devolvendo também o cabeçalho `Date` da resposta.
+    async fn get_dated<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<(T, Option<String>), SyncError> {
+        let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await?;
+        let r = check(r).await?;
+        let date = r.headers().get(reqwest::header::DATE).and_then(|d| d.to_str().ok()).map(str::to_owned);
+        Ok((r.json().await.map_err(|e| SyncError::Invalid(e.to_string()))?, date))
+    }
+
     async fn post<B: serde::Serialize>(&self, path: &str, body: &B) -> Result<reqwest::Response, SyncError> {
         Ok(self.http.post(format!("{}{path}", self.base)).bearer_auth(&self.token).json(body).send().await?)
     }
@@ -149,6 +157,9 @@ pub struct SyncReport {
     pub promotions: Vec<Promotion>,
     /// Cofres que o servidor não lista mais (a conta foi removida deles).
     pub removed_vaults: Vec<String>,
+    /// Desvio do relógio local em relação ao servidor, em segundos (positivo:
+    /// adiantado), quando o servidor mandou o cabeçalho `Date`.
+    pub clock_skew: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,13 +335,16 @@ impl Syncer {
 
     /// Uma rodada completa: todos os cofres a que a conta tem acesso.
     pub async fn sync(&mut self, store: &mut VaultStore, now: Timestamp) -> Result<SyncReport, SyncError> {
-        let info: omapasswd_proto::api::InfoResponse = self.api.get("/v1/info").await?;
+        let (info, date): (omapasswd_proto::api::InfoResponse, _) = self.api.get_dated("/v1/info").await?;
         if version_lt(CLIENT_VERSION, &info.min_client_version) {
             return Err(SyncError::ClientOutdated { required: info.min_client_version });
         }
         self.trust = load_contacts(store);
         let summaries: Vec<VaultSummary> = self.api.get("/v1/vaults").await?;
-        let mut report = SyncReport::default();
+        let mut report = SyncReport {
+            clock_skew: date.and_then(|d| crate::vault::totp::clock_skew(&d, now)),
+            ..SyncReport::default()
+        };
         self.forget_unlisted(store, &summaries, &mut report)?;
         for s in &summaries {
             if store.cache().vault(&s.vault_id).is_ok_and(|v| v.frozen) {

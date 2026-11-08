@@ -121,6 +121,12 @@ fn full(item: &Item, reveal: bool) -> Value {
                 }
             }
         }
+        // Códigos de recuperação: escondidos, mas a GUI ainda conta os usados.
+        if let Some(codes) = v.pointer_mut("/data/recovery_codes").and_then(Value::as_array_mut) {
+            for c in codes.iter_mut() {
+                c["code"] = json!("••••••");
+            }
+        }
         if let Some(fields) = v.get_mut("fields").and_then(Value::as_array_mut) {
             for f in fields.iter_mut().filter(|f| f["kind"] == "hidden") {
                 f["value"] = json!("••••••");
@@ -250,8 +256,44 @@ pub fn totp(s: &Session, p: &Value) -> MethodResult {
     let (_, _, item) = item_of(s, p)?;
     let code = current_totp(&item)?;
     let ItemData::Login(Login { totp: Some(t), .. }) = &item.data else { unreachable!() };
-    let remaining = Totp::parse(t).map(|t| t.remaining((now_ms() / 1000) as u64)).unwrap_or(0);
-    Ok(json!({ "code": code, "remaining": remaining }))
+    let totp = Totp::parse(t).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    let remaining = totp.remaining((now_ms() / 1000) as u64);
+    Ok(json!({ "code": code, "remaining": remaining, "period": totp.period }))
+}
+
+/// `recovery_code.mark`: `{vault, item, index, used}` marca (ou desmarca) um
+/// código de recuperação do 2FA como usado, numa revisão nova do item.
+pub fn mark_recovery_code(s: &mut Session, p: &Value) -> MethodResult {
+    let index = p.get("index").and_then(Value::as_u64).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o índice"))?;
+    let used = p.get("used").and_then(Value::as_bool).unwrap_or(true);
+    let (acc_id, vault, mut item) = {
+        let (acc, vault, item) = item_of(s, p)?;
+        (acc.device.account_id.clone(), vault, item)
+    };
+    let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
+    require_write(acc, &vault)?;
+    let ItemData::Login(login) = &mut item.data else {
+        return Err(err(codes::INVALID_PARAMS, "só logins têm códigos de recuperação"));
+    };
+    if !login.mark_recovery_code(index as usize, used) {
+        return Err(err(codes::NOT_FOUND, "código de recuperação inexistente"));
+    }
+    let remaining = omapasswd_core::vault::item::RecoveryCode::remaining(&login.recovery_codes);
+    let now = now_ms();
+    item.updated_at = now;
+    acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    Ok(json!({ "remaining": remaining }))
+}
+
+/// O que a GUI mostra de um TOTP lido ou colado, sem o segredo.
+pub fn describe_totp(text: &str) -> MethodResult {
+    let t = Totp::parse(text).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
+    Ok(json!({
+        "issuer": t.issuer,
+        "account": t.account,
+        "digits": t.digits,
+        "period": t.period,
+    }))
 }
 
 /// `create`: `{vault, kind: "login"|"note", title, username?, password?, url?, notes?, totp?}`.
