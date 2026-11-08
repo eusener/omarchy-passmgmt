@@ -1,9 +1,18 @@
+# Maintainer: eusener <eusener@gmail.com>
+#
 # Pacote do omapasswd para o Omarchy (Arch Linux): CLI e daemon, app desktop,
 # helper de Wi-Fi, extensão de navegador e a integração com o sistema.
 #
 # O Rust (cargo, pelo rustup) e o Node (npm) não estão em makedepends: no
 # Omarchy eles costumam vir do rustup e do mise, fora do pacman, e listá-los
 # faria o makepkg exigir pacotes duplicados. O prepare() confere os dois.
+# O Qt de compilação já está em depends, por isso makedepends fica vazio.
+#
+# O namcap acusa o uso de $startdir: é proposital, o pacote compila a árvore
+# do repositório onde o PKGBUILD mora, sem tarball. Também diz que
+# qt6-wayland, wl-clipboard, polkit e systemd talvez não sejam necessários,
+# porque nenhum binário os liga: o Qt carrega o plugin Wayland em tempo de
+# execução e os outros são chamados como processos ou serviços.
 
 pkgname=omapasswd
 pkgver=0.1.0
@@ -13,11 +22,10 @@ arch=('x86_64')
 url="https://github.com/eusener/omapasswd"
 license=('MIT')
 depends=(
-    'gcc-libs' 'glibc' 'sqlite'
+    'bash' 'glibc' 'libgcc' 'libstdc++'
     'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland'
     'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
 )
-makedepends=('qt6-base' 'qt6-declarative' 'qt6-svg')
 optdepends=(
     'avahi: comparar a integridade com outros dispositivos na rede local'
     'grim: ler QR codes da tela'

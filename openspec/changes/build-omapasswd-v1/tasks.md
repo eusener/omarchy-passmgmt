@@ -109,7 +109,7 @@
 
 ## 9. Empacotamento e atualização
 
-- [ ] 9.1 Escrever `pkgbuild/PKGBUILD`, que compila o workspace Rust, o desktop e a extensão e instala os binários, o `.desktop`, o ícone, as units systemd, as actions polkit (unlock e wifi-helper) e os manifests de native messaging (Chromium, Chrome, Brave e Firefox). Verificar com `namcap` e `makepkg -f`.
+- [x] 9.1 Escrever `pkgbuild/PKGBUILD`, que compila o workspace Rust, o desktop e a extensão e instala os binários, o `.desktop`, o ícone, as units systemd, as actions polkit (unlock e wifi-helper) e os manifests de native messaging (Chromium, Chrome, Brave e Firefox). Verificar com `namcap` e `makepkg -f`.
 - [x] 9.2 Criar `bin/install` (`makepkg -fsi`) e o hook que ativa `omapasswd.socket` para o usuário. Verificar que, depois do `bin/install`, o app aparece no lançador (Super + Space) e `omapasswd status` responde.
 - [ ] 9.3 Configurar o repositório pacman próprio (CI que gera o pacote e o banco assinados com GPG nas releases do GitHub) e documentar a linha do `pacman.conf`. Verificar instalando a partir do repositório numa VM ou contêiner Arch limpo.
 
