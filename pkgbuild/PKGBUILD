@@ -12,7 +12,8 @@
 # do repositório onde o PKGBUILD mora, sem tarball. Também diz que
 # qt6-wayland, wl-clipboard, polkit e systemd talvez não sejam necessários,
 # porque nenhum binário os liga: o Qt carrega o plugin Wayland em tempo de
-# execução e os outros são chamados como processos ou serviços.
+# execução e os outros são chamados como processos ou serviços. A libfido2
+# também aparece assim: o daemon a carrega só quando uma chave de segurança é usada.
 
 pkgname=omapasswd
 pkgver=0.1.0
@@ -23,7 +24,7 @@ url="https://github.com/eusener/omapasswd"
 license=('MIT')
 depends=(
     'bash' 'glibc' 'libgcc' 'libstdc++'
-    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland'
+    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'libfido2'
     'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
 )
 optdepends=(

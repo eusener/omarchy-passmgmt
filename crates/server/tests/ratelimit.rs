@@ -15,6 +15,7 @@ fn bad_login(email: &str) -> LoginRequest {
         email: email.into(),
         auth_secret: vec![0; 32],
         device: DeviceInfo { name: "x".into(), kind: "cli".into() },
+        second_factor: None,
     }
 }
 
@@ -83,6 +84,7 @@ async fn attacked_account_still_accepts_the_owner_with_only_a_delay() {
         email: "dono@exemplo.com".into(),
         auth_secret: derived.auth.expose().to_vec(),
         device: DeviceInfo { name: "casa".into(), kind: "desktop".into() },
+        second_factor: None,
     };
     let start = Instant::now();
     assert_eq!(login_from(&s, "198.51.100.50", &good).await, 200, "a conta nunca é bloqueada");

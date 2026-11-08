@@ -16,7 +16,7 @@ Flickable {
         backend.saveSettings(next)
     }
 
-    Component.onCompleted: { backend.loadSettings(); backend.loadDevices(); backend.loadOwnFingerprint(); backend.refreshStatus() }
+    Component.onCompleted: { backend.loadSettings(); backend.loadDevices(); backend.loadOwnFingerprint(); backend.loadSecurityKeys(); backend.refreshStatus() }
 
     ColumnLayout {
         id: column
@@ -67,6 +67,59 @@ Flickable {
             title: qsTr("Compare with my other devices on the local network")
             detail: qsTr("Detects a server showing different versions of a vault to different devices.")
             control: Switch { checked: root.s.lan_compare !== false; onToggled: root.set("lan_compare", checked) }
+        }
+
+        // Chaves FIDO2: destravam o cofre (hmac-secret) e podem ser exigidas
+        // para registrar dispositivos novos.
+        SectionTitle { text: qsTr("Security keys") }
+        Label {
+            visible: (backend.securityKeys.keys || []).length === 0
+            text: qsTr("Unlock with a FIDO2 key (YubiKey, SoloKey, Nitrokey…) and its PIN instead of typing the master password. The master password keeps working, and is asked for again every 14 days.")
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            opacity: 0.6
+            font.pixelSize: 12
+        }
+        Repeater {
+            model: backend.securityKeys.keys || []
+            SettingRow {
+                objectName: "securityKey_" + modelData.name
+                title: modelData.name
+                detail: qsTr("Added %1").arg(new Date(modelData.created_at).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+                control: Button {
+                    text: qsTr("Remove…")
+                    flat: true
+                    Material.foreground: "#e05555"
+                    onClicked: removeKeyDialog.openFor(modelData)
+                }
+            }
+        }
+        SettingRow {
+            visible: (backend.securityKeys.keys || []).length > 0
+            title: qsTr("Require the key to sign in on new devices")
+            detail: backend.securityKeys.require_second_factor === null || backend.securityKeys.require_second_factor === undefined
+                ? qsTr("The server can't be reached right now.")
+                : qsTr("Your password and Secret Key alone won't register a new device.")
+            control: Switch {
+                objectName: "requireSecondFactor"
+                enabled: backend.securityKeys.require_second_factor === true || backend.securityKeys.require_second_factor === false
+                checked: backend.securityKeys.require_second_factor === true
+                onToggled: backend.setRequireSecondFactor(checked)
+            }
+        }
+        Button {
+            objectName: "addSecurityKey"
+            text: qsTr("Add security key…")
+            enabled: backend.securityKey.library !== false
+            onClicked: addKeyDialog.open()
+        }
+        Label {
+            visible: backend.securityKey.library === false
+            text: qsTr("libfido2 is missing, so security keys can't be used. Install the libfido2 package.")
+            color: "#d9a441"
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            font.pixelSize: 12
         }
 
         SectionTitle { text: qsTr("Emergency Kit") }
@@ -291,8 +344,156 @@ Flickable {
         }
     }
 
+    ThemedDialog {
+        id: addKeyDialog
+        objectName: "addKeyDialog"
+        property string failure: ""
+        title: qsTr("Add security key")
+        onOpened: { failure = ""; keyName.text = ""; keyPinField.text = ""; keyName.forceActiveFocus() }
+        ColumnLayout {
+            width: addKeyDialog.availableWidth
+            Label {
+                text: qsTr("Connect the key. You'll touch it twice: once to create its credential and once to protect your vault with it.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                opacity: 0.85
+            }
+            TextField {
+                id: keyName
+                objectName: "keyName"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Name (e.g. blue YubiKey)")
+                Layout.fillWidth: true
+            }
+            TextField {
+                id: keyPinField
+                objectName: "keyPin"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Security key PIN (empty for fingerprint keys)")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+                onAccepted: if (addKeyButton.enabled) addKeyButton.clicked()
+            }
+            Label {
+                visible: backend.busy
+                text: qsTr("Touch the key when it blinks…")
+                color: theme.accent
+            }
+            Label {
+                objectName: "addKeyFailure"
+                visible: addKeyDialog.failure !== ""
+                text: addKeyDialog.failure
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                color: "#e05555"
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            Button { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                id: addKeyButton
+                objectName: "addKeyConfirm"
+                text: qsTr("Add")
+                highlighted: true
+                enabled: !backend.busy && keyName.text.trim() !== ""
+                onClicked: { addKeyDialog.failure = ""; backend.addSecurityKey(keyName.text.trim(), keyPinField.text) }
+            }
+        }
+    }
+
+    ThemedDialog {
+        id: removeKeyDialog
+        objectName: "removeKeyDialog"
+        property var target: ({})
+        property string failure: ""
+        readonly property var others: (backend.securityKeys.keys || []).filter(k => k.method_id !== target.method_id)
+        function openFor(key) { target = key; failure = ""; removePassword.text = ""; open() }
+        title: qsTr("Remove %1?").arg(target.name || "")
+        ColumnLayout {
+            width: removeKeyDialog.availableWidth
+            Label {
+                text: qsTr("Your account key is replaced, so this key stops unlocking the vault on every device, even with old copies of your data. Type your master password to confirm.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                opacity: 0.85
+            }
+            TextField {
+                id: removePassword
+                objectName: "removeKeyPassword"
+                Material.containerStyle: Material.Filled
+                placeholderText: qsTr("Master password")
+                echoMode: TextInput.Password
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: removeKeyDialog.others.length > 0
+                text: qsTr("Your other keys get the new account key too: type each PIN and touch each key when it blinks. Uncheck a key to remove it as well.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                font.pixelSize: 12
+                opacity: 0.8
+            }
+            Repeater {
+                id: otherKeys
+                model: removeKeyDialog.others
+                RowLayout {
+                    property alias keep: keepBox.checked
+                    property alias pin: otherPin.text
+                    property string methodId: modelData.method_id
+                    Layout.fillWidth: true
+                    CheckBox { id: keepBox; checked: true; text: modelData.name }
+                    TextField {
+                        id: otherPin
+                        enabled: keepBox.checked
+                        Material.containerStyle: Material.Filled
+                        placeholderText: qsTr("PIN")
+                        echoMode: TextInput.Password
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+            Label {
+                visible: removeKeyDialog.failure !== ""
+                text: removeKeyDialog.failure
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                color: "#e05555"
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            Button { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "removeKeyConfirm"
+                text: qsTr("Remove")
+                highlighted: true
+                Material.accent: "#e05555"
+                enabled: !backend.busy && removePassword.text !== ""
+                onClicked: {
+                    const keep = []
+                    for (let i = 0; i < otherKeys.count; i++) {
+                        const row = otherKeys.itemAt(i)
+                        if (row.keep) keep.push({ method_id: row.methodId, pin: row.pin })
+                    }
+                    removeKeyDialog.failure = ""
+                    backend.removeSecurityKey(removeKeyDialog.target.method_id, removePassword.text, keep)
+                }
+            }
+        }
+    }
+
     Connections {
         target: backend
+        function onSecurityKeyAdded(name) { addKeyDialog.close(); toast.show(qsTr("%1 now unlocks your vault.").arg(name)) }
+        function onSecurityKeyRemoved() { removeKeyDialog.close(); removePassword.text = ""; toast.show(qsTr("Security key removed.")) }
+        function onSecurityKeyFailed(message) {
+            if (addKeyDialog.opened) addKeyDialog.failure = message
+            else if (removeKeyDialog.opened) removeKeyDialog.failure = message
+            else toast.show(message, true)
+        }
         function onDeviceRevoked(offer) {
             if (offer) stolenDialog.open()
             else toast.show(qsTr("Device revoked."), false)

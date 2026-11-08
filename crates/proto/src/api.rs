@@ -99,12 +99,15 @@ pub struct PreloginResponse {
 }
 
 /// `POST /v1/login`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoginRequest {
     pub email: String,
     #[serde(with = "crate::b64")]
     pub auth_secret: Vec<u8>,
     pub device: DeviceInfo,
+    /// Asserção da chave de segurança, quando a conta exige segundo fator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_factor: Option<SecondFactorAnswer>,
 }
 
 /// `GET /v1/account`: dados da conta autenticada.
@@ -115,6 +118,67 @@ pub struct AccountResponse {
     #[serde(with = "crate::b64")]
     pub key_record: Vec<u8>,
     pub identity_generation: u32,
+    /// Assinatura da conta sobre `key_record`, depois que um dispositivo o
+    /// alterou (método de desbloqueio novo ou removido).
+    #[serde(default, with = "crate::b64::option")]
+    pub key_record_signature: Option<Vec<u8>>,
+    /// Registrar dispositivo novo exige a chave de segurança.
+    #[serde(default)]
+    pub require_second_factor: bool,
+    #[serde(default)]
+    pub second_factors: Vec<SecondFactorInfo>,
+}
+
+/// Chave de segurança cadastrada como segundo fator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondFactorInfo {
+    #[serde(with = "crate::b64")]
+    pub credential_id: Vec<u8>,
+    pub name: String,
+    pub created_at: i64,
+}
+
+/// `POST /v1/account/key-record`: registro alterado e assinado pela conta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRecordUpdate {
+    #[serde(with = "crate::b64")]
+    pub key_record: Vec<u8>,
+    #[serde(with = "crate::b64")]
+    pub signature: Vec<u8>,
+}
+
+/// `POST /v1/account/second-factor/register`: começa o cadastro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondFactorStart {
+    pub name: String,
+}
+
+/// Desafio WebAuthn (`publicKey` das opções de criação ou de asserção).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecondFactorChallenge {
+    pub challenge_id: String,
+    pub options: serde_json::Value,
+}
+
+/// Resposta da chave ao desafio (`RegisterPublicKeyCredential` ou `PublicKeyCredential`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecondFactorAnswer {
+    pub challenge_id: String,
+    pub credential: serde_json::Value,
+}
+
+/// `POST /v1/account/second-factor/require`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondFactorRequire {
+    pub required: bool,
+}
+
+/// Corpo do 401 de `/v1/login` quando falta a chave de segurança.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SecondFactorRequired {
+    pub error: String,
+    pub challenge_id: String,
+    pub options: serde_json::Value,
 }
 
 /// Dispositivo da conta, na listagem.

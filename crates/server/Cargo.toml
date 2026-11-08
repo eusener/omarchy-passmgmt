@@ -27,8 +27,11 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.1", features = ["v4"] }
+webauthn-rs = { version = "0.6.2", features = ["danger-allow-state-serialisation"] }
 
 [dev-dependencies]
+omapasswd-core = { version = "0.1.0", path = "../core", features = ["soft-authenticator"] }
 rcgen = "0.14.10"
 reqwest = { version = "0.13.5", features = ["json"] }
 secrecy = "0.10.3"

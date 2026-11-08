@@ -8,6 +8,7 @@
 pub mod account;
 pub mod device;
 pub mod envelope;
+pub mod fido;
 pub mod grant;
 pub mod kdf;
 pub mod kem;

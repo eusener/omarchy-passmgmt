@@ -43,7 +43,9 @@ pub const SERVICE: &str = "_omapasswd._tcp";
 pub const TAG_WINDOW_MS: i64 = 10 * 60 * 1000;
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 
-/// Chave de descoberta derivada da chave de conta.
+/// Chave de descoberta derivada de uma chave da conta igual em todos os
+/// dispositivos (o daemon passa a chave local, que não muda quando a chave de
+/// conta é trocada).
 pub fn discovery_key(account_key: &SymmetricKey) -> SymmetricKey {
     let hk = Hkdf::<Sha256>::new(None, account_key.expose());
     let mut out = Zeroizing::new([0u8; 32]);

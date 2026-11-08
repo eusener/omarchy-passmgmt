@@ -261,7 +261,7 @@ pub async fn discover(daemon: Daemon, port: u16) {
             if !s.lan.enabled {
                 continue;
             }
-            s.accounts.values().map(|a| lan::discovery_key(&a.unlocked.account_key)).collect()
+            s.accounts.values().map(|a| lan::discovery_key(&a.unlocked.local_key("lan"))).collect()
         };
         let Some(first) = keys.first() else {
             if let Some(mut p) = publisher.take() {

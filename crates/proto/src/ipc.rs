@@ -83,6 +83,12 @@ pub mod codes {
     pub const UNAVAILABLE: i64 = -32008;
     /// O servidor apresentou outra chave para uma conta já conferida.
     pub const KEY_CHANGED: i64 = -32009;
+    /// A conta exige a chave de segurança para registrar este dispositivo.
+    pub const SECOND_FACTOR: i64 = -32010;
+    /// Faz 14 dias que a senha mestra não é usada neste dispositivo.
+    pub const PASSWORD_REQUIRED: i64 = -32011;
+    /// A chave de segurança falhou (PIN, toque, chave ausente ou sem suporte).
+    pub const SECURITY_KEY: i64 = -32012;
 }
 
 impl Response {

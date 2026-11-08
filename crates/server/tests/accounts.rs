@@ -94,6 +94,7 @@ async fn full_login_flow_derives_the_same_keys() {
         email: "eu@exemplo.com".into(),
         auth_secret: derived.auth.expose().to_vec(),
         device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
+        second_factor: None,
     };
     let r = client().post(format!("{}/v1/login", s.base)).json(&login).send().await.unwrap();
     assert_eq!(r.status(), 200);
@@ -121,13 +122,23 @@ async fn wrong_secret_and_unknown_email_look_the_same() {
     let device = DeviceInfo { name: "x".into(), kind: "cli".into() };
     let wrong = client()
         .post(format!("{}/v1/login", s.base))
-        .json(&LoginRequest { email: "eu@exemplo.com".into(), auth_secret: vec![0; 32], device: device.clone() })
+        .json(&LoginRequest {
+            email: "eu@exemplo.com".into(),
+            auth_secret: vec![0; 32],
+            device: device.clone(),
+            second_factor: None,
+        })
         .send()
         .await
         .unwrap();
     let unknown = client()
         .post(format!("{}/v1/login", s.base))
-        .json(&LoginRequest { email: "ninguem@exemplo.com".into(), auth_secret: vec![0; 32], device })
+        .json(&LoginRequest {
+            email: "ninguem@exemplo.com".into(),
+            auth_secret: vec![0; 32],
+            device,
+            second_factor: None,
+        })
         .send()
         .await
         .unwrap();
@@ -180,6 +191,7 @@ async fn database_stores_no_secret_material() {
             email: "eu@exemplo.com".into(),
             auth_secret: verifier.as_bytes().to_vec(),
             device: DeviceInfo { name: "x".into(), kind: "cli".into() },
+            second_factor: None,
         })
         .send()
         .await
@@ -238,6 +250,7 @@ async fn revoked_device_loses_access_immediately() {
             email: "eu@exemplo.com".into(),
             auth_secret: derived.auth.expose().to_vec(),
             device: DeviceInfo { name: "notebook-trabalho".into(), kind: "desktop".into() },
+            second_factor: None,
         })
         .send()
         .await

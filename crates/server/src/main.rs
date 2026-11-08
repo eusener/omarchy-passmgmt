@@ -125,6 +125,11 @@ async fn serve() -> ExitCode {
             "ATTEST_TLS_ADDR ou PUBLIC_URL ausente: os clientes não conseguirão verificar o certificado TLS"
         ),
     }
+    // O host público é o RP ID do segundo fator (a origem sintética dos clientes).
+    state.public_host = std::env::var("PUBLIC_URL")
+        .ok()
+        .and_then(|u| u.trim_start_matches("https://").split(['/', ':']).next().map(str::to_owned))
+        .filter(|h| !h.is_empty());
     state.trusted_proxies =
         omapasswd_server::ratelimit::parse_trusted(&std::env::var("TRUSTED_PROXIES").unwrap_or_default());
     let limiter = state.limiter.clone();

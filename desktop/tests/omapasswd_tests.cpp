@@ -302,6 +302,51 @@ private slots:
         QCOMPARE(b.clockSkew(), 0);
     }
 
+    void signInAsksForTheSecurityKeyWhenTheAccountRequiresIt() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
+        d.errors["account.add"] = "esta conta exige a chave de segurança";
+        d.errorCodes["account.add"] = -32010;
+        Backend b(&d);
+        QSignalSpy added(&b, &Backend::accountAdded);
+        b.addAccount("https://s", "eu@exemplo.com", "senha", "OP1-X", "SHA256:x");
+        QVERIFY(b.secondFactorNeeded());
+        QVERIFY(b.error().isEmpty());
+        QVERIFY(!d.calls.last().second.toObject().contains("security_key_pin"));
+        d.errors.clear();
+        d.results["account.add"] = QJsonObject{{"account_id", "a1"}};
+        b.addAccount("https://s", "eu@exemplo.com", "senha", "OP1-X", "SHA256:x", "1234");
+        QCOMPARE(added.count(), 1);
+        QVERIFY(!b.secondFactorNeeded());
+        bool sent = false;
+        for (const auto &c : d.calls)
+            sent |= c.first == "account.add" && c.second.toObject().value("security_key_pin").toString() == "1234";
+        QVERIFY(sent);
+    }
+
+    void securityKeyStatusUnlockAndRemoval() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1},
+                                          {"security_key", QJsonObject{{"enrolled", true}, {"password_required", false}}}};
+        Backend b(&d);
+        QCOMPARE(b.securityKey().value("enrolled").toBool(), true);
+        b.unlockWithSecurityKey("1234");
+        QVERIFY(d.called("unlock.fido2"));
+        unlockedFake(d);
+        d.results["security_keys"] = QJsonObject{{"keys", QJsonArray{QJsonObject{{"method_id", "fido2:aa"}, {"name", "A"}}}}};
+        d.results["security_keys.remove"] = QJsonObject{};
+        QSignalSpy removed(&b, &Backend::securityKeyRemoved);
+        b.removeSecurityKey("fido2:aa", "senha", QVariantList{QVariantMap{{"method_id", "fido2:bb"}, {"pin", "9"}}});
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(b.securityKeys().value("keys").toList().size(), 1);
+        // Falha no cadastro vai para o diálogo, não para o erro global.
+        d.errors["security_keys.add"] = "PIN incorreto";
+        QSignalSpy failed(&b, &Backend::securityKeyFailed);
+        b.addSecurityKey("B", "0000");
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().first().toString(), QString("PIN incorreto"));
+    }
+
 private:
     static void write(const QString &path, const QByteArray &contents)
     {

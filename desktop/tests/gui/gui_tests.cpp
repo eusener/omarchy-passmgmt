@@ -583,6 +583,89 @@ private slots:
         shot("totp-invalid");
     }
 
+    void securityKeyUnlockSettingsAndSignIn() {
+        // Tela de desbloqueio: PIN e toque.
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1},
+                                              {"security_key", QJsonObject{{"enrolled", true}, {"password_required", false},
+                                                                           {"library", true}, {"connected", true}}}};
+        });
+        QTRY_VERIFY(find("unlockWithKey") && find("unlockWithKey")->isVisible());
+        QVERIFY(!find("securityKeyNotice")->isVisible());
+        find("unlockKeyPin")->forceActiveFocus();
+        type("1234");
+        shot("unlock-security-key");
+        QMetaObject::invokeMethod(find("unlockWithKey"), "clicked");
+        QTRY_VERIFY(m_daemon->called("unlock.fido2"));
+        QCOMPARE(lastParams("unlock.fido2").toObject().value("pin").toString(), QString("1234"));
+
+        // 14 dias sem a senha: o botão some e o aviso explica.
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1},
+                                              {"security_key", QJsonObject{{"enrolled", true}, {"password_required", true},
+                                                                           {"library", true}, {"connected", true}}}};
+        });
+        QTRY_VERIFY(find("securityKeyNotice") && find("securityKeyNotice")->isVisible());
+        QVERIFY(!find("unlockWithKey")->isVisible());
+        shot("unlock-key-password-due");
+
+        // Configurações: chaves cadastradas, cadastro recusado e remoção.
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            QJsonObject status = d.results["status"].toObject();
+            status["security_key"] = QJsonObject{{"enrolled", true}, {"library", true}, {"connected", true}};
+            d.results["status"] = status;
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}, {"clipboard_clear_secs", 90}};
+            d.results["devices"] = QJsonArray{};
+            d.results["security_keys"] = QJsonObject{
+                {"keys", QJsonArray{QJsonObject{{"method_id", "fido2:aa"}, {"name", "YubiKey azul"}, {"created_at", qint64(1790000000000)}},
+                                    QJsonObject{{"method_id", "fido2:bb"}, {"name", "YubiKey reserva"}, {"created_at", qint64(1791000000000)}}}},
+                {"require_second_factor", true}};
+            d.errors["security_keys.add"] = "esta chave não suporta a extensão hmac-secret, necessária para destravar o cofre; use uma chave FIDO2 mais recente";
+            d.errorCodes["security_keys.add"] = -32012;
+            d.results["security_keys.remove"] = QJsonObject{{"removed", QJsonArray{"fido2:aa"}}, {"kept", QJsonArray{"fido2:bb"}}};
+        });
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(find("securityKey_YubiKey azul"));
+        QVERIFY(find("requireSecondFactor")->property("checked").toBool());
+        shot("settings-security-keys");
+
+        QMetaObject::invokeMethod(find("addSecurityKey"), "clicked");
+        QTRY_VERIFY(find<QObject>("addKeyDialog")->property("opened").toBool());
+        find("keyName")->forceActiveFocus();
+        type("Antiga");
+        QMetaObject::invokeMethod(find("addKeyConfirm"), "clicked");
+        QTRY_VERIFY(find("addKeyFailure")->isVisible());
+        QCOMPARE(lastParams("security_keys.add").toObject().value("name").toString(), QString("Antiga"));
+        shot("add-key-no-hmac-secret");
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!find<QObject>("addKeyDialog")->property("opened").toBool());
+
+        QObject *remove = find<QObject>("removeKeyDialog");
+        const QVariant target = QVariantMap{{"method_id", "fido2:aa"}, {"name", "YubiKey azul"}};
+        QMetaObject::invokeMethod(remove, "openFor", Q_ARG(QVariant, target));
+        QTRY_VERIFY(remove->property("opened").toBool());
+        find("removeKeyPassword")->forceActiveFocus();
+        type("senha mestra");
+        shot("remove-security-key");
+        QMetaObject::invokeMethod(find("removeKeyConfirm"), "clicked");
+        QTRY_VERIFY(m_daemon->called("security_keys.remove"));
+        const QJsonObject p = lastParams("security_keys.remove").toObject();
+        QCOMPARE(p.value("method_id").toString(), QString("fido2:aa"));
+        QCOMPARE(p.value("keep").toArray().size(), 1);
+        QCOMPARE(p.value("keep").toArray().first().toObject().value("method_id").toString(), QString("fido2:bb"));
+
+        // Entrar num dispositivo novo de uma conta que exige a chave.
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
+            d.errors["account.add"] = "esta conta exige a chave de segurança";
+            d.errorCodes["account.add"] = -32010;
+        });
+        m_backend->addAccount("https://senhas.exemplo.com", "maria@exemplo.com", "senha", "OP1-X", "SHA256:q7Lm…9xA");
+        QTRY_VERIFY(find("secondFactorBox") && find("secondFactorBox")->isVisible());
+        shot("onboarding-security-key");
+    }
+
     void stolenDeviceLeadsToTheCompromisedFlow() {
         open([](FakeDaemon &d) {
             unlocked(d);

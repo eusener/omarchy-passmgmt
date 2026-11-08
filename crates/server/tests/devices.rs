@@ -30,6 +30,7 @@ async fn revoked_device_key_is_no_longer_accepted_by_the_others() {
             email: "eu@exemplo.com".into(),
             auth_secret: derived.auth.expose().to_vec(),
             device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
+            second_factor: None,
         })
         .send()
         .await

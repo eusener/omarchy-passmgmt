@@ -38,6 +38,9 @@ pub struct OpenAccount {
     pub store: VaultStore,
     /// Desvio do relógio em relação ao servidor no último sync, em segundos.
     pub clock_skew: Option<i64>,
+    /// O registro de chaves veio alterado do servidor (assinado pela conta) e
+    /// ainda não foi gravado; `true` quando a chave de conta foi trocada.
+    pub record_changed: Option<bool>,
 }
 
 impl OpenAccount {
@@ -52,7 +55,7 @@ impl OpenAccount {
         ) {
             tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
         }
-        Self { device, unlocked, store, clock_skew: None }
+        Self { device, unlocked, store, clock_skew: None, record_changed: None }
     }
 
     /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
@@ -103,6 +106,13 @@ impl OpenAccount {
             && let Ok(list) = r.json::<Vec<omapasswd_proto::api::DeviceSummary>>().await
         {
             let _ = self.store.cache().set_meta("device_count", &(list.len() as u64).to_be_bytes());
+        }
+        // Métodos de desbloqueio acrescentados ou removidos em outro dispositivo.
+        if let Ok(r) = client.http().get(client.url("/v1/account")).bearer_auth(&token).send().await
+            && let Ok(me) = r.json::<omapasswd_proto::api::AccountResponse>().await
+            && let Some(rotated) = super::security_keys::adopt_record(self, &me)
+        {
+            self.record_changed = Some(self.record_changed.unwrap_or(false) || rotated);
         }
         super::sharing::remember(&self.store, &report);
         self.clock_skew = report.clock_skew;
@@ -194,7 +204,7 @@ pub fn missing_tools() -> Vec<&'static str> {
 }
 
 /// A conta pedida em `account_id`, ou a única destravada.
-fn pick_account<'a>(s: &'a Session, p: &Value) -> Result<&'a OpenAccount, MethodError> {
+pub(crate) fn pick_account<'a>(s: &'a Session, p: &Value) -> Result<&'a OpenAccount, MethodError> {
     if s.locked() {
         return Err(MethodError::new(codes::LOCKED, "cofre travado"));
     }
@@ -204,7 +214,7 @@ fn pick_account<'a>(s: &'a Session, p: &Value) -> Result<&'a OpenAccount, Method
     }
 }
 
-fn pick_account_mut<'a>(s: &'a mut Session, p: &Value) -> Result<&'a mut OpenAccount, MethodError> {
+pub(crate) fn pick_account_mut<'a>(s: &'a mut Session, p: &Value) -> Result<&'a mut OpenAccount, MethodError> {
     let id = pick_account(s, p)?.device.account_id.clone();
     Ok(s.accounts.get_mut(&id).expect("conta existe"))
 }
@@ -245,6 +255,8 @@ pub struct Daemon {
     pub prompts: super::prompts::Prompts,
     /// Conexões abertas da extensão (pelo native host).
     pub native_hosts: Arc<std::sync::atomic::AtomicUsize>,
+    /// Chaves de segurança FIDO2 (libfido2; nos testes, um autenticador em software).
+    pub authenticator: Arc<dyn omapasswd_core::crypto::fido::Authenticator>,
 }
 
 impl Default for Daemon {
@@ -274,6 +286,10 @@ struct AddAccountParams {
     pairing: Option<String>,
     #[serde(default = "default_device_name")]
     device_name: String,
+    /// PIN da chave de segurança, quando a conta exige o segundo fator
+    /// (vazio para chaves com biometria).
+    #[serde(default)]
+    security_key_pin: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -304,6 +320,8 @@ fn account_error(e: AccountError) -> MethodError {
         AccountError::InviteRejected | AccountError::EmailTaken | AccountError::FingerprintMismatch => {
             MethodError::new(codes::DENIED, e.to_string())
         }
+        AccountError::SecondFactorRequired => MethodError::new(codes::SECOND_FACTOR, e.to_string()),
+        AccountError::SecurityKey(_) => MethodError::new(codes::SECURITY_KEY, e.to_string()),
         AccountError::Net(_) | AccountError::Http(_) => {
             MethodError::new(codes::UNAVAILABLE, format!("servidor inacessível: {e}"))
         }
@@ -337,7 +355,14 @@ impl Daemon {
             authorizer: super::quick::Authorizer::Polkit,
             prompts: super::prompts::Prompts::default(),
             native_hosts: Arc::default(),
+            authenticator: Arc::new(super::libfido2::Libfido2::default()),
         }
+    }
+
+    /// Usa outro autenticador FIDO2 (testes).
+    pub fn with_authenticator(mut self, a: Arc<dyn omapasswd_core::crypto::fido::Authenticator>) -> Self {
+        self.authenticator = a;
+        self
     }
 
     /// Despacha um método de uma conexão, com a aprovação do terminal quando
@@ -401,6 +426,8 @@ impl Daemon {
                     "wayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
                     // Promoções em cofres órfãos, em destaque até serem dispensadas.
                     "promotions": s.accounts.values().flat_map(super::sharing::active_promotions).collect::<Vec<_>>(),
+                    // Chave de segurança: botão na tela de desbloqueio e avisos.
+                    "security_key": super::security_keys::status(self, &s.data_dir),
                     // Relógio desviado do servidor: os códigos 2FA podem falhar.
                     "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
                         .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))
@@ -633,6 +660,14 @@ impl Daemon {
             }
             "generate" => super::vaultapi::generate(p),
             "unlock.quick" => self.unlock_quick().await,
+            "unlock.fido2" => {
+                let pin = p.get("pin").and_then(Value::as_str).map(str::to_owned);
+                super::security_keys::unlock(self, pin).await
+            }
+            "security_keys" => super::security_keys::list(self, p).await,
+            "security_keys.add" => super::security_keys::add(self, p).await,
+            "security_keys.remove" => super::security_keys::remove(self, p).await,
+            "security_keys.require" => super::security_keys::require(self, p).await,
             "unlock.prompt" => {
                 // Pede à GUI que destrave (ela chama `unlock` e responde ao pedido).
                 if !self.session.lock().await.locked() {
@@ -705,6 +740,7 @@ impl Daemon {
                         })),
                     }
                 }
+                super::security_keys::after_sync(&mut s);
                 let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });
                 drop(s);
                 // Compara com os pares conhecidos sem segurar o sync de quem chamou.
@@ -811,6 +847,12 @@ impl Daemon {
             s.retry_after = (!delay.is_zero()).then(|| Instant::now() + delay);
             return Err(MethodError::new(codes::UNLOCK_FAILED, AccountError::BadCredentials.to_string()));
         }
+        self.finish_unlock(&mut s, opened)
+    }
+
+    /// Depois de destravar (senha ou chave de segurança): zera as tentativas,
+    /// prepara o desbloqueio rápido e avisa os clientes.
+    pub(crate) fn finish_unlock(&self, s: &mut Session, opened: Vec<String>) -> MethodResult {
         s.failed_unlocks = 0;
         s.retry_after = None;
         s.last_activity = Instant::now();
@@ -888,6 +930,10 @@ impl Daemon {
                 secret_key: &p.secret_key,
                 confirmed_fingerprint: p.fingerprint.as_deref(),
                 device_name: &p.device_name,
+                second_factor: p
+                    .security_key_pin
+                    .clone()
+                    .map(|pin| (self.authenticator.clone(), Some(pin).filter(|p| !p.is_empty()))),
             },
         )
         .await;

@@ -33,6 +33,9 @@ pub enum ApiError {
     /// A entrada usa uma época encerrada: devolve a vigente.
     #[error("a época {0} já foi encerrada")]
     EpochConflict(u32),
+    /// A conta exige a chave de segurança: devolve o desafio.
+    #[error("a conta exige a chave de segurança")]
+    SecondFactorRequired(omapasswd_proto::api::SecondFactorChallenge),
     #[error("erro interno")]
     Internal(String),
 }
@@ -51,6 +54,7 @@ impl ApiError {
             ApiError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             ApiError::HeadConflict(_) => (StatusCode::CONFLICT, "head_conflict"),
             ApiError::EpochConflict(_) => (StatusCode::CONFLICT, "epoch_conflict"),
+            ApiError::SecondFactorRequired(_) => (StatusCode::UNAUTHORIZED, "second_factor_required"),
             ApiError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -65,6 +69,14 @@ impl IntoResponse for ApiError {
         }
         if let ApiError::EpochConflict(epoch) = self {
             let body = omapasswd_proto::api::EpochConflict { error: code.to_owned(), epoch };
+            return (status, Json(body)).into_response();
+        }
+        if let ApiError::SecondFactorRequired(c) = self {
+            let body = omapasswd_proto::api::SecondFactorRequired {
+                error: code.to_owned(),
+                challenge_id: c.challenge_id,
+                options: c.options,
+            };
             return (status, Json(body)).into_response();
         }
         if let ApiError::Internal(detail) = &self {

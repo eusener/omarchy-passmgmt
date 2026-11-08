@@ -52,6 +52,11 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList pendingShares READ pendingShares NOTIFY pendingSharesChanged)
     Q_PROPERTY(QVariantList promotions READ promotions NOTIFY stateChanged)
     Q_PROPERTY(QString ownFingerprint READ ownFingerprint NOTIFY membersChanged)
+    // Security keys: unlock button state (enrolled, password_required, library,
+    // connected), the list in Settings and the second factor when signing in.
+    Q_PROPERTY(QVariantMap securityKey READ securityKey NOTIFY stateChanged)
+    Q_PROPERTY(QVariantMap securityKeys READ securityKeys NOTIFY securityKeysChanged)
+    Q_PROPERTY(bool secondFactorNeeded READ secondFactorNeeded NOTIFY secondFactorChanged)
 
 public:
     explicit Backend(DaemonClient *daemon, QObject *parent = nullptr);
@@ -100,7 +105,8 @@ public:
     Q_INVOKABLE void lock();
     Q_INVOKABLE void sync();
     Q_INVOKABLE void addAccount(const QString &server, const QString &email, const QString &password,
-                                const QString &secretKey, const QString &fingerprint);
+                                const QString &secretKey, const QString &fingerprint,
+                                const QString &securityKeyPin = QString());
     Q_INVOKABLE void selectVault(const QString &vaultId);
     Q_INVOKABLE void selectItem(const QString &vaultId, const QString &itemId);
     Q_INVOKABLE void reveal();
@@ -127,7 +133,8 @@ public:
     Q_INVOKABLE void registerAccount(const QString &server, const QString &invite, const QString &email,
                                      const QString &password, const QString &fingerprint);
     Q_INVOKABLE void joinPairing(const QString &qrText);
-    Q_INVOKABLE void addAccountPaired(const QString &pairingId, const QString &password);
+    Q_INVOKABLE void addAccountPaired(const QString &pairingId, const QString &password,
+                                      const QString &securityKeyPin = QString());
     Q_INVOKABLE void scanQr(const QString &source);
     Q_INVOKABLE QVariantMap parseKitQr(const QString &text) const;
     Q_INVOKABLE void loadKit(const QString &password);
@@ -158,6 +165,15 @@ public:
     Q_INVOKABLE void loadPendingShares();
     Q_INVOKABLE void acceptShare(const QString &vaultId, const QString &fingerprint);
     Q_INVOKABLE void dismissPromotion(const QString &vaultId, qint64 seq);
+    QVariantMap securityKey() const { return m_securityKey; }
+    QVariantMap securityKeys() const { return m_securityKeys; }
+    bool secondFactorNeeded() const { return m_secondFactorNeeded; }
+    Q_INVOKABLE void unlockWithSecurityKey(const QString &pin);
+    Q_INVOKABLE void loadSecurityKeys();
+    Q_INVOKABLE void addSecurityKey(const QString &name, const QString &pin);
+    // `keep` lists the other keys that stay, as {method_id, pin}: each is touched again.
+    Q_INVOKABLE void removeSecurityKey(const QString &methodId, const QString &password, const QVariantList &keep);
+    Q_INVOKABLE void setRequireSecondFactor(bool required);
     // Compromised account flow: new Secret Key, keys and Emergency Kit.
     Q_INVOKABLE void startCompromisedFlow(const QString &password, const QString &newPassword);
 
@@ -197,6 +213,11 @@ signals:
     void shared(const QString &email);
     void shareFailed(const QString &message, bool keyChanged);
     void compromisedFailed(const QString &message);
+    void securityKeysChanged();
+    void secondFactorChanged();
+    void securityKeyAdded(const QString &name);
+    void securityKeyRemoved();
+    void securityKeyFailed(const QString &message);
 
 private:
     void onNotification(const QString &method, const QJsonValue &params);
@@ -250,5 +271,10 @@ private:
     QVariantList m_pendingShares;
     QVariantList m_promotions;
     QString m_ownFingerprint;
+    QVariantMap m_securityKey;
+    QVariantMap m_securityKeys;
+    bool m_secondFactorNeeded = false;
+    void setSecondFactorNeeded(bool needed);
+    void finishAddAccount(const QJsonValue &r, const QString &error, int code);
     FilePicker *m_picker = nullptr;
 };

@@ -9,8 +9,10 @@
 //! ```
 //!
 //! A Secret Key fica no dispositivo (modo 0600). Sozinha ela não decifra nada:
-//! falta a senha mestra. O token de sessão fica cifrado com a chave de conta,
-//! então só serve depois do desbloqueio.
+//! falta a senha mestra. O token de sessão e a chave do dispositivo ficam
+//! cifrados com uma chave local derivada das chaves privadas da conta, então
+//! só servem depois do desbloqueio, e continuam abrindo quando outro
+//! dispositivo troca a chave de conta (remoção de um método de desbloqueio).
 
 use std::path::{Path, PathBuf};
 
@@ -40,12 +42,12 @@ pub struct DeviceFile {
     pub server_identity: String,
     /// `AccountKeyRecord` em cache, para destravar sem rede.
     pub key_record: AccountKeyRecord,
-    /// Token de sessão cifrado com a chave de conta (base64url).
+    /// Token de sessão cifrado com a chave local da conta (base64url).
     pub session_token: String,
     /// Quando a senha mestra foi usada pela última vez (regra dos 14 dias).
     #[serde(default)]
     pub password_used_at: i64,
-    /// Chave de assinatura deste dispositivo, cifrada com a chave de conta (base64url).
+    /// Chave de assinatura deste dispositivo, cifrada com a chave local da conta (base64url).
     #[serde(default)]
     pub device_key: String,
     /// Certificado da chave do dispositivo, emitido pela conta.
@@ -69,6 +71,12 @@ pub enum AccountError {
     InviteRejected,
     #[error("já existe uma conta com esse e-mail")]
     EmailTaken,
+    #[error(
+        "esta conta exige a chave de segurança para registrar um dispositivo novo: conecte a chave e informe o PIN"
+    )]
+    SecondFactorRequired,
+    #[error("{0}")]
+    SecurityKey(omapasswd_core::crypto::fido::FidoError),
     #[error(transparent)]
     Net(#[from] net::NetError),
     #[error("rede: {0}")]
@@ -80,6 +88,9 @@ pub enum AccountError {
     #[error("arquivo da conta inválido: {0}")]
     Invalid(String),
 }
+
+/// Rótulo da chave local que sela o token e a chave do dispositivo.
+const LOCAL_SEAL: &str = "device-file";
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -147,7 +158,7 @@ impl DeviceFile {
     pub fn session_token(&self, unlocked: &UnlockedAccount) -> Result<String, AccountError> {
         let bytes = b64::decode(&self.session_token).map_err(|_| AccountError::Invalid("token".into()))?;
         let plain = Envelope::from_bytes(bytes)
-            .open(&unlocked.account_key, Purpose::LocalCache, &[self.account_id.as_bytes(), b"session"])
+            .open(&unlocked.local_key(LOCAL_SEAL), Purpose::LocalCache, &[self.account_id.as_bytes(), b"session"])
             .map_err(|_| AccountError::Invalid("token".into()))?;
         String::from_utf8(plain.to_vec()).map_err(|_| AccountError::Invalid("token".into()))
     }
@@ -158,7 +169,7 @@ fn seal_device_key(
     key: &omapasswd_core::crypto::sign::SigningSecretKey,
 ) -> Result<String, AccountError> {
     let env = Envelope::seal(
-        &unlocked.account_key,
+        &unlocked.local_key(LOCAL_SEAL),
         Purpose::DeviceKey,
         &[unlocked.account_id.as_bytes(), b"device-key"],
         key.expose(),
@@ -176,7 +187,7 @@ impl DeviceFile {
     ) -> Option<omapasswd_core::crypto::sign::SigningSecretKey> {
         let bytes = b64::decode(&self.device_key).ok()?;
         let plain = Envelope::from_bytes(bytes)
-            .open(&unlocked.account_key, Purpose::DeviceKey, &[self.account_id.as_bytes(), b"device-key"])
+            .open(&unlocked.local_key(LOCAL_SEAL), Purpose::DeviceKey, &[self.account_id.as_bytes(), b"device-key"])
             .ok()?;
         Some(omapasswd_core::crypto::sign::SigningSecretKey::from_bytes(plain.as_slice().try_into().ok()?))
     }
@@ -184,7 +195,7 @@ impl DeviceFile {
 
 fn seal_token(unlocked: &UnlockedAccount, token: &str) -> Result<String, AccountError> {
     let env = Envelope::seal(
-        &unlocked.account_key,
+        &unlocked.local_key(LOCAL_SEAL),
         Purpose::LocalCache,
         &[unlocked.account_id.as_bytes(), b"session"],
         token.as_bytes(),
@@ -203,6 +214,8 @@ pub struct FirstAccess<'a> {
     /// Impressão digital que o usuário confirmou; `None` na primeira chamada.
     pub confirmed_fingerprint: Option<&'a str>,
     pub device_name: &'a str,
+    /// Chave de segurança e PIN, para contas que exigem o segundo fator.
+    pub second_factor: Option<(std::sync::Arc<dyn omapasswd_core::crypto::fido::Authenticator>, Option<String>)>,
 }
 
 /// Primeiro acesso em um dispositivo novo. Na primeira chamada (sem impressão
@@ -237,17 +250,41 @@ pub async fn first_access(
     // O piso da KDF é conferido aqui: um servidor que rebaixa os parâmetros é recusado.
     let derived = kdf::derive(req.password, &sk, &salt, &params, pre.account_id.as_bytes())
         .map_err(|_| AccountError::BadCredentials)?;
-    let r = http
-        .post(client.url("/v1/login"))
-        .json(&LoginRequest {
-            email: req.email.to_owned(),
-            auth_secret: derived.auth.expose().to_vec(),
-            device: DeviceInfo { name: req.device_name.to_owned(), kind: "desktop".into() },
-        })
-        .send()
-        .await?;
+    let login = |second_factor| LoginRequest {
+        email: req.email.to_owned(),
+        auth_secret: derived.auth.expose().to_vec(),
+        device: DeviceInfo { name: req.device_name.to_owned(), kind: "desktop".into() },
+        second_factor,
+    };
+    let mut r = http.post(client.url("/v1/login")).json(&login(None)).send().await?;
     if r.status() == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(AccountError::BadCredentials);
+        let body: serde_json::Value = r.json().await.unwrap_or_default();
+        if body["error"] != "second_factor_required" {
+            return Err(AccountError::BadCredentials);
+        }
+        // Senha e Secret Key certas; falta a chave. O cliente monta o
+        // clientDataJSON com a origem sintética https://<host>.
+        let Some((auth, pin)) = req.second_factor.clone() else {
+            return Err(AccountError::SecondFactorRequired);
+        };
+        let challenge: omapasswd_proto::api::SecondFactorRequired =
+            serde_json::from_value(body).map_err(|e| AccountError::Invalid(e.to_string()))?;
+        let (_, origin) = omapasswd_core::crypto::fido::relying_party(req.server_url)
+            .ok_or_else(|| AccountError::Invalid("endereço do servidor".into()))?;
+        let options = challenge.options.clone();
+        let credential = tokio::task::spawn_blocking(move || {
+            omapasswd_core::crypto::fido::answer_challenge(&*auth, &options, &origin, pin)
+        })
+        .await
+        .map_err(|e| AccountError::Invalid(e.to_string()))?
+        .map_err(AccountError::SecurityKey)?;
+        let answer = omapasswd_proto::api::SecondFactorAnswer { challenge_id: challenge.challenge_id, credential };
+        r = http.post(client.url("/v1/login")).json(&login(Some(answer))).send().await?;
+        if r.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(AccountError::SecurityKey(omapasswd_core::crypto::fido::FidoError::Other(
+                "o servidor recusou a chave de segurança".into(),
+            )));
+        }
     }
     if !r.status().is_success() {
         return Err(AccountError::Server(r.status().as_u16()));

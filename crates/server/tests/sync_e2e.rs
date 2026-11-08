@@ -40,6 +40,7 @@ async fn second_session(s: &common::TestServer, new: &NewAccount) -> SessionResp
             email: "eu@exemplo.com".into(),
             auth_secret: derived.auth.expose().to_vec(),
             device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
+            second_factor: None,
         })
         .send()
         .await

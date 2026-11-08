@@ -10,6 +10,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 futures-util = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 libc = "0.2.191"
+libloading = "0.9"
 omapasswd-core = { version = "0.1.0", path = "../core" }
 omapasswd-proto = { version = "0.1.0", path = "../proto" }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg", "image"] }
@@ -28,6 +29,7 @@ zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }
 zeroize = "1.9.1"
 
 [dev-dependencies]
+omapasswd-core = { version = "0.1.0", path = "../core", features = ["soft-authenticator"] }
 axum = "0.8.9"
 deadpool-postgres = "0.14.2"
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "service"] }

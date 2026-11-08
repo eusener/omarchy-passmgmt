@@ -15,6 +15,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (4, include_str!("../migrations/0004_device_revocations.sql")),
     (5, include_str!("../migrations/0005_vault_epoch.sql")),
     (6, include_str!("../migrations/0006_key_changes.sql")),
+    (7, include_str!("../migrations/0007_second_factor.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]

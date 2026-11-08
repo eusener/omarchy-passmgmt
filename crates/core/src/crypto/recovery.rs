@@ -153,7 +153,11 @@ pub fn recover_compromised(
         kdf_params: params,
         public_keys: new_public,
         private_keys,
-        wrapped_account_keys: vec![WrappedAccountKey { method_id: PASSWORD_METHOD.to_owned(), envelope: wrapped }],
+        wrapped_account_keys: vec![WrappedAccountKey {
+            method_id: PASSWORD_METHOD.to_owned(),
+            envelope: wrapped,
+            fido2: None,
+        }],
         account_key_generation: 0,
     };
     Ok(RecoveredAccount {

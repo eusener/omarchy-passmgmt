@@ -14,6 +14,7 @@ pub mod identity;
 pub mod invites;
 pub mod pairing;
 pub mod ratelimit;
+pub mod second_factor;
 pub mod vaults;
 
 use std::sync::Arc;
@@ -41,6 +42,9 @@ pub struct AppState {
     pub identity: identity::Identity,
     /// Notificações de cofre alterado (SSE). `None` desliga o endpoint.
     pub events: Option<tokio::sync::broadcast::Sender<events::VaultEvent>>,
+    /// Host público (`PUBLIC_HOST`), RP ID do segundo fator. Sem ele, vale o
+    /// cabeçalho `Host` da requisição.
+    pub public_host: Option<String>,
 }
 
 impl AppState {
@@ -52,6 +56,7 @@ impl AppState {
             limiter: Arc::new(ratelimit::RateLimiter::default()),
             identity: identity::Identity::ephemeral(),
             events: Some(tokio::sync::broadcast::channel(1024).0),
+            public_host: None,
         }
     }
 }
@@ -70,6 +75,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/session/logout", post(accounts::logout))
         .route("/v1/account", get(accounts::me))
         .route("/v1/account/key-change", post(accounts::change_keys))
+        .route("/v1/account/key-record", post(accounts::update_key_record))
+        .route("/v1/account/second-factor/register", post(second_factor::register_start))
+        .route("/v1/account/second-factor/register/finish", post(second_factor::register_finish))
+        .route("/v1/account/second-factor/require", post(second_factor::require))
+        .route("/v1/account/second-factor/{id}", axum::routing::delete(second_factor::remove))
         .route("/v1/devices", get(accounts::devices))
         .route("/v1/devices/revocations", get(accounts::revocations))
         .route("/v1/devices/{id}/revoke", post(accounts::revoke_device))

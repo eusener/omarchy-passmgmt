@@ -128,6 +128,7 @@ async fn new_device_gets_the_secret_key_and_logs_in_with_only_the_password() {
             email: received.email.clone(),
             auth_secret: derived.auth.expose().to_vec(),
             device: DeviceInfo { name: "notebook".into(), kind: "desktop".into() },
+            second_factor: None,
         })
         .send()
         .await

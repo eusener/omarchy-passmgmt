@@ -27,9 +27,9 @@ Item {
         if (mode === "register")
             backend.registerAccount(server.text, invite.text, email.text, password.text, fp)
         else if (mode === "pair")
-            backend.addAccountPaired(pairingId, password.text)
+            backend.addAccountPaired(pairingId, password.text, keyPin.text)
         else
-            backend.addAccount(server.text.trim(), email.text.trim(), password.text, secretKey.text.trim(), fp)
+            backend.addAccount(server.text.trim(), email.text.trim(), password.text, secretKey.text.trim(), fp, keyPin.text)
     }
     function scan(target, source) { scanTarget = target; backend.scanQr(source) }
 
@@ -212,6 +212,39 @@ Item {
                 }
             }
 
+            // A conta exige a chave de segurança para registrar este dispositivo.
+            Rectangle {
+                objectName: "secondFactorBox"
+                visible: backend.secondFactorNeeded && root.mode !== "register"
+                Layout.fillWidth: true
+                implicitHeight: keyColumn.implicitHeight + 24
+                radius: Math.min(8, theme.radius)
+                color: "#1d1d22"
+                border.color: theme.accent
+                ColumnLayout {
+                    id: keyColumn
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    Label { text: qsTr("Security key required"); font.bold: true }
+                    Label {
+                        text: qsTr("This account asks for its security key to sign in on a new device. Connect the key, type its PIN and touch it when it blinks.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        opacity: 0.8
+                    }
+                    TextField {
+                        id: keyPin
+                        objectName: "secondFactorPin"
+                        placeholderText: qsTr("Security key PIN (empty for fingerprint keys)")
+                        echoMode: TextInput.Password
+                        Material.containerStyle: Material.Filled
+                        Layout.fillWidth: true
+                        onAccepted: if (submitButton.enabled) root.submit()
+                        onVisibleChanged: if (visible) forceActiveFocus()
+                    }
+                }
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Button {
@@ -226,7 +259,7 @@ Item {
                     id: submitButton
                     visible: root.mode !== "pair" || root.pairingId !== ""
                     highlighted: true
-                    text: backend.busy ? qsTr("Connecting…")
+                    text: backend.busy ? (backend.secondFactorNeeded ? qsTr("Touch your security key…") : qsTr("Connecting…"))
                         : root.fingerprint !== "" ? (root.mode === "register" ? qsTr("They match, create account") : qsTr("They match, sign in"))
                         : root.mode === "pair" ? qsTr("Sign in") : qsTr("Continue")
                     enabled: {

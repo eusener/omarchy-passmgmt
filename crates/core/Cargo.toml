@@ -17,6 +17,7 @@ hmac = "0.13.0"
 httpdate = "1.0.3"
 libcrux-ml-dsa = "=0.0.11"
 libcrux-ml-kem = "=0.0.11"
+p256 = { version = "0.13.2", optional = true, features = ["ecdsa"] }
 omapasswd-proto = { version = "0.1.0", path = "../proto" }
 rand_core = "0.10.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
@@ -36,6 +37,10 @@ webpki-roots = "1.0.11"
 x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1.9.1", features = ["derive"] }
 zxcvbn = "3.1.1"
+
+[features]
+# Autenticador FIDO2 em software, para os testes do daemon e do servidor.
+soft-authenticator = ["dep:p256"]
 
 [dev-dependencies]
 axum = "0.8.9"

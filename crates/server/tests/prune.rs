@@ -43,6 +43,7 @@ async fn login_session(s: &common::TestServer, new: &NewAccount) -> SessionRespo
             email: "eu@exemplo.com".into(),
             auth_secret: d.auth.expose().to_vec(),
             device: DeviceInfo { name: "novo".into(), kind: "desktop".into() },
+            second_factor: None,
         })
         .send()
         .await

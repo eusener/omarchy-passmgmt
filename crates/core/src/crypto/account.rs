@@ -93,6 +93,9 @@ impl AccountPublicKeys {
 pub struct WrappedAccountKey {
     pub method_id: String,
     pub envelope: Vec<u8>,
+    /// Dados públicos da chave FIDO2, quando o método é uma chave de segurança.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fido2: Option<super::fido::Fido2Method>,
 }
 
 /// O que o servidor guarda sobre as chaves de uma conta. Nada aqui decifra
@@ -169,6 +172,7 @@ pub fn create_account(account_id: &str, password: &SecretString, params: KdfPara
         public_keys: public.to_bytes(),
         private_keys: encrypt_private_keys(&account_key, account_id, &private)?,
         wrapped_account_keys: vec![WrappedAccountKey {
+            fido2: None,
             method_id: PASSWORD_METHOD.to_owned(),
             envelope: wrap_account_key(&derived.auk, account_id, PASSWORD_METHOD, &account_key)?,
         }],
@@ -247,7 +251,7 @@ pub fn change_password(
     next.kdf_params = params;
     let envelope = wrap_account_key(&derived.auk, &record.account_id, PASSWORD_METHOD, &unlocked.account_key)?;
     next.wrapped_account_keys.retain(|w| w.method_id != PASSWORD_METHOD);
-    next.wrapped_account_keys.push(WrappedAccountKey { method_id: PASSWORD_METHOD.to_owned(), envelope });
+    next.wrapped_account_keys.push(WrappedAccountKey { method_id: PASSWORD_METHOD.to_owned(), envelope, fido2: None });
     Ok((next, derived.auth))
 }
 
@@ -261,8 +265,49 @@ pub fn add_unlock_method(
     let mut next = record.clone();
     let envelope = wrap_account_key(kek, &record.account_id, method_id, &unlocked.account_key)?;
     next.wrapped_account_keys.retain(|w| w.method_id != method_id);
-    next.wrapped_account_keys.push(WrappedAccountKey { method_id: method_id.to_owned(), envelope });
+    next.wrapped_account_keys.push(WrappedAccountKey { method_id: method_id.to_owned(), envelope, fido2: None });
     Ok(next)
+}
+
+/// Acrescenta uma chave de segurança FIDO2: a KEK vem do `hmac-secret` dela.
+pub fn add_fido2_method(
+    record: &AccountKeyRecord,
+    unlocked: &UnlockedAccount,
+    method: super::fido::Fido2Method,
+    kek: &SymmetricKey,
+) -> Result<AccountKeyRecord> {
+    let method_id = method.method_id();
+    let mut next = add_unlock_method(record, unlocked, &method_id, kek)?;
+    if let Some(w) = next.wrapped_account_keys.iter_mut().find(|w| w.method_id == method_id) {
+        w.fido2 = Some(method);
+    }
+    Ok(next)
+}
+
+/// Assina os bytes de um `AccountKeyRecord` alterado por um dispositivo da
+/// conta (método novo ou removido). Os outros dispositivos só aceitam do
+/// servidor um registro assinado pela própria conta: o servidor não consegue
+/// devolver um método removido nem trocar o registro por outro.
+pub fn sign_key_record(record_bytes: &[u8], sign: &SigningSecretKey) -> Result<Vec<u8>> {
+    Ok(sign.sign(Purpose::UnlockMethod, record_bytes)?.as_bytes().to_vec())
+}
+
+pub fn verify_key_record(record_bytes: &[u8], signature: &[u8], public: &sign::SigningPublicKey) -> Result<()> {
+    let sig = sign::CompositeSignature::from_bytes(signature)?;
+    public.verify(Purpose::UnlockMethod, record_bytes, &sig)
+}
+
+impl UnlockedAccount {
+    /// Chave local derivada das chaves privadas, que não mudam quando a chave
+    /// de conta é trocada (remoção de método). Sela o que fica só neste
+    /// dispositivo e precisa sobreviver a uma troca feita em outro.
+    pub fn local_key(&self, label: &str) -> SymmetricKey {
+        let ikm = self.private.to_bytes();
+        let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(self.account_id.as_bytes()), &ikm);
+        let mut out = Zeroizing::new([0u8; 32]);
+        hk.expand(format!("omapasswd/v1/local/{label}").as_bytes(), out.as_mut()).expect("tamanho fixo");
+        SymmetricKey::from_bytes(*out)
+    }
 }
 
 /// Troca a chave de conta (revogação de método): gera uma chave nova, recifra
@@ -287,6 +332,8 @@ pub fn rotate_account_key(
             Ok(WrappedAccountKey {
                 method_id: (*id).to_owned(),
                 envelope: wrap_account_key(kek, &record.account_id, id, &account_key)?,
+                // Os dados públicos de uma chave FIDO2 que fica seguem com ela.
+                fido2: record.wrapped_account_keys.iter().find(|w| w.method_id == *id).and_then(|w| w.fido2.clone()),
             })
         })
         .collect::<Result<_>>()?;
@@ -417,7 +464,11 @@ mod tests {
         let mut swapped = record.clone();
         let fido_env =
             swapped.wrapped_account_keys.iter().find(|w| w.method_id == "fido2:abc").unwrap().envelope.clone();
-        swapped.wrapped_account_keys.push(WrappedAccountKey { method_id: "fido2:xyz".into(), envelope: fido_env });
+        swapped.wrapped_account_keys.push(WrappedAccountKey {
+            method_id: "fido2:xyz".into(),
+            envelope: fido_env,
+            fido2: None,
+        });
         assert!(unlock_with_method(&swapped, "fido2:xyz", &fido).is_err());
     }
 
@@ -463,5 +514,44 @@ mod tests {
         let back: AccountKeyRecord = serde_json::from_str(&json).unwrap();
         assert_eq!(back, new.record);
         assert!(!json.contains(&*new.secret_key.to_display()));
+    }
+
+    #[test]
+    fn fido2_method_survives_rotation_and_the_record_is_signed() {
+        use super::super::fido::{Fido2Method, kek};
+        let new = create_account("acct-1", &pw("senha forte"), P).unwrap();
+        let method = |id: &[u8]| Fido2Method {
+            credential_id: id.to_vec(),
+            rp_id: "senhas.exemplo.com".into(),
+            name: "YubiKey".into(),
+            created_at: 1,
+        };
+        let (a, b) = (method(b"chave-a"), method(b"chave-b"));
+        let (kek_a, kek_b) = (kek(&[1; 32], "acct-1", &a.method_id()), kek(&[2; 32], "acct-1", &b.method_id()));
+        let rec = add_fido2_method(&new.record, &new.unlocked, a.clone(), &kek_a).unwrap();
+        let rec = add_fido2_method(&rec, &new.unlocked, b.clone(), &kek_b).unwrap();
+        assert!(unlock_with_method(&rec, &a.method_id(), &kek_a).is_ok());
+        let local_before = new.unlocked.local_key("sessao");
+
+        // Remove a chave A: a senha e a chave B ficam, com os dados públicos de B.
+        let derived =
+            kdf::derive(&pw("senha forte"), &new.secret_key, &rec.kdf_salt, &rec.kdf_params, b"acct-1").unwrap();
+        let (rotated, unlocked) =
+            rotate_account_key(&rec, &new.unlocked, &[(PASSWORD_METHOD, &derived.auk), (&b.method_id(), &kek_b)])
+                .unwrap();
+        assert!(unlock_with_method(&rotated, &a.method_id(), &kek_a).is_err());
+        assert!(unlock_with_method(&rotated, &b.method_id(), &kek_b).is_ok());
+        let kept = rotated.wrapped_account_keys.iter().find(|w| w.method_id == b.method_id()).unwrap();
+        assert_eq!(kept.fido2.as_ref(), Some(&b));
+        // A chave local não muda com a troca da chave de conta.
+        assert_eq!(unlocked.local_key("sessao").expose(), local_before.expose());
+        assert_ne!(unlocked.local_key("outra").expose(), local_before.expose());
+
+        // Só um registro assinado pela conta é aceito.
+        let bytes = serde_json::to_vec(&rotated).unwrap();
+        let sig = sign_key_record(&bytes, &unlocked.private.sign).unwrap();
+        assert!(verify_key_record(&bytes, &sig, &unlocked.public.sign).is_ok());
+        let old = serde_json::to_vec(&rec).unwrap();
+        assert!(verify_key_record(&old, &sig, &unlocked.public.sign).is_err());
     }
 }

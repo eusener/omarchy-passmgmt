@@ -3,10 +3,12 @@
 FROM rust:1.99.1-bookworm AS build
 WORKDIR /src
 COPY . .
+# O segundo fator (webauthn-rs) usa o OpenSSL do sistema.
+RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && rm -rf /var/lib/apt/lists/*
 RUN cargo build --release --locked -p omapasswd-server
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /data omapasswd \
     && mkdir -p /data && chown omapasswd /data

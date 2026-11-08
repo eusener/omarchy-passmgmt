@@ -105,6 +105,7 @@ void Backend::refreshStatus() {
         m_wayland = s.value("wayland").toBool(true);
         m_promotions = s.value("promotions").toArray().toVariantList();
         m_clockSkew = s.value("clock_skew").toInt();
+        m_securityKey = s.value("security_key").toObject().toVariantMap();
         emit stateChanged();
         if (!m_locked && (wasLocked || m_vaults.isEmpty()))
             reloadAll();
@@ -138,6 +139,8 @@ void Backend::dropDecrypted() {
     m_members.clear();
     m_pendingShares.clear();
     m_promotions.clear();
+    m_securityKeys.clear();
+    emit securityKeysChanged();
     emit membersChanged();
     emit pendingSharesChanged();
     emit kitChanged();
@@ -271,6 +274,65 @@ void Backend::unlock(const QString &password) {
     });
 }
 
+void Backend::unlockWithSecurityKey(const QString &pin) {
+    setBusy(true);
+    clearError();
+    m_daemon->call("unlock.fido2", QJsonObject{{"pin", pin}}, [this](const QJsonValue &, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty())
+            setError(error);
+        else if (m_prompt.value("kind").toString() == "unlock")
+            answerPrompt(true);
+        refreshStatus();
+    });
+}
+
+void Backend::loadSecurityKeys() {
+    call("security_keys", QJsonObject{}, [this](const QJsonValue &r) {
+        m_securityKeys = r.toObject().toVariantMap();
+        emit securityKeysChanged();
+    });
+}
+
+void Backend::addSecurityKey(const QString &name, const QString &pin) {
+    setBusy(true);
+    m_daemon->call("security_keys.add", QJsonObject{{"name", name}, {"pin", pin}},
+                   [this, name](const QJsonValue &, const QString &error, int) {
+                       setBusy(false);
+                       if (!error.isEmpty()) {
+                           emit securityKeyFailed(error);
+                           return;
+                       }
+                       emit securityKeyAdded(name);
+                       loadSecurityKeys();
+                       refreshStatus();
+                   });
+}
+
+void Backend::removeSecurityKey(const QString &methodId, const QString &password, const QVariantList &keep) {
+    setBusy(true);
+    QJsonObject p{{"method_id", methodId}, {"password", password}, {"keep", QJsonArray::fromVariantList(keep)}};
+    m_daemon->call("security_keys.remove", p, [this](const QJsonValue &, const QString &error, int) {
+        setBusy(false);
+        if (!error.isEmpty()) {
+            emit securityKeyFailed(error);
+            return;
+        }
+        emit securityKeyRemoved();
+        loadSecurityKeys();
+        refreshStatus();
+    });
+}
+
+void Backend::setRequireSecondFactor(bool required) {
+    m_daemon->call("security_keys.require", QJsonObject{{"required", required}},
+                   [this](const QJsonValue &, const QString &error, int) {
+                       if (!error.isEmpty())
+                           emit securityKeyFailed(error);
+                       loadSecurityKeys();
+                   });
+}
+
 void Backend::unlockQuick() {
     setBusy(true);
     m_daemon->call("unlock.quick", QJsonValue(), [this](const QJsonValue &, const QString &error, int) {
@@ -297,26 +359,46 @@ void Backend::sync() {
 }
 
 void Backend::addAccount(const QString &server, const QString &email, const QString &password,
-                         const QString &secretKey, const QString &fingerprint) {
+                         const QString &secretKey, const QString &fingerprint, const QString &securityKeyPin) {
     setBusy(true);
     clearError();
     QJsonObject p{{"server_url", server}, {"email", email}, {"password", password}, {"secret_key", secretKey}};
     if (!fingerprint.isEmpty())
         p.insert("fingerprint", fingerprint);
-    m_daemon->call("account.add", p, [this](const QJsonValue &r, const QString &error, int) {
-        setBusy(false);
-        if (!error.isEmpty()) {
-            setError(error);
-            return;
-        }
-        if (r.toObject().value("needs_confirmation").toBool()) {
-            emit needsFingerprint(r.toObject().value("fingerprint").toString());
-            return;
-        }
-        emit accountAdded();
-        refreshStatus();
-        sync();
+    if (m_secondFactorNeeded)
+        p.insert("security_key_pin", securityKeyPin);
+    m_daemon->call("account.add", p, [this](const QJsonValue &r, const QString &error, int code) {
+        finishAddAccount(r, error, code);
     });
+}
+
+void Backend::setSecondFactorNeeded(bool needed) {
+    if (m_secondFactorNeeded == needed)
+        return;
+    m_secondFactorNeeded = needed;
+    emit secondFactorChanged();
+}
+
+// Shared end of the sign-in paths: fingerprint check, the account's security
+// key requirement, or the account ready to use.
+void Backend::finishAddAccount(const QJsonValue &r, const QString &error, int code) {
+    setBusy(false);
+    if (code == -32010) {  // SECOND_FACTOR
+        setSecondFactorNeeded(true);
+        return;
+    }
+    if (!error.isEmpty()) {
+        setError(error);
+        return;
+    }
+    if (r.toObject().value("needs_confirmation").toBool()) {
+        emit needsFingerprint(r.toObject().value("fingerprint").toString());
+        return;
+    }
+    setSecondFactorNeeded(false);
+    emit accountAdded();
+    refreshStatus();
+    sync();
 }
 
 void Backend::selectVault(const QString &vaultId) {
@@ -574,20 +656,15 @@ void Backend::joinPairing(const QString &qrText) {
     });
 }
 
-void Backend::addAccountPaired(const QString &pairingId, const QString &password) {
+void Backend::addAccountPaired(const QString &pairingId, const QString &password, const QString &securityKeyPin) {
     setBusy(true);
     clearError();
-    m_daemon->call("account.add", QJsonObject{{"pairing", pairingId}, {"password", password}},
-                   [this](const QJsonValue &, const QString &error, int) {
-                       setBusy(false);
-                       if (!error.isEmpty()) {
-                           setError(error);
-                           return;
-                       }
-                       emit accountAdded();
-                       refreshStatus();
-                       sync();
-                   });
+    QJsonObject p{{"pairing", pairingId}, {"password", password}};
+    if (m_secondFactorNeeded)
+        p.insert("security_key_pin", securityKeyPin);
+    m_daemon->call("account.add", p, [this](const QJsonValue &r, const QString &error, int code) {
+        finishAddAccount(r, error, code);
+    });
 }
 
 void Backend::scanQr(const QString &source) {

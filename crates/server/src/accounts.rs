@@ -2,12 +2,12 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use omapasswd_core::crypto::account::AccountKeyRecord;
+use omapasswd_core::crypto::account::{AccountKeyRecord, AccountPublicKeys};
 use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::api::{
     AccountLookup, AccountLookupResponse, AccountPublic, AccountResponse, DeviceCertificateBody, DeviceSummary,
-    EncodedBytes, KdfParamsDto, KeyChangeRequest, LoginRequest, PreloginRequest, PreloginResponse, RegisterRequest,
-    RevocationList, RevokeDeviceRequest, SessionResponse,
+    EncodedBytes, KdfParamsDto, KeyChangeRequest, KeyRecordUpdate, LoginRequest, PreloginRequest, PreloginResponse,
+    RegisterRequest, RevocationList, RevokeDeviceRequest, SecondFactorInfo, SessionResponse,
 };
 
 use crate::AppState;
@@ -178,6 +178,7 @@ pub async fn prelogin(
 pub async fn login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    headers: axum::http::HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<SessionResponse>> {
     let ip_key = format!("login:{ip}");
@@ -186,7 +187,8 @@ pub async fn login(
     let mut client = state.pool.get().await?;
     let row = client
         .query_opt(
-            "SELECT account_id, auth_verifier, disabled_at IS NOT NULL, failed_logins FROM accounts WHERE email = $1",
+            "SELECT account_id, auth_verifier, disabled_at IS NOT NULL, failed_logins, require_webauthn
+             FROM accounts WHERE email = $1",
             &[&email],
         )
         .await?;
@@ -210,6 +212,24 @@ pub async fn login(
             .await?;
         state.limiter.hit(&ip_key, ratelimit::LOGIN_FAILURES)?;
         return Err(ApiError::Unauthorized);
+    }
+    // Senha e Secret Key certas; a conta pode exigir também a chave de segurança.
+    if row.get::<_, bool>(4) {
+        let answered = req.second_factor.is_some();
+        match crate::second_factor::check_login(&state, &headers, &client, &account_id, req.second_factor).await {
+            Ok(()) => {}
+            Err(ApiError::Unauthorized) if answered => {
+                client
+                    .execute(
+                        "UPDATE accounts SET failed_logins = failed_logins + 1, last_failed_at = now() WHERE account_id = $1",
+                        &[&account_id],
+                    )
+                    .await?;
+                state.limiter.hit(&ip_key, ratelimit::LOGIN_FAILURES)?;
+                return Err(ApiError::Unauthorized);
+            }
+            Err(e) => return Err(e),
+        }
     }
     let tx = client.transaction().await?;
     tx.execute("UPDATE accounts SET failed_logins = 0 WHERE account_id = $1", &[&account_id]).await?;
@@ -246,7 +266,15 @@ pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Acc
     let client = state.pool.get().await?;
     let r = client
         .query_one(
-            "SELECT email, key_record, identity_generation FROM accounts WHERE account_id = $1",
+            "SELECT email, key_record, identity_generation, key_record_signature, require_webauthn
+             FROM accounts WHERE account_id = $1",
+            &[&auth.account_id],
+        )
+        .await?;
+    let factors = client
+        .query(
+            "SELECT credential_id, name, (extract(epoch FROM created_at) * 1000)::bigint
+             FROM webauthn_credentials WHERE account_id = $1 ORDER BY created_at",
             &[&auth.account_id],
         )
         .await?;
@@ -255,7 +283,52 @@ pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Acc
         email: r.get(0),
         key_record: r.get(1),
         identity_generation: r.get::<_, i32>(2) as u32,
+        key_record_signature: r.get(3),
+        require_second_factor: r.get(4),
+        second_factors: factors
+            .iter()
+            .map(|f| SecondFactorInfo { credential_id: f.get(0), name: f.get(1), created_at: f.get(2) })
+            .collect(),
     }))
+}
+
+/// `POST /v1/account/key-record`: um dispositivo acrescentou ou removeu um
+/// método de desbloqueio. O registro novo tem de manter as chaves públicas e
+/// a derivação da senha, não pode voltar a uma geração anterior da chave de
+/// conta e vem assinado pela conta, para os outros dispositivos conferirem.
+pub async fn update_key_record(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<KeyRecordUpdate>,
+) -> ApiResult<()> {
+    let next: AccountKeyRecord =
+        serde_json::from_slice(&req.key_record).map_err(|_| ApiError::BadRequest("key_record inválido".into()))?;
+    let mut client = state.pool.get().await?;
+    let tx = client.transaction().await?;
+    let row =
+        tx.query_one("SELECT key_record FROM accounts WHERE account_id = $1 FOR UPDATE", &[&auth.account_id]).await?;
+    let current: AccountKeyRecord =
+        serde_json::from_slice(&row.get::<_, Vec<u8>>(0)).map_err(|e| ApiError::Internal(e.to_string()))?;
+    if next.account_id != current.account_id
+        || next.public_keys != current.public_keys
+        || next.kdf_salt != current.kdf_salt
+        || next.kdf_params != current.kdf_params
+    {
+        return Err(ApiError::BadRequest("o registro muda o que não pode mudar".into()));
+    }
+    if next.account_key_generation < current.account_key_generation {
+        return Err(ApiError::Conflict("o registro é de uma geração anterior".into()));
+    }
+    let keys = AccountPublicKeys::from_bytes(&current.public_keys).map_err(|e| ApiError::Internal(e.to_string()))?;
+    omapasswd_core::crypto::account::verify_key_record(&req.key_record, &req.signature, &keys.sign)
+        .map_err(|_| ApiError::BadRequest("assinatura do registro inválida".into()))?;
+    tx.execute(
+        "UPDATE accounts SET key_record = $2, key_record_signature = $3 WHERE account_id = $1",
+        &[&auth.account_id, &req.key_record, &req.signature],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// `POST /v1/accounts/lookup`: chaves públicas por e-mail ou id. Contas
@@ -309,7 +382,6 @@ pub async fn change_keys(
     auth: Auth,
     Json(req): Json<KeyChangeRequest>,
 ) -> ApiResult<axum::http::StatusCode> {
-    use omapasswd_core::crypto::account::AccountPublicKeys;
     use omapasswd_core::crypto::recovery::KeyChangeStatement;
     params_from(&req.kdf_params)
         .check()
@@ -346,7 +418,8 @@ pub async fn change_keys(
     let p = &req.kdf_params;
     tx.execute(
         "UPDATE accounts SET kdf_salt = $2, kdf_memory_kib = $3, kdf_iterations = $4, kdf_parallelism = $5,
-                auth_verifier = $6, key_record = $7, identity_generation = $8, failed_logins = 0
+                auth_verifier = $6, key_record = $7, identity_generation = $8, failed_logins = 0,
+                key_record_signature = NULL
          WHERE account_id = $1",
         &[
             &auth.account_id,
