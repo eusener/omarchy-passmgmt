@@ -104,11 +104,12 @@ fn http_client(verifier: Verifier) -> Result<reqwest::Client, NetError> {
 /// Instala o provedor de criptografia (ring) como padrão do processo, para
 /// qualquer cliente HTTP criado sem configuração própria. Idempotente.
 pub fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = crate::crypto::tls_pq::provider().install_default();
 }
 
+/// `ring` com a troca híbrida X25519MLKEM768 na frente (ver `crypto::tls_pq`).
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    crate::crypto::tls_pq::provider_arc()
 }
 
 /// Sondagem: baixa o documento de identidade e o hash do certificado servido.

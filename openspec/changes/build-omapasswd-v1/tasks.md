@@ -182,11 +182,11 @@
 
 ## 19. Verificação integrada
 
-- [ ] 19.1 Rodar um teste de ponta a ponta com dois clientes e um servidor em compose: cadastro por convite, pareamento por QR, item criado num cliente e visível no outro em menos de 10 segundos, conflito offline resolvido, compartilhamento e remoção de membro, e dispositivo revogado. Verificar com o script `tests/e2e.sh` passando.
-- [ ] 19.2 Rodar a suíte de servidor adversário de ponta a ponta (injetar época, injetar membro, rollback, omissão, rebaixar a KDF, trocar chave pública, bifurcar o cofre entre dois dispositivos, trocar a chave de identidade sem assinatura) contra clientes reais. Verificar que todos os casos geram alerta e nenhum altera dados, e que o fork é detectado na primeira comparação na rede local.
-- [ ] 19.3 Revisar a segurança: conferir no `pg_dump` do servidor de teste que não há texto em claro (busca por títulos e senhas conhecidas), que o socket rejeita outro UID e métodos fora do papel, que não há core dump do daemon e que o TLS negocia X25519MLKEM768. Registrar o resultado em `docs/threat-model.md`.
+- [x] 19.1 Rodar um teste de ponta a ponta com dois clientes e um servidor em compose: cadastro por convite, pareamento por QR, item criado num cliente e visível no outro em menos de 10 segundos, conflito offline resolvido, compartilhamento e remoção de membro, e dispositivo revogado. Verificar com o script `tests/e2e.sh` passando.
+- [x] 19.2 Rodar a suíte de servidor adversário de ponta a ponta (injetar época, injetar membro, rollback, omissão, rebaixar a KDF, trocar chave pública, bifurcar o cofre entre dois dispositivos, trocar a chave de identidade sem assinatura) contra clientes reais. Verificar que todos os casos geram alerta e nenhum altera dados, e que o fork é detectado na primeira comparação na rede local.
+- [x] 19.3 Revisar a segurança: conferir no `pg_dump` do servidor de teste que não há texto em claro (busca por títulos e senhas conhecidas), que o socket rejeita outro UID e métodos fora do papel, que não há core dump do daemon e que o TLS negocia X25519MLKEM768. Registrar o resultado em `docs/threat-model.md`.
 - [ ] 19.4 Fazer o dogfooding: implantar na VPS ou no homelab, importar os dados reais dos três gerenciadores, usar por uma semana no desktop com a extensão, o agente SSH e o bloqueio de tela, testar uma restauração do backup automático e registrar os problemas encontrados como novas mudanças OpenSpec.
-- [ ] 19.5 Capturar a tela do README pelo harness offscreen com o destaque padrão e dados inventados, e conferir que `just check` passa limpo.
+- [x] 19.5 Capturar a tela do README pelo harness offscreen com o destaque padrão e dados inventados, e conferir que `just check` passa limpo.
 
 ## Workflow follow-up
 

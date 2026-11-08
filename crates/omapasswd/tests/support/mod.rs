@@ -42,10 +42,20 @@ async fn fresh_database() -> String {
 }
 
 pub async fn start() -> TestServer {
+    start_with(Identity::ephemeral()).await
+}
+
+/// Servidor com a chave de identidade num arquivo, que o teste pode trocar
+/// (e recarregar com `identity.reload()`), como faria quem invadisse o servidor.
+pub async fn start_with_identity_file(path: &std::path::Path) -> TestServer {
+    let (id, rotations) = omapasswd_server::identity::load_or_create(path).unwrap();
+    start_with(Identity::new(id, rotations, Some(path.to_owned()))).await
+}
+
+async fn start_with(identity: Identity) -> TestServer {
     omapasswd_core::net::install_crypto_provider();
     let pool = db::pool(&fresh_database().await, 8).unwrap();
     db::migrate(&pool).await.unwrap();
-    let identity = Identity::ephemeral();
     let mut state = AppState::new(pool.clone());
     state.identity = identity.clone();
 

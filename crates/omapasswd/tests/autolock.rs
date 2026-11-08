@@ -124,6 +124,7 @@ async fn inactivity_locks_after_the_timeout_and_activity_postpones_it() {
                 clock_skew: None,
                 record_changed: None,
                 strength_memo: Default::default(),
+                events_api: None,
             },
         );
         s.last_activity = std::time::Instant::now();

@@ -851,6 +851,50 @@ private slots:
         shot("watchtower-off");
     }
 
+    // The README picture: the default accent (no Omarchy theme) and made-up
+    // data. With OMAPASSWD_README_SHOT=<file.png> it saves the window there.
+    void readmeScreenshot() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["vaults"] = QJsonArray{
+                QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
+                QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}},
+                QJsonObject{{"vault_id", "v3"}, {"name", "Trabalho"}, {"permission", "write"}, {"shared", true}}};
+            auto row = [](const char *id, const char *title, const char *user, const char *kind) {
+                QJsonObject o = summary(id, title, user);
+                o["kind"] = kind;
+                return o;
+            };
+            d.results["list"] = QJsonArray{row("i1", "Banco Exemplo", "maria.silva", "login"), row("i2", "GitHub", "maria.dev", "login"),
+                                           row("i3", "Streaming da família", "familia@exemplo.com", "login"),
+                                           row("i4", "Wi-Fi de casa", "", "wifi_network"), row("i5", "Servidor do homelab", "", "ssh_key"),
+                                           row("i6", "Cartão Exemplo", "", "card"), row("i7", "Loja de Fotografia", "maria", "login")};
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"item", QJsonObject{{"id", "i2"}, {"title", "GitHub"}, {"favorite", true}, {"notes", "Conta principal."},
+                                     {"tags", QJsonArray{"trabalho"}},
+                                     {"data", QJsonObject{{"type", "login"}, {"username", "maria.dev"}, {"password", "••••••"},
+                                                          {"totp", "••••••"},
+                                                          {"urls", QJsonArray{QJsonObject{{"url", "https://github.com"}}}}}}}}};
+            d.results["totp"] = QJsonObject{{"code", "482913"}, {"remaining", 21}, {"period", 30}};
+            d.results["watchtower"] = QJsonObject{{"breach_check", true}, {"breached", QJsonArray{}}, {"reused", QJsonArray{}},
+                                                  {"weak", QJsonArray{}}, {"no_2fa", QJsonArray{}}, {"ignored", QJsonArray{}}};
+        });
+        // Pelo teclado, como uma pessoa: a lista e o detalhe mostram o mesmo item.
+        key(Qt::Key_F, Qt::ControlModifier);
+        key(Qt::Key_Down);
+        key(Qt::Key_Down);
+        key(Qt::Key_Return);
+        QCOMPARE(find("itemList")->property("currentIndex").toInt(), 1);
+        QTRY_VERIFY(find("totpCountdown") && find("totpCountdown")->isVisible());
+        QTRY_VERIFY(find("navWatchtower"));
+        const QString path = qEnvironmentVariable("OMAPASSWD_README_SHOT");
+        if (!path.isEmpty()) {
+            QTest::qWait(200);
+            QVERIFY(window()->grabWindow().save(path));
+        }
+    }
+
     void attachmentsAddSaveAndRemove() {
         open([](FakeDaemon &d) {
             unlocked(d);

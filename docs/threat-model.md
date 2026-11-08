@@ -85,4 +85,37 @@ Desligado ou travado.
 
 ## Verificação
 
-A task 19.3 confere estas garantias contra o sistema implementado e registra o resultado aqui.
+Revisão feita em 2026-11-08 (task 19.3), contra o código do commit que a acompanha. Cada item aponta o teste que o sustenta; todos rodam no `just check`, menos os marcados como manuais ou de compose.
+
+### Servidor passivo: o banco não tem texto em claro
+`crates/omapasswd/tests/security_review.rs` usa o sistema como uma pessoa usaria (login com TOTP e histórico, cartão, identidade, anexo, cofre compartilhado com nome) e roda o `pg_dump` de verdade do banco do servidor. Nenhum dos 13 valores conhecidos aparece, nem como texto nem como `bytea` em hexadecimal: títulos, senhas atuais e antigas, usuários, URLs, segredo 2FA, notas, nome do cofre, número de cartão, número de documento, nome e conteúdo do anexo. Aparecem os e-mails das contas, que são metadados admitidos acima. **Resultado: ok.**
+
+### Servidor ativo ou malicioso
+`crates/omapasswd/tests/adversarial.rs` adultera o PostgreSQL (ou a chave do servidor) com daemons reais conectados. Em todos os casos o cliente dá o alerta e nenhum item muda:
+
+| Ataque | O que o cliente faz |
+|---|---|
+| Injetar época (entrega forjada para a época 1) | Alerta de integridade "a época 1 não existe no log de membros verificado"; o cofre congela e não aceita gravação. |
+| Injetar membro (entrada assinada de outro cofre) | Alerta de integridade (cadeia quebrada); o cofre congela. |
+| Rollback (some a última entrada) | Alerta "o servidor voltou o cofre para um estado anterior". |
+| Omissão (some uma entrada do meio, ou o começo do log) | Alerta de integridade no dispositivo que já estava sincronizado e no dispositivo novo. |
+| Rebaixar a KDF para quem entra num dispositivo novo | Login recusado: "o servidor pediu parâmetros de derivação abaixo do mínimo seguro". |
+| Trocar a chave pública de um membro | O compartilhamento para com `KEY_CHANGED`, e o próprio membro recebe o alerta de que o servidor mostra chaves que não são as dele. |
+| Bifurcar o cofre entre dois dispositivos da conta | Detectado na primeira comparação pela rede local: o cofre congela com as duas cabeças assinadas como prova. |
+| Trocar a chave de identidade sem rotação assinada | Sync recusado ("a identidade do servidor mudou sem uma troca assinada"), e um dispositivo novo não entra com a impressão digital antiga. |
+
+**Resultado: ok.** Três correções saíram desta revisão: o alerta específico para a KDF rebaixada (antes aparecia "senha incorreta"), o alerta para a própria chave pública trocada no servidor (antes passava calado) e o alerta de integridade quando falta o começo do log sem checkpoint (antes era um erro 404).
+
+### Impostor do servidor e TLS
+- O cliente agora oferece **X25519MLKEM768** no TLS 1.3 (`crates/core/src/crypto/tls_pq.rs`, ML-KEM-768 do libcrux com X25519). Antes, o provedor `ring` do rustls só oferecia X25519 e curvas P, então a troca de chaves era clássica. Os testes cobrem a negociação entre os nossos dois lados, a volta para X25519 com um par clássico e a recusa de partes malformadas.
+- Interoperabilidade: negociado com a Cloudflare (`interop_with_cloudflare`, opcional) e com o Caddy do `deploy/compose.yaml` (`tests/e2e.sh`). **Resultado: ok.**
+- A chave de identidade fixada continua sendo o que autentica o servidor (casos acima).
+
+### Malware com o mesmo UID e outros usuários
+- Socket: o diretório tem modo 0700 (`tests/daemon.rs`) e cada conexão passa pela checagem de UID por `SO_PEERCRED` (`authorize_peer`, teste unitário em `daemon/server.rs`). Um teste com outro usuário de verdade precisa de root e não roda no `just check`. Para conferir à mão: `sudo -u nobody socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/omapasswd/daemon.sock` tem de falhar.
+- Métodos fora do papel são recusados: `method_outside_the_role_is_refused` (`tests/daemon.rs`), mais as conferências de que o terminal e a extensão não chegam a importar, exportar, restaurar, Watchtower nem anexos (`import_export.rs`, `breach.rs`, `attachments.rs`).
+- Sem core dump do daemon: `crash_does_not_produce_a_core_dump` derruba o processo com SIGSEGV e confere que nada é gravado; `memory_is_not_readable_by_the_same_user` confere que `/proc/<pid>/mem` fica fechado (`tests/harden.rs`).
+- **Resultado: ok**, com a ressalva do teste manual de outro UID.
+
+### Ponta a ponta
+`tests/e2e.sh` sobe o compose (Caddy, servidor, PostgreSQL) e roda dois clientes e uma segunda conta. Ele cobre cadastro por convite, pareamento por QR, sync em segundo plano (item no outro cliente em menos de 1 s, com limite de 10 s), conflito offline com as duas edições preservadas, compartilhamento e remoção de membro, e dispositivo revogado recusado. **Resultado: ok.**

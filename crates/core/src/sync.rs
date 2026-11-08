@@ -773,7 +773,16 @@ impl Syncer {
         let gap = since == 0 && batch.first().is_some_and(|(e, _)| e.seq > 1);
         if gap {
             // Dispositivo novo depois de uma limpeza: verifica pelo checkpoint.
-            let body: CheckpointBody = self.api.get(&format!("/v1/vaults/{vault_id}/checkpoint")).await?;
+            // Sem checkpoint, o começo do log simplesmente sumiu: omissão.
+            let body: CheckpointBody = match self.api.get(&format!("/v1/vaults/{vault_id}/checkpoint")).await {
+                Err(SyncError::Server { status: 404, .. }) => {
+                    return Err(SyncError::Integrity {
+                        vault: vault_id.to_owned(),
+                        reason: "o servidor omitiu o começo do log de itens e não tem checkpoint que o cubra".into(),
+                    });
+                }
+                other => other?,
+            };
             let cp: Checkpoint =
                 serde_json::from_slice(&body.checkpoint).map_err(|e| SyncError::Invalid(e.to_string()))?;
             let (retained, after): (Vec<_>, Vec<_>) = batch.iter().cloned().partition(|(e, _)| e.seq <= cp.seq);

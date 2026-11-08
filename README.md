@@ -203,6 +203,14 @@ npm test           # detecção de formulários e porta nativa (vitest)
 npm run test:e2e   # Chromium do sistema com um host nativo falso (Playwright)
 ```
 
+## Testes
+
+- `just check`: formatação, clippy e todos os testes (Rust, desktop e extensão). Os testes do daemon e do servidor usam o PostgreSQL de teste em `127.0.0.1:55432` (ou `TEST_DATABASE_URL`). Eles incluem a suíte de servidor adversário (`crates/omapasswd/tests/adversarial.rs`) e a conferência do `pg_dump` sem texto em claro (`security_review.rs`).
+- `tests/e2e.sh`: sobe o `deploy/compose.yaml` num projeto à parte (portas 18080 e 18443) e roda dois clientes e uma segunda conta contra ele. Cobre convite, pareamento por QR, sync em segundo plano, conflito offline, compartilhamento, remoção de membro, revogação e o TLS com X25519MLKEM768. No fim, derruba tudo, inclusive os volumes.
+- Opcionais, com rede: `cargo test -p omapasswd-core -- --ignored real_api interop` (API de senhas vazadas e TLS híbrido com a Cloudflare).
+
+O resultado da revisão de segurança está em `docs/threat-model.md`.
+
 ## Licença
 
 MIT

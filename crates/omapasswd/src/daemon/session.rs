@@ -44,6 +44,9 @@ pub struct OpenAccount {
     /// Forças de senha já estimadas pela Watchtower, por HMAC (chave local da
     /// conta) do item e da senha. Some quando a conta trava.
     pub strength_memo: std::sync::Mutex<HashMap<[u8; 32], omapasswd_core::vault::generator::Strength>>,
+    /// API do último sync bem-sucedido, para ouvir os avisos de mudança do
+    /// servidor (sync em segundo plano) sem conectar de novo.
+    pub events_api: Option<omapasswd_core::sync::Api>,
 }
 
 impl OpenAccount {
@@ -58,7 +61,15 @@ impl OpenAccount {
         ) {
             tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
         }
-        Self { device, unlocked, store, clock_skew: None, record_changed: None, strength_memo: Default::default() }
+        Self {
+            device,
+            unlocked,
+            store,
+            clock_skew: None,
+            record_changed: None,
+            strength_memo: Default::default(),
+            events_api: None,
+        }
     }
 
     /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
@@ -113,12 +124,32 @@ impl OpenAccount {
         // Métodos de desbloqueio acrescentados ou removidos em outro dispositivo.
         if let Ok(r) = client.http().get(client.url("/v1/account")).bearer_auth(&token).send().await
             && let Ok(me) = r.json::<omapasswd_proto::api::AccountResponse>().await
-            && let Some(rotated) = super::security_keys::adopt_record(self, &me)
         {
-            self.record_changed = Some(self.record_changed.unwrap_or(false) || rotated);
+            // O servidor mostra aos outros as chaves públicas desta conta. Se
+            // elas não forem as nossas (nem assinadas por nós), quem
+            // compartilhar com esta conta estaria cifrando para outra pessoa.
+            let theirs =
+                serde_json::from_slice::<omapasswd_core::crypto::account::AccountKeyRecord>(&me.key_record).ok();
+            let signed = me.key_record_signature.as_deref().is_some_and(|sig| {
+                omapasswd_core::crypto::account::verify_key_record(&me.key_record, sig, &self.unlocked.public.sign)
+                    .is_ok()
+            });
+            let ours = &self.device.key_record;
+            if theirs
+                .as_ref()
+                .is_none_or(|r| r.account_id != ours.account_id || (r.public_keys != ours.public_keys && !signed))
+            {
+                return Err(SyncFailure::other(
+                    "o servidor está apresentando chaves públicas desta conta que não são as suas: quem compartilhar com você pode estar cifrando para outra pessoa. Se você trocou as chaves em outro dispositivo (conta comprometida), entre de novo neste",
+                ));
+            }
+            if let Some(rotated) = super::security_keys::adopt_record(self, &me) {
+                self.record_changed = Some(self.record_changed.unwrap_or(false) || rotated);
+            }
         }
         super::sharing::remember(&self.store, &report);
         self.clock_skew = report.clock_skew;
+        self.events_api = Some(syncer.api().clone());
         Ok(report)
     }
 
@@ -262,6 +293,8 @@ pub struct Event {
 #[derive(Clone)]
 pub struct Daemon {
     pub session: Arc<Mutex<Session>>,
+    /// Acorda o sync em segundo plano depois de uma alteração local.
+    pub sync_kick: Arc<tokio::sync::Notify>,
     pub events: broadcast::Sender<Event>,
     pub authorizer: super::quick::Authorizer,
     pub prompts: super::prompts::Prompts,
@@ -329,9 +362,10 @@ fn account_error(e: AccountError) -> MethodError {
         AccountError::BadCredentials | AccountError::SecretKeyFormat(_) => {
             MethodError::new(codes::UNLOCK_FAILED, e.to_string())
         }
-        AccountError::InviteRejected | AccountError::EmailTaken | AccountError::FingerprintMismatch => {
-            MethodError::new(codes::DENIED, e.to_string())
-        }
+        AccountError::InviteRejected
+        | AccountError::EmailTaken
+        | AccountError::FingerprintMismatch
+        | AccountError::WeakKdf(_) => MethodError::new(codes::DENIED, e.to_string()),
         AccountError::SecondFactorRequired => MethodError::new(codes::SECOND_FACTOR, e.to_string()),
         AccountError::SecurityKey(_) => MethodError::new(codes::SECURITY_KEY, e.to_string()),
         AccountError::Net(_) | AccountError::Http(_) => {
@@ -371,6 +405,7 @@ impl Daemon {
             prompts: super::prompts::Prompts::default(),
             native_hosts: Arc::default(),
             authenticator: Arc::new(super::libfido2::Libfido2::default()),
+            sync_kick: Arc::new(tokio::sync::Notify::new()),
         }
     }
 
@@ -422,6 +457,14 @@ impl Daemon {
 
     /// Despacha um método já autorizado para o papel.
     pub async fn call(&self, role: Role, method: &str, p: &Value) -> MethodResult {
+        let r = self.call_inner(role, method, p).await;
+        if r.is_ok() && super::syncloop::CHANGES.contains(&method) {
+            self.sync_kick.notify_one();
+        }
+        r
+    }
+
+    async fn call_inner(&self, role: Role, method: &str, p: &Value) -> MethodResult {
         if !matches!(method, "status" | "ping") {
             self.session.lock().await.last_activity = Instant::now();
         }
@@ -824,26 +867,12 @@ impl Daemon {
                 Ok(json!({ "delivered": self.prompts.answer(id, answer).await }))
             }
             "sync" => {
-                let mut s = self.session.lock().await;
+                let s = self.session.lock().await;
                 if s.locked() {
                     return Err(MethodError::new(codes::LOCKED, "cofre travado"));
                 }
-                let mut out = Vec::new();
-                for (id, acc) in s.accounts.iter_mut() {
-                    match acc.sync().await {
-                        Ok(r) => out.push(json!({ "account_id": id, "pulled": r.pulled, "pushed": r.pushed, "conflicts": r.conflicts })),
-                        Err(e) => out.push(json!({
-                            "account_id": id, "error": e.message, "offline": e.offline, "outdated": e.outdated,
-                        })),
-                    }
-                }
-                super::security_keys::after_sync(&mut s);
-                let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });
                 drop(s);
-                // Compara com os pares conhecidos sem segurar o sync de quem chamou.
-                let daemon = self.clone();
-                tokio::spawn(async move { super::lan::compare_after_sync(&daemon).await });
-                Ok(Value::Array(out))
+                self.sync_all().await
             }
             "copy" => {
                 let vault = p.get("vault_id").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -881,6 +910,30 @@ impl Daemon {
             }
             other => Err(MethodError::new(codes::METHOD_NOT_FOUND, format!("método desconhecido: {other}"))),
         }
+    }
+
+    /// Sincroniza todas as contas destravadas (método `sync` e sync em
+    /// segundo plano) e avisa a GUI.
+    pub async fn sync_all(&self) -> MethodResult {
+        let mut s = self.session.lock().await;
+        let mut out = Vec::new();
+        for (id, acc) in s.accounts.iter_mut() {
+            match acc.sync().await {
+                Ok(r) => out.push(
+                    json!({ "account_id": id, "pulled": r.pulled, "pushed": r.pushed, "conflicts": r.conflicts }),
+                ),
+                Err(e) => out.push(json!({
+                    "account_id": id, "error": e.message, "offline": e.offline, "outdated": e.outdated,
+                })),
+            }
+        }
+        super::security_keys::after_sync(&mut s);
+        let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });
+        drop(s);
+        // Compara com os pares conhecidos sem segurar o sync de quem chamou.
+        let daemon = self.clone();
+        tokio::spawn(async move { super::lan::compare_after_sync(&daemon).await });
+        Ok(Value::Array(out))
     }
 
     /// Pede algo ao usuário pela GUI (aberta ou iniciada para isso).

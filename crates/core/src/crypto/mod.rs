@@ -18,6 +18,7 @@ pub mod purpose;
 pub mod recovery;
 pub mod server_identity;
 pub mod sign;
+pub mod tls_pq;
 
 pub use envelope::Envelope;
 pub use key::SymmetricKey;

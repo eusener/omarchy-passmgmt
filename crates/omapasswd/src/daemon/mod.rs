@@ -26,6 +26,7 @@ pub mod settings;
 pub mod sharing;
 pub mod ssh_agent;
 pub mod ssh_keys;
+pub mod syncloop;
 pub mod terminal;
 pub mod vaultapi;
 pub mod watchtower;

@@ -125,3 +125,22 @@ O código curto mostrado em "Integridade" (`sync::integrity_code`) resume as dua
 | Sync de ponta a ponta, merge, conflito, SSE, consulta periódica, versão mínima, cabeças assinadas | `server/tests/sync_e2e.rs` |
 | Checkpoints, limpeza com relógio injetado, dispositivo novo depois da limpeza | `core::vault::checkpoint::tests`, `server/tests/prune.rs` |
 | Fork detectado, congelado e provado | `core::vault::fork::tests` |
+
+## Sync em segundo plano
+
+Com o cofre destravado, o daemon sincroniza sozinho (`daemon/syncloop.rs`):
+
+- logo depois de cada alteração local, juntando as que chegam em sequência (300 ms);
+- quando o servidor avisa, pelo canal `/v1/events`, que outro dispositivo ou membro mudou um cofre;
+- de qualquer modo a cada 60 segundos, ou a cada 30 segundos enquanto está offline.
+
+Sem canal de avisos (servidor antigo, proxy que derruba a conexão), o laço volta ao intervalo normal em vez de girar sem parar. Uma alteração chega ao outro dispositivo em cerca de 1 segundo (`tests/background_sync.rs` e `tests/e2e.sh`).
+
+## Anexos
+
+Os anexos são envelopes à parte, cifrados com a chave do cofre e ligados ao cofre, ao id do anexo e à época. No sync, cada cofre:
+
+1. envia os anexos gravados aqui e ainda não enviados (`PUT /v1/vaults/{cofre}/attachments/{id}`), **antes** dos itens que os citam, para que nenhum dispositivo receba um item cujo anexo ainda não existe. Um 409 (já enviado) conta como enviado;
+2. depois de receber itens, anota os anexos citados que faltam e os baixa. Um anexo que o servidor não tem (404) deixa de ser procurado, e o item o mostra como ausente.
+
+Remover um anexo tira a referência do item; o envelope continua no servidor, porque versões anteriores do item no histórico ainda o citam. Um envelope adulterado pelo servidor falha na decifração.

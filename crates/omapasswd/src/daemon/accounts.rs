@@ -61,6 +61,12 @@ pub enum AccountError {
     /// inexistente: não revela qual segredo falhou.
     #[error("e-mail, senha ou Secret Key incorretos")]
     BadCredentials,
+    /// Parâmetros públicos (anteriores à autenticação): dizer o motivo não
+    /// revela nada sobre a senha ou a Secret Key.
+    #[error(
+        "o servidor pediu parâmetros de derivação abaixo do mínimo seguro ({0}); isso pode ser um ataque para facilitar a quebra da senha"
+    )]
+    WeakKdf(String),
     #[error("Secret Key em formato inválido: {0}")]
     SecretKeyFormat(String),
     #[error("confirme a impressão digital do servidor: {fingerprint}")]
@@ -248,6 +254,9 @@ pub async fn first_access(
     };
     let salt = KdfSalt(pre.kdf_salt.clone().try_into().map_err(|_| AccountError::BadCredentials)?);
     // O piso da KDF é conferido aqui: um servidor que rebaixa os parâmetros é recusado.
+    if params.check().is_err() {
+        return Err(AccountError::WeakKdf(format!("{} MiB, {} passadas", params.memory_kib / 1024, params.iterations)));
+    }
     let derived = kdf::derive(req.password, &sk, &salt, &params, pre.account_id.as_bytes())
         .map_err(|_| AccountError::BadCredentials)?;
     let login = |second_factor| LoginRequest {
