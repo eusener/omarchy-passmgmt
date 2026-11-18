@@ -88,10 +88,10 @@ package() {
     )
     local dir
     for dir in "${chromium_dirs[@]}"; do
-        install -Dm644 pkgbuild/native-messaging/chromium.json "$pkgdir/$dir/dev.omapasswd.native.json"
+        install -Dm644 pkgbuild/native-messaging/chromium.json "$pkgdir/$dir/dev.omapasswd.json"
     done
     install -Dm644 pkgbuild/native-messaging/firefox.json \
-        "$pkgdir/usr/lib/mozilla/native-messaging-hosts/dev.omapasswd.native.json"
+        "$pkgdir/usr/lib/mozilla/native-messaging-hosts/dev.omapasswd.json"
 
     # A extensão, para carregar no navegador (Chromium: "Carregar sem compactação").
     install -d "$pkgdir/usr/share/omapasswd/extension"

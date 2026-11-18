@@ -1,5 +1,29 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { manifest } from "../src/manifest";
+import { CHROMIUM_ID, FIREFOX_ID, manifest } from "../src/manifest";
+import { NATIVE_HOST } from "../src/native";
+
+// The host manifests the package installs: the browser only finds the host if
+// their name is the one the extension passes to connectNative.
+describe("packaged native messaging manifests", () => {
+  const host = (browser: string) =>
+    JSON.parse(readFileSync(new URL(`../../pkgbuild/native-messaging/${browser}.json`, import.meta.url), "utf8"));
+
+  it("use the name the extension connects to and allow only its id", () => {
+    expect(host("chromium").name).toBe(NATIVE_HOST);
+    expect(host("firefox").name).toBe(NATIVE_HOST);
+    expect(host("chromium").allowed_origins).toEqual([`chrome-extension://${CHROMIUM_ID}/`]);
+    expect(host("firefox").allowed_extensions).toEqual([FIREFOX_ID]);
+  });
+
+  it("are installed under the same name", () => {
+    const pkgbuild = readFileSync(new URL("../../pkgbuild/PKGBUILD", import.meta.url), "utf8");
+    // Destination file names of the installed host manifests (Chromium dirs and Firefox).
+    const installed = [...pkgbuild.matchAll(/\/(dev\.omapasswd[^/"\s]*\.json)"/g)].map((m) => m[1]);
+    expect(installed).toHaveLength(2);
+    for (const file of installed) expect(file).toBe(`${NATIVE_HOST}.json`);
+  });
+});
 
 describe("manifest", () => {
   it("uses a service worker on Chromium", () => {
