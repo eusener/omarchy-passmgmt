@@ -329,6 +329,14 @@ async fn fork_between_two_devices_is_caught_on_the_first_lan_comparison() {
     let v =
         integrity[0]["vaults"].as_array().unwrap().iter().find(|v| v["vault_id"] == json!(w.personal)).unwrap().clone();
     assert!(!v["fork"].is_null(), "fork não detectado: {integrity}");
+    // A prova traz as duas cabeças assinadas, do mesmo cofre e log, e diferentes.
+    let proof = &v["fork"]["proof"];
+    for side in ["mine", "theirs"] {
+        assert_eq!(proof[side]["vault_id"], json!(w.personal), "{proof}");
+        assert!(proof[side]["signature"].as_str().is_some_and(|s| !s.is_empty()), "{proof}");
+    }
+    assert_eq!(proof["mine"]["log"], proof["theirs"]["log"]);
+    assert_ne!(proof["mine"]["hash"], proof["theirs"]["hash"]);
     assert_eq!(v["frozen"], json!(true));
     assert_eq!(snapshot(&mut w.desktop.c).await, before);
     eprintln!("fork: detectado e congelado, prova {}", v["fork"]);

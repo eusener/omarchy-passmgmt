@@ -62,7 +62,9 @@ Flickable {
                 Repeater {
                     model: account.a.vaults
                     Rectangle {
+                        id: vaultCard
                         readonly property var v: modelData
+                        property bool showProof: false
                         Layout.fillWidth: true
                         implicitHeight: vaultColumn.implicitHeight + 24
                         radius: Math.min(8, theme.radius)
@@ -82,6 +84,34 @@ Flickable {
                                 text: qsTr("Alert: the server showed this device and another one different versions of this vault (%1 and %2). Syncing for it is paused. Contact whoever runs your server.").arg(v.fork ? v.fork.mine_seq : 0).arg(v.fork ? v.fork.theirs_seq : 0)
                                 color: "#e05555"
                                 wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                            // As duas cabeças assinadas pelo servidor que não se
+                            // estendem uma à outra: a prova, para quem administra o servidor.
+                            Button {
+                                objectName: "forkProofToggle"
+                                visible: !!(v.fork && v.fork.proof)
+                                flat: true
+                                text: vaultCard.showProof ? qsTr("Hide proof") : qsTr("Show proof")
+                                onClicked: vaultCard.showProof = !vaultCard.showProof
+                            }
+                            Label {
+                                visible: vaultCard.showProof
+                                text: qsTr("The two versions signed by the server, which don't extend each other. Select and copy them to send to whoever runs your server.")
+                                wrapMode: Text.Wrap
+                                opacity: 0.8
+                                font.pixelSize: 12
+                                Layout.fillWidth: true
+                            }
+                            TextArea {
+                                objectName: "forkProof"
+                                visible: vaultCard.showProof
+                                text: v.fork && v.fork.proof ? JSON.stringify(v.fork.proof, null, 2) : ""
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.WrapAnywhere
+                                font.family: "monospace"
+                                font.pixelSize: 11
                                 Layout.fillWidth: true
                             }
                             Label {

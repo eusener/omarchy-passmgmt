@@ -116,6 +116,21 @@ class GuiTests : public QObject {
         return qobject_cast<T *>(walk(window()->contentItem()));
     }
 
+    // Joins the `text` of every visible item under `root`, to assert on what is on screen.
+    QString visibleText(QQuickItem *root) const {
+        QStringList parts;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (!item->isVisible())
+                return;
+            const QVariant t = item->property("text");
+            if (t.typeId() == QMetaType::QString && !t.toString().isEmpty())
+                parts << t.toString();
+            for (QQuickItem *child : item->childItems()) walk(child);
+        };
+        walk(root);
+        return parts.join('\n');
+    }
+
     // Loads Main.qml with a fresh fake daemon prepared by `setup`.
     void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}) {
         close();
@@ -421,20 +436,82 @@ private slots:
         shot("add-device");
     }
 
-    void integrityShowsForkAlert() {
-        open([](FakeDaemon &d) {
+    void integrityStates_data() {
+        QTest::addColumn<bool>("singleDevice");
+        QTest::addColumn<QJsonObject>("vault");
+        QTest::addColumn<QStringList>("expected");
+        QTest::addColumn<QStringList>("absent");
+
+        const QJsonObject head{{"vault_id", "v1"}, {"log", "items"}, {"timestamp", qint64(1730000000000)},
+                               {"signature", "c2lnbmF0dXJh"}};
+        QJsonObject mine = head, theirs = head;
+        mine["seq"] = 41;
+        mine["hash"] = "bWluaGE=";
+        theirs["seq"] = 39;
+        theirs["hash"] = "ZGVsZXM=";
+
+        QTest::newRow("consistent")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
+                           {"needs_comparison", false}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"4KQ-7ZP", "Last compared"}
+            << QStringList{"Alert:", "Never compared", "only device", "Compare this code"};
+        QTest::newRow("fork")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
+                           {"needs_comparison", false},
+                           {"fork", QJsonObject{{"mine_seq", 41}, {"theirs_seq", 39},
+                                                {"proof", QJsonObject{{"mine", mine}, {"theirs", theirs}}}}},
+                           {"frozen", true}}
+            << QStringList{"Alert:", "(41 and 39)", "Show proof"}
+            << QStringList{"Never compared", "only device"};
+        QTest::newRow("never-compared")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", QJsonValue()},
+                           {"needs_comparison", true}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"Never compared with another device", "Compare this code"}
+            << QStringList{"Alert:", "Last compared", "only device"};
+        QTest::newRow("single-device")
+            << true
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", QJsonValue()},
+                           {"needs_comparison", true}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"This is your only device", "Never compared"}
+            << QStringList{"Alert:", "Last compared"};
+    }
+
+    void integrityStates() {
+        QFETCH(bool, singleDevice);
+        QFETCH(QJsonObject, vault);
+        QFETCH(QStringList, expected);
+        QFETCH(QStringList, absent);
+        open([&](FakeDaemon &d) {
             unlocked(d);
             d.results["integrity"] = QJsonArray{QJsonObject{
-                {"account_id", "a1"}, {"single_device", false},
-                {"lan", QJsonObject{{"enabled", true}, {"listening", true}, {"peers_seen", 1}}},
-                {"vaults", QJsonArray{QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
-                                                  {"fork", QJsonObject{{"mine_seq", 41}, {"theirs_seq", 39}}}, {"frozen", true}}}}}};
+                {"account_id", "a1"}, {"single_device", singleDevice},
+                {"lan", QJsonObject{{"enabled", true}, {"listening", true}, {"peers_seen", singleDevice ? 0 : 1}}},
+                {"vaults", QJsonArray{vault}}}};
         });
         QMetaObject::invokeMethod(find("navIntegrity"), "clicked");
         QTest::qWait(100);
         QVERIFY(m_daemon->called("integrity"));
         QCOMPARE(m_backend->integrity().size(), 1);
-        shot("integrity");
+        const QString text = visibleText(window()->contentItem());
+        for (const QString &e : expected) QVERIFY2(text.contains(e), qPrintable(e + " ausente em:\n" + text));
+        for (const QString &a : absent) QVERIFY2(!text.contains(a), qPrintable(a + " não deveria aparecer em:\n" + text));
+
+        if (vault.value("fork").isObject()) {
+            // A prova começa escondida e mostra as duas cabeças assinadas.
+            QVERIFY(!find("forkProof")->isVisible());
+            QMetaObject::invokeMethod(find("forkProofToggle"), "clicked");
+            QTest::qWait(50);
+            QVERIFY(find("forkProof")->isVisible());
+            const QString proof = find("forkProof")->property("text").toString();
+            for (const char *part : {"\"mine\"", "\"theirs\"", "bWluaGE=", "ZGVsZXM=", "c2lnbmF0dXJh"})
+                QVERIFY2(proof.contains(part), qPrintable(proof));
+            shot("integrity");
+        } else {
+            shot(QString("integrity-") + QTest::currentDataTag());
+        }
     }
 
     void themeSwitchRecolorsTheOpenWindow() {
