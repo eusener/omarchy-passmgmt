@@ -124,7 +124,7 @@
 
 - [x] 11.1 Implementar o TOTP (RFC 6238, SHA-1, SHA-256 e SHA-512, de 6 a 8 dígitos, período configurável) e o parser de `otpauth://`. Verificar com os vetores de teste da RFC 6238.
 - [x] 11.2 Implementar os códigos de recuperação com a marcação de usados. Verificar com testes do modelo.
-- [ ] 11.3 Implementar a leitura de QR da tela (`grim` + `slurp` + `rqrr`) e de arquivo de imagem, com erro claro quando faltar ferramenta. Verificar com um teste de decodificação de imagem fixa e manualmente pela GUI.
+- [x] 11.3 Implementar a leitura de QR da tela (`grim` + `slurp` + `rqrr`) e de arquivo de imagem, com erro claro quando faltar ferramenta. Verificar com um teste de decodificação de imagem fixa e manualmente pela GUI.
 - [x] 11.4 Implementar o alerta de desvio de relógio maior que 30 segundos, a partir do cabeçalho `Date` do servidor. Verificar com um teste que usa um relógio injetado.
 - [x] 11.5 Exibir na GUI o código com o indicador de tempo e o comando `omapasswd totp`. Verificar pelo harness e com um teste do CLI.
 
