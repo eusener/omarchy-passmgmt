@@ -346,6 +346,40 @@ private slots:
         QVERIFY(m_quit);
     }
 
+    // A extensão pediu para destravar: a janela do pedido mostra a tela de
+    // desbloqueio, e destravar por ela responde o pedido e fecha a janela.
+    void promptOnlyUnlockRequestShowsTheUnlockScreen() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{
+                {"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}}};
+        }, false, "p1");
+        QTRY_VERIFY(find("promptPanel")->isVisible());
+        QVERIFY(find("unlockPassword")->isVisible());
+        QVERIFY(find("promptDeny")->isVisible());
+        QVERIFY(!find("promptAllow")->isVisible());
+        shot("prompt-unlock");
+        find("unlockPassword")->forceActiveFocus();
+        type("senha");
+        key(Qt::Key_Return);
+        QTRY_VERIFY(m_daemon->called("unlock"));
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("senha"));
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p1"));
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), true);
+        QTRY_VERIFY(m_quit);
+
+        // Negar também fecha, sem destravar.
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p2"}, {"kind", "unlock"}, {"details", QJsonObject{}}}};
+        }, false, "p2");
+        QTRY_VERIFY(find("promptDeny")->isVisible());
+        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
+        QVERIFY(!m_daemon->called("unlock"));
+        QVERIFY(m_quit);
+    }
+
     void quickAccessCopiesAndCloses() {
         open(unlocked, true);
         QVERIFY2(find("quickQuery")->hasActiveFocus(), qPrintable(QString("focus: %1").arg(window()->activeFocusItem() ? window()->activeFocusItem()->metaObject()->className() : "none")));

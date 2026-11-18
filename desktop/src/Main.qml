@@ -13,6 +13,14 @@ ApplicationWindow {
     title: quickMode ? "omapasswd — " + qsTr("Quick access") : "omapasswd"
     color: "#0e0e10"
 
+    // Outro programa (extensão, terminal) pediu para destravar: a tela de
+    // desbloqueio fica à mostra, e destravar por ela responde o pedido.
+    readonly property bool unlockRequested: backend.prompt.kind === "unlock" && backend.locked
+    // No modo --prompt, a janela fecha quando o pedido some (respondido aqui ou destravado).
+    property bool promptSeen: false
+    // O pedido pode ter chegado antes de a janela existir.
+    Component.onCompleted: if (Object.keys(backend.prompt).length > 0) promptSeen = true
+
     Material.theme: Material.Dark
     Material.accent: theme.accent
     Material.roundedScale: theme.radius
@@ -56,7 +64,7 @@ ApplicationWindow {
         StackLayout {
             anchors.fill: parent
             currentIndex: !backend.connected ? 0
-                        : promptOnly !== "" ? 4
+                        : promptOnly !== "" && !win.unlockRequested ? 4
                         : backend.accountCount === 0 ? 1
                         : backend.locked ? 2 : 3
 
@@ -90,13 +98,15 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             color: "#99000000"
-            visible: Object.keys(backend.prompt).length > 0
+            visible: Object.keys(backend.prompt).length > 0 && backend.prompt.kind !== "unlock"
             MouseArea { anchors.fill: parent }
         }
 
+        // O pedido de destravar fica no topo, sem cobrir a tela de desbloqueio.
         PromptPanel {
             objectName: "promptPanel"
-            anchors.centerIn: parent
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: backend.prompt.kind === "unlock" ? 24 : (parent.height - height) / 2
             visible: Object.keys(backend.prompt).length > 0
             onAnswered: if (promptOnly !== "") Qt.quit()
         }
@@ -126,6 +136,14 @@ ApplicationWindow {
             const names = { password: qsTr("Password"), username: qsTr("Username"), totp: qsTr("2FA code") }
             toast.show(qsTr("%1 copied. The clipboard clears in %2 s.").arg(names[field] || field).arg(seconds), false)
             if (quickMode)
+                Qt.quit()
+        }
+        function onPromptChanged() {
+            if (promptOnly === "")
+                return
+            if (Object.keys(backend.prompt).length > 0)
+                win.promptSeen = true
+            else if (win.promptSeen)
                 Qt.quit()
         }
     }

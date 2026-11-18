@@ -38,6 +38,7 @@ Item {
         }
         TextField {
             id: password
+            objectName: "unlockPassword"
             placeholderText: qsTr("Master password")
             echoMode: TextInput.Password
             Layout.fillWidth: true

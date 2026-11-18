@@ -547,6 +547,7 @@
   "Turn on two-factor authentication on these sites and add the code to the item, or save a passkey for them.": "Ative a verificação em duas etapas nesses sites e adicione o código ao item, ou salve uma passkey para eles.",
   "Undo / redo while editing": "Desfazer / refazer na edição",
   "Unlock": "Destravar",
+  "Unlock below to continue, or deny the request.": "Destrave abaixo para continuar, ou negue o pedido.",
   "Unlock with a FIDO2 key (YubiKey, SoloKey, Nitrokey…) and its PIN instead of typing the master password. The master password keeps working, and is asked for again every 14 days.": "Destrave com uma chave FIDO2 (YubiKey, SoloKey, Nitrokey…) e o PIN dela em vez de digitar a senha mestra. A senha mestra continua valendo e volta a ser pedida a cada 14 dias.",
   "Unlock with security key": "Destravar com chave de segurança",
   "Unlock with system sign-in": "Destravar com o login do sistema",

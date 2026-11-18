@@ -136,7 +136,7 @@
 
 ## 13. Extensão de navegador (browser-extension)
 
-- [ ] 13.1 Implementar `omapasswd native-host` (conexão de papel `native-host`) e a porta `connectNative`, com os estados "app ausente", "navegador em Flatpak" e "cofre travado". Verificar com um teste do relé e carregando a extensão no Chromium e no Firefox.
+- [x] 13.1 Implementar `omapasswd native-host` (conexão de papel `native-host`) e a porta `connectNative`, com os estados "app ausente", "navegador em Flatpak" e "cofre travado". Verificar com um teste do relé e carregando a extensão no Chromium e no Firefox.
 - [x] 13.2 Implementar no daemon a correspondência por eTLD+1 com a PSL embutida, o host exato por item e por padrão para cartão e TOTP, e o HTTP só com "permitir HTTP". Verificar com testes unitários de `github.com`, `github.com.login-seguro.example`, iframe de outra origem e `http://192.168.0.1` com e sem a opção.
 - [x] 13.3 Implementar a detecção de campos de login, cadastro, troca de senha, cartão, identidade e 2FA. Verificar com testes vitest sobre páginas de exemplo (fixtures HTML).
 - [x] 13.4 Implementar o menu inline (iframe da extensão no top layer via `popover`) com checagem de visibilidade do campo e do menu, e o atalho Ctrl+Shift+L. Verificar com testes Playwright no Chromium, incluindo páginas de ataque com o menu transparente, encoberto por um banner e com o campo de opacidade zero, em que nada é preenchido.

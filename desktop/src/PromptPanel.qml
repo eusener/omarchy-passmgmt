@@ -44,6 +44,13 @@ Rectangle {
                 : qsTr("omapasswd needs your confirmation")
         }
         Label {
+            visible: panel.p.kind === "unlock"
+            text: qsTr("Unlock below to continue, or deny the request.")
+            wrapMode: Text.Wrap
+            opacity: 0.7
+            Layout.fillWidth: true
+        }
+        Label {
             visible: panel.p.kind === "cli.approve"
             text: qsTr("The approval lasts for this terminal session, up to 10 minutes without use, and ends when the vault locks.")
             wrapMode: Text.Wrap
