@@ -87,6 +87,10 @@
     "one": "Back up %n network",
     "other": "Back up %n networks"
   },
+  "Checked %1 across %n item(s).": {
+    "one": "Checked %1 across %n item.",
+    "other": "Checked %1 across %n items."
+  },
   "Exported %n item(s) as plain JSON to %1. Delete it when you are done.": {
     "one": "Exported %n item as plain JSON to %1. Delete it when you are done.",
     "other": "Exported %n items as plain JSON to %1. Delete it when you are done."

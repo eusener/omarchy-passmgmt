@@ -13,6 +13,8 @@ T.Button {
     property string variant: highlighted ? "primary" : flat ? "ghost" : "secondary"
     property string iconName
     property bool large: false
+    // Pequeno: 30 px e texto 12, para ações em linhas de lista.
+    property bool small: false
     property string shortcut: ""
 
     readonly property bool _primary: variant === "primary"
@@ -20,9 +22,9 @@ T.Button {
                                 : variant === "danger" ? Style.danger
                                 : variant === "ghost" && !hovered ? Style.muted : Style.text
 
-    implicitHeight: large ? 44 : 34
+    implicitHeight: large ? 44 : small ? 30 : 34
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: variant === "ghost" || variant === "danger" ? 10 : 14
+    leftPadding: variant === "ghost" || variant === "danger" ? 10 : small ? 12 : 14
     rightPadding: leftPadding
     topPadding: 0
     bottomPadding: 0
@@ -30,7 +32,7 @@ T.Button {
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
     font.family: Style.sans
-    font.pixelSize: large ? Style.size.strong : Style.size.body
+    font.pixelSize: large ? Style.size.strong : small ? Style.size.small : Style.size.body
     font.weight: _primary ? Font.DemiBold : Font.Medium
     Accessible.name: text
 

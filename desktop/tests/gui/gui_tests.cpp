@@ -743,6 +743,42 @@ private slots:
         noGlass();
     }
 
+    // A tela do mockup GlassWatchtower: 1 vazada, 3 reutilizadas, 2 fracas e 5 sem 2FA.
+    void mockupWatchtowerScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) {
+            mockupVault(d);
+            auto ref = [](const char *id, const char *title, const char *user, const char *vault = "Pessoal") {
+                return QJsonObject{{"vault_id", "pessoal-0"}, {"id", id}, {"title", title}, {"username", user}, {"vault", vault}};
+            };
+            QJsonObject leaked = ref("linkedin-3", "LinkedIn", "voce@exemplo.com");
+            leaked["count"] = 4;
+            QJsonObject weak1 = ref("w1", "Roteador", "admin"), weak2 = ref("w2", "Fórum", "voce");
+            weak1["strength"] = 0;
+            weak2["strength"] = 1;
+            QJsonArray no2fa;
+            for (const char *t : {"Amazon", "Dropbox", "Twitter", "Steam", "PayPal"})
+                no2fa.append(ref(t, t, "voce@exemplo.com"));
+            d.results["watchtower"] = QJsonObject{
+                {"breach_check", true}, {"last_check", double(QDateTime::currentMSecsSinceEpoch() - 5 * 60000)}, {"unchecked", 0},
+                {"breached", QJsonArray{leaked}},
+                {"reused", QJsonArray{QJsonObject{{"total", 3}, {"items", QJsonArray{ref("gmail-1", "Gmail", "voce@exemplo.com"),
+                                                                                    ref("docker-0", "Docker Hub", "voce"),
+                                                                                    ref("spotify-4", "Spotify", "voce@exemplo.com", "Família")}}}}},
+                {"weak", QJsonArray{weak1, weak2}}, {"no_2fa", no2fa}, {"ignored", QJsonArray{}}};
+        });
+        window()->resize(1168, 720);
+        QTRY_VERIFY(m_theme->blur());
+        QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
+        QTRY_VERIFY(find("watchtowerPage"));
+        QTRY_COMPARE(find("watchtowerReusedTitle")->property("text").toString().contains("3"), true);
+        QVERIFY(find("watchtowerFix_breached_linkedin-3")->isVisible());
+        QTest::qWait(100);
+        shot("glass-watchtower");
+        noGlass();
+    }
+
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
     void mockupMainScene() {
         QTemporaryDir dir;

@@ -117,18 +117,7 @@ Item {
         return qsTr("%1 bytes").arg(bytes)
     }
 
-    // "há 2 dias": o tempo desde `ms`, para o rodapé.
-    function relativeTime(ms) {
-        if (!ms) return ""
-        const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000))
-        if (minutes < 1) return qsTr("just now")
-        if (minutes < 60) return qsTr("%n minute(s) ago", "", minutes)
-        const hours = Math.round(minutes / 60)
-        if (hours < 24) return qsTr("%n hour(s) ago", "", hours)
-        const days = Math.round(hours / 24)
-        if (days < 30) return qsTr("%n day(s) ago", "", days)
-        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
-    }
+    function relativeTime(ms) { return Style.relativeTime(ms) }
     function shortcutFor(copy) {
         return copy === "password" ? "Ctrl C" : copy === "username" ? "Ctrl \u21e7 C" : copy === "totp" ? "Ctrl Alt C" : ""
     }

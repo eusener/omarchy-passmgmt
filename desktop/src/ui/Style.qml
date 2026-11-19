@@ -58,6 +58,19 @@ QtObject {
     // Fundo dos cartões: mais transparente quanto mais transparente o vidro.
     readonly property real cardAlpha: glass ? 0.03 + (1 - glassAlpha) * 0.06 : 0
 
+    // "há 2 dias": o tempo desde `ms` (milissegundos), para rodapés e status.
+    function relativeTime(ms) {
+        if (!ms) return ""
+        const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000))
+        if (minutes < 1) return qsTr("just now")
+        if (minutes < 60) return qsTr("%n minute(s) ago", "", minutes)
+        const hours = Math.round(minutes / 60)
+        if (hours < 24) return qsTr("%n hour(s) ago", "", hours)
+        const days = Math.round(hours / 24)
+        if (days < 30) return qsTr("%n day(s) ago", "", days)
+        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+    }
+
     function avatarColor(id) { return t.avatars[Tokens.avatarIndex(id, t.avatars.length)] }
     function initial(title) { return Tokens.initial(title) }
 
