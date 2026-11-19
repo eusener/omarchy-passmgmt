@@ -596,7 +596,13 @@ async function handle(msg: any, sender: Runtime.MessageSender): Promise<unknown>
       const tab = await activeTab();
       if (!tab?.url?.startsWith("http")) return { items: [], site: "" };
       try {
-        return { items: await host.call("suggest", { url: tab.url }), site: hostname(tab.url) };
+        // As passkeys do site aparecem também, só para mostrar: quem as usa é o
+        // próprio site, pelo WebAuthn. Um daemon antigo não conhece o tipo.
+        const [logins, passkeys] = await Promise.all([
+          host.call<any[]>("suggest", { url: tab.url }),
+          host.call<any[]>("suggest", { url: tab.url, kind: "passkey" }).catch(() => []),
+        ]);
+        return { items: [...logins, ...passkeys], site: hostname(tab.url) };
       } catch (e) {
         return { items: [], site: hostname(tab.url), ...errorState(e) };
       }

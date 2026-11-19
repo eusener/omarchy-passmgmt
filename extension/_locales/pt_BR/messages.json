@@ -26,6 +26,12 @@
   "useDraft": {
     "message": "Usar a senha gerada antes"
   },
+  "passkeyTag": {
+    "message": "Passkey"
+  },
+  "passkeyHint": {
+    "message": "Escolha entrar com passkey no site para usá-la."
+  },
   "nothingForSite": {
     "message": "Nenhum login para $1"
   },

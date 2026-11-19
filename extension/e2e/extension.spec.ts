@@ -454,6 +454,27 @@ test("popup: searches the current site's logins, copies a password and locks", a
   }
 });
 
+test("popup: also lists the site's passkeys, with nothing to copy", async () => {
+  const env = await start({
+    items: [],
+    passkeys: [{ id: "pk1", rp_id: "github.example", user_name: "ana", credential_id: "c1" }],
+  });
+  try {
+    const page = await open(env, "https://github.example/login");
+    const popup = await env.context.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await page.bringToFront();
+    await popup.reload();
+    await expect(popup.locator("#items .row .title")).toHaveText("github.example (ana)");
+    await expect(popup.locator("#items .row .tag")).toHaveText("Passkey");
+    await expect(popup.locator("#items .row button.copy")).toHaveCount(0);
+    await popup.setViewportSize({ width: 340, height: 220 });
+    await shot(popup, "popup-passkey");
+  } finally {
+    await stop(env);
+  }
+});
+
 // ---- Passkeys ----
 
 import { createHash, verify as verifySignature } from "node:crypto";

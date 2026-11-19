@@ -31,6 +31,9 @@ enum Kind {
     Totp,
     Card,
     Identity,
+    /// Só para mostrar no popup: a passkey é usada pelo próprio WebAuthn do
+    /// site, e `fill` não devolve nada dela.
+    Passkey,
 }
 
 fn kind(p: &Value) -> Result<Kind, MethodError> {
@@ -39,6 +42,7 @@ fn kind(p: &Value) -> Result<Kind, MethodError> {
         "totp" => Ok(Kind::Totp),
         "card" => Ok(Kind::Card),
         "identity" => Ok(Kind::Identity),
+        "passkey" => Ok(Kind::Passkey),
         other => Err(err(codes::INVALID_PARAMS, format!("tipo desconhecido: {other}"))),
     }
 }
@@ -50,6 +54,9 @@ fn matches(item: &Item, kind: Kind, url: &str) -> Option<matching::Match> {
         (ItemData::Login(l), Kind::Totp) if l.totp.is_some() => matching::login_matches(&l.urls, url, true),
         (ItemData::Card(_), Kind::Card) | (ItemData::Identity(_), Kind::Identity) => {
             matching::secure_page(url).then_some(matching::Match { insecure: false })
+        }
+        (ItemData::Passkey(k), Kind::Passkey) => {
+            super::passkeys::rp_id_ok(&k.rp_id, url).then_some(matching::Match { insecure: false })
         }
         _ => None,
     }
@@ -99,6 +106,10 @@ pub fn suggest(s: &Session, p: &Value) -> MethodResult {
                         v["last4"] = json!(digits.get(digits.len().saturating_sub(4)..).unwrap_or(""));
                     }
                     ItemData::Identity(i) => v["username"] = json!(i.full_name),
+                    ItemData::Passkey(k) => {
+                        v["username"] = json!(k.user_name);
+                        v["passkey"] = json!(true);
+                    }
                     _ => {}
                 }
                 out.push((item.updated_at, v));

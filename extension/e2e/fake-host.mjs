@@ -19,6 +19,7 @@ function host(url) {
 }
 
 function matches(item, url, kind) {
+  if (kind === "passkey") return false;
   if (kind === "card") return item.type === "card" && url.startsWith("https:");
   if (kind === "identity") return item.type === "identity" && url.startsWith("https:");
   if (item.type !== "login") return false;
@@ -95,6 +96,13 @@ function answer(method, p) {
       return null;
     case "suggest":
       locked();
+      if (p.kind === "passkey") {
+        const h = host(p.url);
+        return (s.passkeys ?? [])
+          .filter((k) => h === k.rp_id || h.endsWith(`.${k.rp_id}`))
+          .map((k) => ({ id: k.id, vault_id: "v1", title: k.title ?? `${k.rp_id} (${k.user_name})`, username: k.user_name,
+                         passkey: true, vault: { name: "Pessoal", shared: false }, insecure: false, frame_domain: null }));
+      }
       return s.items
         .filter((i) => matches(i, p.url, p.kind ?? "login"))
         .map((i) => ({ id: i.id, vault_id: "v1", title: i.title, username: i.username, last4: i.last4, brand: i.brand,
