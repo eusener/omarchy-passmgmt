@@ -270,11 +270,25 @@ Item {
                     }
                 }
 
+                // Com a digital pronta mas sem a chave efêmera (daemon recém-iniciado):
+                // explica por que a senha mestra vem primeiro.
+                Text {
+                    objectName: "fingerprintHint"
+                    visible: backend.fingerprint && !backend.quickUnlockAvailable
+                    text: backend.quickUnlockEnabled
+                        ? qsTr("Unlock with your master password once; after that, your fingerprint unlocks for 12 hours.")
+                        : qsTr("To unlock with your fingerprint, turn on quick unlock in Settings.")
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: Style.size.small
+                    color: Style.muted
+                    Layout.fillWidth: true
+                }
                 GButton {
                     objectName: "unlockQuick"
                     variant: "ghost"
                     iconName: "fingerprint"
-                    text: qsTr("Unlock with system sign-in")
+                    text: backend.fingerprint ? qsTr("Unlock with fingerprint") : qsTr("Unlock with system sign-in")
                     // O daemon só guarda a chave do desbloqueio rápido depois de uma
                     // senha mestra; antes disso o botão só daria erro.
                     visible: backend.quickUnlockAvailable

@@ -494,6 +494,9 @@ impl Daemon {
                     // nesta execução do daemon, e enquanto não expira.
                     "quick_unlock": s.quick.as_ref().is_some_and(|q| !q.expired(Instant::now())),
                     "last_sync_at": s.last_sync_at,
+                    // Digital pronta no polkit: a tela oferece "Destravar com a digital".
+                    "fingerprint": super::quick::fingerprint_ready(),
+                    "quick_unlock_enabled": s.quick_enabled,
                     // Relógio desviado do servidor: os códigos 2FA podem falhar.
                     "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
                         .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))

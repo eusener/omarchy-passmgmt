@@ -812,6 +812,28 @@ private slots:
         QVERIFY(!find("unlockQuick")->isVisible());
     }
 
+    // Digital cadastrada e pronta no polkit: o botão fala da digital, e antes da
+    // primeira senha mestra uma dica explica a ordem.
+    void unlockOffersTheFingerprint() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", false}};
+        });
+        QTRY_VERIFY(find("fingerprintHint") && find("fingerprintHint")->isVisible());
+        QVERIFY(find("fingerprintHint")->property("text").toString().contains("Settings"));
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", false},
+                                              {"quick_unlock_enabled", true}};
+        });
+        QTRY_VERIFY(find("fingerprintHint") && find("fingerprintHint")->property("text").toString().contains("master password once"));
+        QVERIFY(!find("unlockQuick")->isVisible());
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", true}};
+        });
+        QTRY_VERIFY(find("unlockQuick") && find("unlockQuick")->isVisible());
+        QCOMPARE(find("unlockQuick")->property("text").toString(), QString("Unlock with fingerprint"));
+        QVERIFY(!find("fingerprintHint")->isVisible());
+    }
+
     // O desbloqueio do mockup no recuo opaco (o com vidro sai no teste acima).
     void mockupUnlockOpaqueScene() {
         noGlass();

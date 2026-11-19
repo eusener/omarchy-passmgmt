@@ -123,6 +123,8 @@ void Backend::refreshStatus() {
         m_clockSkew = s.value("clock_skew").toInt();
         m_securityKey = s.value("security_key").toObject().toVariantMap();
         m_quickUnlock = s.value("quick_unlock").toBool();
+        m_fingerprint = s.value("fingerprint").toBool();
+        m_quickUnlockEnabled = s.value("quick_unlock_enabled").toBool();
         // A GUI aberta depois de uma sync em segundo plano não recebeu o evento.
         const qint64 lastSync = qint64(s.value("last_sync_at").toDouble());
         if (lastSync > m_lastSync) {
