@@ -167,6 +167,11 @@ impl OpenAccount {
             ("password", ItemData::WifiNetwork(w)) => Some(w.password.clone()),
             ("number", ItemData::Card(c)) => Some(c.number.clone()),
             ("cvv", ItemData::Card(c)) => Some(c.cvv.clone()),
+            ("cpf", ItemData::Identity(i)) => {
+                let mut i = i.clone();
+                i.migrate_document();
+                Some(i.cpf.clone()).filter(|c| !c.is_empty())
+            }
             ("public_key", ItemData::SshKey(k)) => Some(k.public_key.clone()),
             ("fingerprint", ItemData::SshKey(k)) => Some(k.fingerprint.clone()),
             _ => item

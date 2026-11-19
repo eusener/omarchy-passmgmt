@@ -650,6 +650,86 @@ private slots:
         QTRY_VERIFY(find("syncStatus")->property("text").toString().startsWith("Synced at"));
     }
 
+    // Cartão novo: número agrupado, bandeira detectada, prévia, CVV pela
+    // bandeira e aviso de número inválido que não impede salvar.
+    void cardFormGuidesTheInput() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["item.save"] = QJsonObject{{"vault_id", "v1"}, {"id", "c1"}};
+        });
+        QMetaObject::invokeMethod(find("itemDetail"), "startNew", Q_ARG(QVariant, QString("card")));
+        QTRY_VERIFY(find("cardFields") && find("cardFields")->isVisible());
+        auto input = [this](const char *name) { return find(name)->property("field").value<QQuickItem *>(); };
+        find("titleField")->forceActiveFocus();
+        type("Meu Visa");
+        input("edit_number")->forceActiveFocus();
+        type("4111111111111111");
+        QCOMPARE(input("edit_number")->property("text").toString(), QString("4111 1111 1111 1111"));
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Visa"));
+        QCOMPARE(find("previewBrand")->property("text").toString(), QString("Visa"));
+        QVERIFY(find("previewNumber")->property("text").toString().endsWith("1111"));
+        input("edit_expiry")->forceActiveFocus();
+        type("0830");
+        QCOMPARE(input("edit_expiry")->property("text").toString(), QString("08/30"));
+        input("edit_holder")->forceActiveFocus();
+        type("Ana Souza");
+        shot("card-edit");
+
+        // Amex: grupos 4-6-5 e código de 4 dígitos.
+        input("edit_number")->setProperty("text", "");
+        input("edit_number")->forceActiveFocus();
+        input("edit_number")->setProperty("text", "");
+        type("378282246310005");
+        QCOMPARE(input("edit_number")->property("text").toString(), QString("3782 822463 10005"));
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Amex"));
+        input("edit_cvv")->forceActiveFocus();
+        type("12345");
+        QCOMPARE(input("edit_cvv")->property("text").toString(), QString("1234"));
+
+        // Bandeira escolhida à mão não é sobrescrita pelo número.
+        const QVariantList brandPath{QString("data"), QString("brand")};
+        QMetaObject::invokeMethod(find("itemDetail"), "change", Q_ARG(QVariant, QVariant(brandPath)), Q_ARG(QVariant, QString("elo")));
+        input("edit_number")->forceActiveFocus();
+        input("edit_number")->setProperty("text", "");
+        type("4111111111111112");
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Elo"));
+        // Número inválido: aviso, e salvar continua possível.
+        QTRY_VERIFY(find("edit_numberWarning") && find("edit_numberWarning")->isVisible());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        const QJsonObject saved = lastParams("item.save").toObject().value("item").toObject().value("data").toObject();
+        QCOMPARE(saved.value("number").toString(), QString("4111111111111112"));
+        QCOMPARE(saved.value("expiry").toString(), QString("08/2030"));
+        QCOMPARE(saved.value("cvv").toString(), QString("1234"));
+    }
+
+    // Lendo um cartão: a prévia vem do daemon sem o número; vencido aparece.
+    void cardDetailShowsThePreview() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "c1"}, {"title", "Cartão antigo"}, {"kind", "card"}, {"detail", "Mastercard •••• 4444"}}};
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"card", QJsonObject{{"brand", "mastercard"}, {"last4", "4444"}, {"expired", true}}},
+                {"item", QJsonObject{{"id", "c1"}, {"title", "Cartão antigo"},
+                                     {"data", QJsonObject{{"type", "card"}, {"holder", "ANA SOUZA"}, {"number", "••••••"},
+                                                          {"expiry", "01/2020"}, {"cvv", "••••••"}, {"pin", ""}, {"brand", ""},
+                                                          {"kind", "debit"}, {"issuer", "Nubank"}}}}}};
+        });
+        m_backend->selectItem("v1", "c1");
+        QTRY_VERIFY(find("cardPreview") && find("cardPreview")->isVisible());
+        QCOMPARE(find("previewBrand")->property("text").toString(), QString("Mastercard"));
+        QVERIFY(find("previewNumber")->property("text").toString().endsWith("4444"));
+        QVERIFY(find("previewExpired")->isVisible());
+        QVERIFY(find("badge_expiry")->isVisible());
+        QCOMPARE(find("value_issuer")->property("text").toString(), QString("Nubank"));
+        QCOMPARE(find("value_kind")->property("text").toString(), QString("Debit"));
+        // Campos vazios não aparecem na leitura.
+        QVERIFY(!find("field_pin")->isVisible());
+        QVERIFY(!find("field_valid_from")->isVisible());
+        shot("card-read");
+    }
+
     void sidebarFiltersTheList() {
         open(mockupVault);
         auto *list = find("itemList");

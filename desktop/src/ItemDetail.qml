@@ -18,6 +18,8 @@ Item {
     readonly property var shown: editing ? draft : current
     readonly property var data_: shown.data || ({})
     readonly property bool dirty: editing && JSON.stringify(draft) !== JSON.stringify(current)
+    // Tipos com formulário próprio, fora da tabela `specs`.
+    readonly property bool ownForm: data_.type === "card"
     // Erro do segredo 2FA digitado ou colado; impede salvar.
     property string totpError: ""
     // Membro somente leitura do cofre do item: nada de edição.
@@ -437,9 +439,16 @@ Item {
                 }
 
                 // Campos do tipo (menos o site, que vai no segundo cartão) e o código 2FA.
+                CardFields {
+                    objectName: "cardFields"
+                    detail: root
+                    visible: root.data_.type === "card"
+                }
+
                 Card {
                     id: fieldsCard
-                    readonly property var fields: (root.specs[root.data_.type] || []).filter(f => f.key !== "url"
+                    // Cartão e identidade têm formulários próprios (CardFields, IdentityFields).
+                    readonly property var fields: (root.ownForm ? [] : root.specs[root.data_.type] || []).filter(f => f.key !== "url"
                         && (root.editing ? !f.readOnly || f.kind === "bool" : !f.editOnly))
                     visible: fields.length > 0 || totpRow.visible
                     Layout.fillWidth: true

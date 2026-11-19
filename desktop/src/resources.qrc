@@ -17,6 +17,8 @@
         <file alias="OnboardingView.qml">OnboardingView.qml</file>
         <file alias="VaultView.qml">VaultView.qml</file>
         <file alias="ItemDetail.qml">ItemDetail.qml</file>
+        <file alias="CardFields.qml">CardFields.qml</file>
+        <file alias="FormField.qml">FormField.qml</file>
         <file alias="GeneratorPopup.qml">GeneratorPopup.qml</file>
         <file alias="QuickAccess.qml">QuickAccess.qml</file>
         <file alias="PromptPanel.qml">PromptPanel.qml</file>
@@ -108,6 +110,8 @@
         <file alias="ui/FieldPair.qml">ui/FieldPair.qml</file>
         <file alias="ui/StatePicker.qml">ui/StatePicker.qml</file>
         <file alias="ui/CardPreview.qml">ui/CardPreview.qml</file>
+        <file alias="ui/FormLine.qml">ui/FormLine.qml</file>
+        <file alias="ui/FormSection.qml">ui/FormSection.qml</file>
         <file alias="ui/Avatar.qml">ui/Avatar.qml</file>
         <file alias="ui/Banner.qml">ui/Banner.qml</file>
         <file alias="ui/Card.qml">ui/Card.qml</file>

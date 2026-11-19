@@ -16,11 +16,11 @@
 
 - [x] 3.1 Criar `desktop/src/ui/Formats.js`, com as mesmas regras de 1.3, e `tests/qml/tst_formats.qml`, que lê `formats.json`. Verificação: o qmltestrunner passa com todos os vetores.
 - [x] 3.2 Criar `MaskedField`, `FieldPair` e `StatePicker`. Verificação: `tst_form_fields.qml` cobre a máscara aplicada ao digitar, o valor canônico, o aviso com `invalid` sem bloquear, a linha virando coluna abaixo da largura mínima e as 27 UFs.
-- [ ] 3.3 Criar `CardPreview`, com proporção ISO 7810, nome da bandeira, últimos 4 dígitos, nome, validade e etiqueta "Vencido". Verificação: teste de componente com um cartão vencido e outro em dia, e uma cena de GUI com captura.
+- [x] 3.3 Criar `CardPreview`, com proporção ISO 7810, nome da bandeira, últimos 4 dígitos, nome, validade e etiqueta "Vencido". Verificação: teste de componente com um cartão vencido e outro em dia, e uma cena de GUI com captura.
 
 ## 4. Desktop: formulários
 
-- [ ] 4.1 Criar `CardFields.qml` (leitura e edição) e ligá-lo em `ItemDetail.qml` no lugar da tabela `specs` para `card`. Inclui a bandeira detectada sem sobrescrever a escolhida à mão, o CVV com 3 ou 4 dígitos, o tipo segmentado e o banco. Verificação: um teste de GUI digita "4111111111111111" e vê o número agrupado, a bandeira Visa e a prévia com "•••• 1111"; um número com prefixo Amex mostra grupos 4-6-5 e CVV de 4 dígitos; um número inválido mostra o aviso e salva assim mesmo.
+- [x] 4.1 Criar `CardFields.qml` (leitura e edição) e ligá-lo em `ItemDetail.qml` no lugar da tabela `specs` para `card`. Inclui a bandeira detectada sem sobrescrever a escolhida à mão, o CVV com 3 ou 4 dígitos, o tipo segmentado e o banco. Verificação: um teste de GUI digita "4111111111111111" e vê o número agrupado, a bandeira Visa e a prévia com "•••• 1111"; um número com prefixo Amex mostra grupos 4-6-5 e CVV de 4 dígitos; um número inválido mostra o aviso e salva assim mesmo.
 - [ ] 4.2 Criar `IdentityFields.qml` com as seções Pessoal, Documentos e Endereço, as linhas lado a lado e, na leitura, sem seções ou campos vazios. Ligá-lo em `ItemDetail.qml`. Verificação: um teste de GUI cobre o CPF "52998224725" formatado sem aviso, um CPF inválido com aviso, a CNH vencida marcada e uma identidade só com nome e e-mail mostrando apenas a seção Pessoal.
 - [ ] 4.3 Atualizar o rascunho em branco por tipo em `backend.cpp` e os textos no catálogo pt-BR (`i18n_add.py`). Verificação: `tests/i18n_coverage.py` passa.
 - [ ] 4.4 Comparar as capturas do cartão e da identidade, na leitura e na edição, no vidro e no opaco, e ajustar o espaçamento aos tokens do `Style`. Verificação: as capturas das cenas de GUI revisadas, sem sobreposição nem corte em 1168×720.

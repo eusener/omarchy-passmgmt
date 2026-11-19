@@ -503,6 +503,7 @@ Item {
                     // Coluna 3: o item.
                     ItemDetail {
                         id: detail
+                        objectName: "itemDetail"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }
