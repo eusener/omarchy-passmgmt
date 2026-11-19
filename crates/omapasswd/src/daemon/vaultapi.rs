@@ -279,12 +279,14 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
         .collect();
     // Força da senha (0 a 4) para o medidor do detalhe, mesmo sem revelar.
     let strength = item_password(&item).map(|pw| super::watchtower::memo_strength(acc, &item, pw) as u8);
+    let password_length = item_password(&item).map(|pw| pw.chars().count());
     Ok(json!({
         "vault_id": vault,
         "item": full(&item, reveal),
         "pending": pending,
         "missing_attachments": missing,
         "strength": strength,
+        "password_length": password_length,
     }))
 }
 

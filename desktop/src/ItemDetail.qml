@@ -1,15 +1,14 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Detalhe do item, com edição no próprio painel e campos conforme o tipo.
 // Ctrl+Z / Ctrl+Shift+Z desfazem e refazem as alterações da edição atual. Na
 // leitura, os valores são texto selecionável: com uma seleção, Ctrl+C copia o
 // trecho selecionado, e não a senha.
-Rectangle {
+Item {
     id: root
-    color: "transparent"
     property bool editing: false
     property bool trashMode: false
     property var draft: ({})
@@ -23,6 +22,15 @@ Rectangle {
     property string totpError: ""
     // Membro somente leitura do cofre do item: nada de edição.
     readonly property bool readOnly: backend.vaultById(backend.selected.vault_id || "").permission === "read"
+    readonly property var vault: backend.vaultById(backend.selected.vault_id || "")
+    // O que a Watchtower apontou neste item ({} enquanto não carregou).
+    readonly property var problem: (backend.watchtower, root.current.id !== undefined
+        ? backend.watchtowerFor(backend.selected.vault_id || "", root.current.id) : ({}))
+    // Força da senha: a do daemon na leitura, a estimada ao digitar na edição.
+    readonly property int strengthScore: editing
+        ? (backend.draftStrength.score !== undefined ? backend.draftStrength.score : -1)
+        : (backend.selected.strength !== undefined && backend.selected.strength !== null ? backend.selected.strength : -1)
+    readonly property int strengthLength: editing ? (backend.draftStrength.length || 0) : (backend.selected.password_length || 0)
 
     // Campos de cada tipo. `copy` é o nome do campo para o daemon copiar;
     // `secret` esconde o valor até revelar; `kind` muda o controle de edição.
@@ -108,6 +116,29 @@ Rectangle {
         if (bytes >= 1024) return qsTr("%1 KB").arg(Math.round(bytes / 1024).toLocaleString(Qt.locale(), 'f', 0))
         return qsTr("%1 bytes").arg(bytes)
     }
+
+    // "há 2 dias": o tempo desde `ms`, para o rodapé.
+    function relativeTime(ms) {
+        if (!ms) return ""
+        const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000))
+        if (minutes < 1) return qsTr("just now")
+        if (minutes < 60) return qsTr("%n minute(s) ago", "", minutes)
+        const hours = Math.round(minutes / 60)
+        if (hours < 24) return qsTr("%n hour(s) ago", "", hours)
+        const days = Math.round(hours / 24)
+        if (days < 30) return qsTr("%n day(s) ago", "", days)
+        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+    }
+    function shortcutFor(copy) {
+        return copy === "password" ? "Ctrl C" : copy === "username" ? "Ctrl \u21e7 C" : copy === "totp" ? "Ctrl Alt C" : ""
+    }
+    function askStrength() {
+        const d = draft.data || {}
+        if (d.type === "login" || d.type === "wifi_network")
+            backend.strengthFor(d.password || "", [draft.title || "", d.username || ""])
+    }
+    onDraftChanged: if (editing) askStrength()
+    onEditingChanged: if (!editing) backend.strengthFor("")
 
     function startNew(kind) {
         trashMode = false
@@ -212,374 +243,565 @@ Rectangle {
         }
     }
 
-    Label {
+    Text {
         anchors.centerIn: parent
         visible: !root.editing && !root.trashMode && root.current.id === undefined
         text: qsTr("Select an item")
-        opacity: 0.4
+        font.pixelSize: Style.size.body
+        color: Style.faint
     }
 
     // Lixeira.
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 24
+        anchors.leftMargin: 30
+        anchors.rightMargin: 30
+        anchors.topMargin: 26
         visible: root.trashMode
-        Label { text: qsTr("Trash"); font.pixelSize: 22 }
-        Label { text: qsTr("Items stay here for 30 days."); opacity: 0.6 }
+        spacing: 6
+        Text { text: qsTr("Trash"); font.pixelSize: Style.size.title; font.weight: Font.DemiBold; color: Style.text }
+        Text { text: qsTr("Items stay here for 30 days."); font.pixelSize: Style.size.small; color: Style.muted; Layout.bottomMargin: 12 }
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: 2
+            clip: true
             model: backend.trash
-            delegate: RowLayout {
+            delegate: ItemRow {
+                required property var modelData
                 width: ListView.view.width
-                Label { text: modelData.title; Layout.fillWidth: true }
-                Button { text: qsTr("Restore"); flat: true; onClicked: backend.restoreFromTrash(modelData.vault_id, modelData.id) }
+                itemId: modelData.id
+                title: modelData.title || ""
+                subtitle: modelData.vault || ""
+                hoverEnabled: false
+                GButton {
+                    parent: contentItem
+                    text: qsTr("Restore")
+                    variant: "ghost"
+                    onClicked: backend.restoreFromTrash(modelData.vault_id, modelData.id)
+                }
             }
-            Label { anchors.centerIn: parent; visible: parent.count === 0; text: qsTr("The trash is empty."); opacity: 0.5 }
+            Text {
+                anchors.centerIn: parent
+                visible: parent.count === 0
+                text: qsTr("The trash is empty.")
+                font.pixelSize: Style.size.body
+                color: Style.faint
+            }
         }
     }
 
-    Flickable {
+    ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 24
+        spacing: 0
         visible: !root.trashMode && (root.editing || root.current.id !== undefined)
-        contentHeight: body.implicitHeight
-        clip: true
 
-        ColumnLayout {
-            id: body
-            width: parent.width
-            spacing: 14
+        Flickable {
+            id: flick
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentHeight: body.implicitHeight + 26 + 24
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: GScrollBar {}
 
-            RowLayout {
-                Layout.fillWidth: true
-                ToolButton {
-                    text: root.shown.favorite ? "★" : "☆"
-                    font.pixelSize: 20
-                    Material.foreground: root.shown.favorite ? theme.accent : "white"
-                    // Fora da edição só mostra; desabilitado, o Material o deixaria cinza.
-                    hoverEnabled: root.editing
-                    onClicked: if (root.editing) root.change(["favorite"], !root.draft.favorite)
-                    ToolTip.visible: hovered && root.editing
-                    ToolTip.text: qsTr("Favorite")
-                }
-                TextField {
-                    objectName: "titleField"
-                    visible: root.editing
-                    text: root.draft.title || ""
-                    placeholderText: qsTr("Title")
-                    font.pixelSize: 20
-                    Layout.fillWidth: true
-                    // Espaço para o rótulo flutuante, que o recorte do Flickable cortaria.
-                    Layout.topMargin: 8
-                    onTextEdited: root.change(["title"], text)
-                    Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
-                }
-                ColumnLayout {
-                    visible: !root.editing
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Label { text: root.current.title || ""; font.pixelSize: 24; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Label {
-                        readonly property var vault: backend.vaultById(backend.selected.vault_id || "")
-                        text: (root.kindNames[root.data_.type] || "")
-                            + (vault.shared === true ? "  · " + qsTr("shared vault %1").arg(vault.name) : "")
-                            + (root.readOnly ? "  · " + qsTr("read only") : "")
-                            + (backend.selected.pending ? "  · " + qsTr("waiting to sync") : "")
-                        opacity: 0.6
-                        font.pixelSize: 12
-                    }
-                }
-                Button {
-                    objectName: "editButton"
-                    visible: !root.editing
-                    enabled: !root.readOnly
-                    text: qsTr("Edit")
-                    onClicked: root.startEdit()
-                    ToolTip.visible: editHover.hovered && root.readOnly
-                    ToolTip.text: qsTr("You can only read this vault")
-                    // Desabilitado, o botão não recebe hover; o HoverHandler recebe.
-                    HoverHandler { id: editHover }
-                }
-                Button { visible: root.editing; text: qsTr("Cancel"); flat: true; onClicked: root.cancel() }
-                Button { visible: root.editing; text: qsTr("Save"); highlighted: true; onClicked: root.save() }
-            }
-
-            Label {
-                visible: root.current.conflict_resolved === true && !root.editing
-                text: qsTr("This item had a sync conflict. The other version is in the history.")
-                color: "#d9a441"
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-
-            Repeater {
-                model: root.specs[root.data_.type] || []
-                FieldRow {
-                    required property var modelData
-                    spec: modelData
-                    visible: root.editing ? !modelData.readOnly || modelData.kind === "bool" : !modelData.editOnly
-                }
-            }
-
-            // Cadastro do 2FA: ler o QR que o site mostra, da tela ou de uma imagem.
-            RowLayout {
-                visible: root.editing && root.data_.type === "login"
-                Layout.topMargin: -8
-                Button {
-                    objectName: "scanTotpScreen"
-                    text: qsTr("Read QR from screen")
-                    flat: true
-                    enabled: !backend.busy
-                    onClicked: backend.scanTotp("screen")
-                }
-                Button {
-                    objectName: "scanTotpFile"
-                    text: qsTr("Open QR image…")
-                    flat: true
-                    enabled: !backend.busy
-                    onClicked: backend.scanTotp("file")
-                }
-            }
-            Label {
-                objectName: "totpError"
-                visible: root.editing && root.totpError !== ""
-                text: root.totpError
-                color: "#e05555"
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-                Layout.topMargin: -10
-            }
-
-            // Código 2FA atual (o segredo só aparece na edição), com o tempo
-            // que resta num anel que esvazia até o próximo código.
-            FieldRow {
-                visible: !root.editing && backend.totpCode !== ""
-                spec: ({ key: "_totp", label: qsTr("2FA code"), copy: "totp", mono: true })
-                display: backend.totpCode.length > 6
-                    ? backend.totpCode.slice(0, 4) + " " + backend.totpCode.slice(4)
-                    : backend.totpCode.slice(0, 3) + " " + backend.totpCode.slice(3)
-                countdown: true
-            }
-
-            // Códigos de recuperação do 2FA.
             ColumnLayout {
-                id: recovery
-                readonly property var codes: root.data_.recovery_codes || []
-                readonly property int unused: codes.filter(c => !c.used).length
-                visible: root.data_.type === "login" && (root.editing || codes.length > 0)
-                Layout.fillWidth: true
-                spacing: 2
-                Label {
-                    objectName: "recoveryCount"
-                    text: root.editing || recovery.codes.length === 0
-                        ? qsTr("Recovery codes (one per line)")
-                        : qsTr("Recovery codes · %n of %1 left", "", recovery.unused).arg(recovery.codes.length)
-                    opacity: 0.6
-                    font.pixelSize: 12
-                }
-                TextArea {
-                    id: recoveryEdit
-                    objectName: "recoveryEdit"
-                    visible: root.editing
-                    // Sem ligação: o texto digitado fica como está (com a linha
-                    // em branco do Enter) enquanto a lista é atualizada.
-                    function load() { if (!activeFocus) text = recovery.codes.map(c => c.code).join("\n") }
-                    onVisibleChanged: if (visible) load()
-                    // Os códigos revelados chegam depois de abrir a edição; desfazer também muda a lista.
-                    Connections { target: root; function onDraftChanged() { recoveryEdit.load() } }
-                    font.family: "monospace"
-                    wrapMode: TextEdit.NoWrap
-                    Layout.fillWidth: true
-                    onTextChanged: if (activeFocus) root.change(["data", "recovery_codes"], root.parseRecoveryCodes(text, recovery.codes))
-                }
-                Repeater {
-                    model: root.editing ? [] : recovery.codes
-                    RowLayout {
-                        objectName: "recovery_" + index
-                        required property var modelData
-                        required property int index
-                        spacing: 4
-                        CheckBox {
-                            checked: modelData.used === true
-                            enabled: !root.readOnly
-                            onToggled: backend.markRecoveryCode(index, checked)
-                            ToolTip.visible: hovered
-                            ToolTip.text: checked ? qsTr("Used") : qsTr("Mark as used")
-                        }
-                        TextEdit {
-                            text: backend.revealed ? modelData.code : "••••••"
-                            readOnly: true
-                            selectByMouse: backend.revealed
-                            font.family: "monospace"
-                            font.pixelSize: 15
-                            font.strikeout: modelData.used === true
-                            color: "white"
-                            opacity: modelData.used === true ? 0.45 : 1
-                            selectionColor: theme.accent
-                            selectedTextColor: "black"
-                        }
-                    }
-                }
-                Button {
-                    visible: !root.editing && !backend.revealed && recovery.codes.length > 0
-                    text: qsTr("Reveal codes")
-                    flat: true
-                    onClicked: backend.reveal()
-                }
-            }
+                id: body
+                x: 30
+                y: 26
+                width: flick.width - 60
+                spacing: 18
 
-            Button {
-                objectName: "showWifiQr"
-                visible: !root.editing && root.data_.type === "wifi_network"
-                text: qsTr("Show QR code")
-                flat: true
-                onClicked: wifiQr.show(backend.selected.vault_id, root.current.id)
-            }
-            WifiQrDialog { id: wifiQr }
-
-            // Anexos: só fora da edição, porque anexar grava o item na hora.
-            ColumnLayout {
-                id: attachmentsBox
-                objectName: "attachments"
-                visible: !root.editing && root.current.id !== undefined
-                readonly property var list: root.current.attachments || []
-                readonly property var missing: backend.selected.missing_attachments || []
-                Layout.fillWidth: true
-                spacing: 4
-                Label {
-                    visible: attachmentsBox.list.length > 0
-                    text: qsTr("Attachments")
-                    opacity: 0.6
-                    font.pixelSize: 12
-                }
-                Repeater {
-                    model: attachmentsBox.list
-                    delegate: RowLayout {
-                        id: attRow
-                        required property var modelData
-                        required property int index
-                        readonly property bool absent: attachmentsBox.missing.indexOf(modelData.id) >= 0
-                        Layout.fillWidth: true
-                        Label { text: attRow.modelData.file_name; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                        Label {
-                            text: attRow.absent ? qsTr("not downloaded yet") : root.fileSize(attRow.modelData.size)
-                            color: attRow.absent ? "#d9a441" : "white"
-                            opacity: attRow.absent ? 1 : 0.6
-                            font.pixelSize: 12
-                        }
-                        Button {
-                            objectName: "saveAttachment_" + attRow.index
-                            text: qsTr("Save…")
-                            flat: true
-                            enabled: !attRow.absent
-                            onClicked: backend.saveAttachment(attRow.modelData.id, attRow.modelData.file_name)
-                        }
-                        Button {
-                            objectName: "removeAttachment_" + attRow.index
-                            visible: !root.readOnly
-                            text: qsTr("Remove")
-                            flat: true
-                            onClicked: { removeAttachmentDialog.attachment = attRow.modelData; removeAttachmentDialog.open() }
-                        }
-                    }
-                }
-                Button {
-                    objectName: "addAttachment"
-                    visible: !root.readOnly && !root.trashMode
-                    text: qsTr("Attach file…")
-                    flat: true
-                    enabled: !backend.busy
-                    onClicked: backend.addAttachment()
-                }
-            }
-
-            FieldRow {
-                spec: ({ key: "_notes", label: qsTr("Notes"), multiline: true })
-                display: root.shown.notes || ""
-                onEditedText: v => root.change(["notes"], v)
-            }
-            FieldRow {
-                spec: ({ key: "_tags", label: qsTr("Tags (comma separated)") })
-                display: (root.shown.tags || []).join(", ")
-                visible: root.editing || (root.current.tags || []).length > 0
-                onEditedText: v => root.change(["tags"], v.split(",").map(t => t.trim()).filter(t => t !== ""))
-            }
-
-            RowLayout {
-                visible: !root.editing
-                Button { text: qsTr("History"); flat: true; onClicked: backend.loadHistory() }
-                Item { Layout.fillWidth: true }
-                Button { visible: !root.readOnly; text: qsTr("Move to trash"); flat: true; Material.foreground: "#e05555"; onClicked: backend.deleteSelected() }
-            }
-            Repeater {
-                model: root.editing ? [] : backend.history
+                // Cabeçalho: avatar, título, tipo e cofre, ações.
                 RowLayout {
+                    spacing: 16
                     Layout.fillWidth: true
-                    Label {
-                        text: new Date(modelData.created_at).toLocaleString(Qt.locale(), Locale.ShortFormat) + (modelData.conflict ? "  · " + qsTr("conflict") : "")
-                        Layout.fillWidth: true
-                        opacity: 0.8
+                    Avatar {
+                        itemId: root.shown.id || ""
+                        title: root.shown.title || ""
+                        size: 54
+                        radius: 16
+                        fontSize: 22
+                        glow: Style.glass
                     }
-                    Button { visible: !root.readOnly; text: qsTr("Restore"); flat: true; onClicked: backend.restoreRevision(modelData.rev) }
+                    ColumnLayout {
+                        spacing: 3
+                        Layout.fillWidth: true
+                        GTextField {
+                            objectName: "titleField"
+                            visible: root.editing
+                            text: root.draft.title || ""
+                            placeholderText: qsTr("Title")
+                            font.pixelSize: 20
+                            Layout.fillWidth: true
+                            onTextEdited: root.change(["title"], text)
+                            Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
+                        }
+                        Text {
+                            visible: !root.editing
+                            text: root.current.title || ""
+                            font.pixelSize: Style.size.title
+                            font.weight: Font.DemiBold
+                            color: Style.text
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "itemSubtitle"
+                            text: [root.kindNames[root.data_.type] || "",
+                                   root.vault.name ? qsTr("vault %1").arg(root.vault.name) : "",
+                                   root.vault.shared === true ? qsTr("shared") : "",
+                                   root.readOnly ? qsTr("read only") : "",
+                                   backend.selected.pending && !root.editing ? qsTr("waiting to sync") : ""].filter(t => t !== "").join(" · ")
+                            font.pixelSize: Style.size.small
+                            color: Style.muted
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+                    IconButton {
+                        objectName: "favoriteToggle"
+                        visible: root.editing
+                        iconName: "star"
+                        checked: root.draft.favorite === true
+                        iconColor: checked ? Style.accent : Style.muted
+                        text: qsTr("Favorite")
+                        onClicked: root.change(["favorite"], !root.draft.favorite)
+                    }
+                    GButton {
+                        objectName: "editButton"
+                        visible: !root.editing
+                        enabled: !root.readOnly
+                        iconName: "pencil"
+                        text: qsTr("Edit")
+                        onClicked: root.startEdit()
+                        // Desabilitado, o botão não recebe hover; o HoverHandler recebe.
+                        HoverHandler { id: editHover }
+                        GToolTip { visible: editHover.hovered && root.readOnly; text: qsTr("You can only read this vault") }
+                    }
+                    IconButton {
+                        objectName: "moreActions"
+                        visible: !root.editing
+                        iconName: "ellipsis"
+                        iconSize: 18
+                        text: qsTr("More actions")
+                        onClicked: moreMenu.popup(this, width - moreMenu.width, height + 4)
+                        GMenu {
+                            id: moreMenu
+                            GMenuItem { objectName: "historyAction"; iconName: "clock"; text: qsTr("History"); onTriggered: backend.loadHistory() }
+                            GMenuItem {
+                                iconName: "qr-code"
+                                text: qsTr("Show QR code")
+                                visible: root.data_.type === "wifi_network"
+                                height: visible ? implicitHeight : 0
+                                onTriggered: wifiQr.show(backend.selected.vault_id, root.current.id)
+                            }
+                            GMenuItem {
+                                objectName: "attachFromMenu"
+                                iconName: "upload"
+                                text: qsTr("Attach file…")
+                                visible: !root.readOnly
+                                height: visible ? implicitHeight : 0
+                                enabled: !backend.busy
+                                onTriggered: backend.addAttachment()
+                            }
+                            GMenuSeparator { visible: !root.readOnly }
+                            GMenuItem {
+                                objectName: "trashAction"
+                                iconName: "trash"
+                                text: qsTr("Move to trash")
+                                visible: !root.readOnly
+                                height: visible ? implicitHeight : 0
+                                onTriggered: backend.deleteSelected()
+                            }
+                        }
+                    }
+                    GButton { objectName: "cancelEdit"; visible: root.editing; variant: "ghost"; text: qsTr("Cancel"); onClicked: root.cancel() }
+                    GButton { objectName: "saveEdit"; visible: root.editing; variant: "primary"; text: qsTr("Save"); onClicked: root.save() }
+                }
+
+                Banner {
+                    visible: root.current.conflict_resolved === true && !root.editing
+                    kind: "warn"
+                    text: qsTr("This item had a sync conflict. The other version is in the history.")
+                }
+
+                // Campos do tipo (menos o site, que vai no segundo cartão) e o código 2FA.
+                Card {
+                    id: fieldsCard
+                    readonly property var fields: (root.specs[root.data_.type] || []).filter(f => f.key !== "url"
+                        && (root.editing ? !f.readOnly || f.kind === "bool" : !f.editOnly))
+                    visible: fields.length > 0 || totpRow.visible
+                    Layout.fillWidth: true
+                    Repeater {
+                        model: fieldsCard.fields
+                        ColumnLayout {
+                            required property var modelData
+                            required property int index
+                            spacing: 0
+                            Layout.fillWidth: true
+                            Hairline { visible: index > 0; Layout.fillWidth: true }
+                            DetailField { spec: modelData }
+                        }
+                    }
+                    // Código 2FA atual (o segredo só aparece na edição), com o tempo
+                    // que resta num anel que esvazia até o próximo código.
+                    ColumnLayout {
+                        id: totpRow
+                        visible: !root.editing && backend.totpCode !== ""
+                        spacing: 0
+                        Layout.fillWidth: true
+                        Hairline { visible: fieldsCard.fields.length > 0; Layout.fillWidth: true }
+                        DetailField {
+                            spec: ({ key: "_totp", label: qsTr("2FA code"), copy: "totp", mono: true })
+                            display: backend.totpCode.length > 6
+                                ? backend.totpCode.slice(0, 4) + " " + backend.totpCode.slice(4)
+                                : backend.totpCode.slice(0, 3) + " " + backend.totpCode.slice(3)
+                            countdown: true
+                        }
+                    }
+                }
+
+                // Cadastro do 2FA: ler o QR que o site mostra, da tela ou de uma imagem.
+                RowLayout {
+                    visible: root.editing && root.data_.type === "login"
+                    spacing: 8
+                    Layout.topMargin: -8
+                    GButton {
+                        objectName: "scanTotpScreen"
+                        variant: "ghost"
+                        iconName: "scan-line"
+                        text: qsTr("Read QR from screen")
+                        enabled: !backend.busy
+                        onClicked: backend.scanTotp("screen")
+                    }
+                    GButton {
+                        objectName: "scanTotpFile"
+                        variant: "ghost"
+                        iconName: "qr-code"
+                        text: qsTr("Open QR image…")
+                        enabled: !backend.busy
+                        onClicked: backend.scanTotp("file")
+                    }
+                }
+                Text {
+                    objectName: "totpError"
+                    visible: root.editing && root.totpError !== ""
+                    text: root.totpError
+                    font.pixelSize: Style.size.small
+                    color: Style.danger
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    Layout.topMargin: -10
+                }
+
+                // Site, notas e etiquetas.
+                Card {
+                    id: extraCard
+                    readonly property bool hasUrl: root.data_.type === "login" && (root.editing || root.valueOf({ key: "url" }) !== "")
+                    readonly property bool hasNotes: root.editing || (root.shown.notes || "") !== ""
+                    readonly property bool hasTags: root.editing || (root.current.tags || []).length > 0
+                    visible: hasUrl || hasNotes || hasTags
+                    Layout.fillWidth: true
+                    DetailField {
+                        visible: extraCard.hasUrl
+                        spec: (root.specs.login || []).find(f => f.key === "url") || ({})
+                    }
+                    Hairline { visible: extraCard.hasUrl && extraCard.hasNotes; Layout.fillWidth: true }
+                    DetailField {
+                        visible: extraCard.hasNotes
+                        spec: ({ key: "_notes", label: qsTr("Notes"), multiline: true })
+                        display: root.shown.notes || ""
+                        onEditedText: v => root.change(["notes"], v)
+                    }
+                    Hairline { visible: extraCard.hasTags && (extraCard.hasUrl || extraCard.hasNotes); Layout.fillWidth: true }
+                    // Etiquetas na mesma linha do rótulo, como no mockup.
+                    Item {
+                        objectName: "tagsRow"
+                        visible: extraCard.hasTags && !root.editing
+                        Layout.fillWidth: true
+                        implicitHeight: tagsFlow.implicitHeight + 24
+                        RowLayout {
+                            id: tagsFlow
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            spacing: 6
+                            Text {
+                                text: qsTr("Tags")
+                                font.pixelSize: Style.size.small
+                                color: Style.faint
+                                Layout.rightMargin: 6
+                            }
+                            Flow {
+                                spacing: 6
+                                Layout.fillWidth: true
+                                Repeater {
+                                    model: root.current.tags || []
+                                    Tag { required property var modelData; text: modelData }
+                                }
+                            }
+                        }
+                    }
+                    DetailField {
+                        visible: extraCard.hasTags && root.editing
+                        spec: ({ key: "_tags", label: qsTr("Tags (comma separated)") })
+                        display: (root.shown.tags || []).join(", ")
+                        onEditedText: v => root.change(["tags"], v.split(",").map(t => t.trim()).filter(t => t !== ""))
+                    }
+                }
+
+                // O que a Watchtower achou neste item.
+                Banner {
+                    id: watchtowerBanner
+                    objectName: "watchtowerBanner"
+                    readonly property string problemKind: root.problem.kind || ""
+                    visible: !root.editing && problemKind !== "" && problemKind !== "ignored"
+                    kind: problemKind === "none" ? "ok" : problemKind === "breached" ? "danger" : "warn"
+                    text: problemKind === "none" ? qsTr("No problems found by Watchtower.")
+                        : problemKind === "breached" ? qsTr("This password appears in %n known data breach(es). Change it.", "", root.problem.count || 1)
+                        : problemKind === "reused" ? qsTr("This password is also used in %n other item(s).", "", root.problem.others || 1)
+                        : problemKind === "weak" ? qsTr("This password is weak and easy to guess.")
+                        : problemKind === "no_2fa" ? qsTr("This site offers two-factor authentication, and this login doesn't use it.")
+                        : ""
+                    actions: GButton {
+                        objectName: "watchtowerBannerFix"
+                        visible: watchtowerBanner.problemKind !== "none" && !root.readOnly
+                        text: qsTr("Fix")
+                        onClicked: root.startEdit()
+                    }
+                }
+
+                // Códigos de recuperação do 2FA.
+                Card {
+                    id: recovery
+                    readonly property var codes: root.data_.recovery_codes || []
+                    readonly property int unused: codes.filter(c => !c.used).length
+                    visible: root.data_.type === "login" && (root.editing || codes.length > 0)
+                    Layout.fillWidth: true
+                    FieldRow {
+                        label: ""
+                        Text {
+                            objectName: "recoveryCount"
+                            text: root.editing || recovery.codes.length === 0
+                                ? qsTr("Recovery codes (one per line)")
+                                : qsTr("Recovery codes · %n of %1 left", "", recovery.unused).arg(recovery.codes.length)
+                            font.pixelSize: Style.size.small
+                            color: Style.faint
+                        }
+                        GTextArea {
+                            id: recoveryEdit
+                            objectName: "recoveryEdit"
+                            visible: root.editing
+                            mono: true
+                            wrapMode: TextEdit.NoWrap
+                            Layout.fillWidth: true
+                            // Sem ligação: o texto digitado fica como está (com a linha
+                            // em branco do Enter) enquanto a lista é atualizada.
+                            function load() { if (!activeFocus) text = recovery.codes.map(c => c.code).join("\n") }
+                            onVisibleChanged: if (visible) load()
+                            // Os códigos revelados chegam depois de abrir a edição; desfazer também muda a lista.
+                            Connections { target: root; function onDraftChanged() { recoveryEdit.load() } }
+                            onTextChanged: if (activeFocus) root.change(["data", "recovery_codes"], root.parseRecoveryCodes(text, recovery.codes))
+                        }
+                        Repeater {
+                            model: root.editing ? [] : recovery.codes
+                            RowLayout {
+                                objectName: "recovery_" + index
+                                required property var modelData
+                                required property int index
+                                spacing: 6
+                                GCheckBox {
+                                    id: usedBox
+                                    checked: modelData.used === true
+                                    enabled: !root.readOnly
+                                    onToggled: backend.markRecoveryCode(index, checked)
+                                    HoverHandler { id: usedHover }
+                                    GToolTip { visible: usedHover.hovered; text: usedBox.checked ? qsTr("Used") : qsTr("Mark as used") }
+                                }
+                                TextEdit {
+                                    text: backend.revealed ? modelData.code : "••••••"
+                                    readOnly: true
+                                    selectByMouse: backend.revealed
+                                    font.family: Style.mono
+                                    font.pixelSize: Style.size.strong
+                                    font.strikeout: modelData.used === true
+                                    color: Style.text
+                                    opacity: modelData.used === true ? 0.45 : 1
+                                    selectionColor: Style.accent
+                                    selectedTextColor: Style.accentFg
+                                }
+                            }
+                        }
+                        GButton {
+                            visible: !root.editing && !backend.revealed && recovery.codes.length > 0
+                            variant: "ghost"
+                            iconName: "eye"
+                            text: qsTr("Reveal codes")
+                            onClicked: backend.reveal()
+                        }
+                    }
+                }
+
+                GButton {
+                    objectName: "showWifiQr"
+                    visible: !root.editing && root.data_.type === "wifi_network"
+                    variant: "secondary"
+                    iconName: "qr-code"
+                    text: qsTr("Show QR code")
+                    onClicked: wifiQr.show(backend.selected.vault_id, root.current.id)
+                }
+                WifiQrDialog { id: wifiQr }
+
+                // Anexos: só fora da edição, porque anexar grava o item na hora.
+                Card {
+                    id: attachmentsBox
+                    objectName: "attachments"
+                    visible: !root.editing && root.current.id !== undefined && list.length > 0
+                    readonly property var list: root.current.attachments || []
+                    readonly property var missing: backend.selected.missing_attachments || []
+                    Layout.fillWidth: true
+                    FieldRow {
+                        label: qsTr("Attachments")
+                        Repeater {
+                            model: attachmentsBox.list
+                            delegate: RowLayout {
+                                id: attRow
+                                required property var modelData
+                                required property int index
+                                readonly property bool absent: attachmentsBox.missing.indexOf(modelData.id) >= 0
+                                spacing: 8
+                                Layout.fillWidth: true
+                                Icon { name: "file-text" }
+                                Text {
+                                    text: attRow.modelData.file_name
+                                    font.pixelSize: Style.size.strong
+                                    color: Style.text
+                                    elide: Text.ElideMiddle
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: attRow.absent ? qsTr("not downloaded yet") : root.fileSize(attRow.modelData.size)
+                                    font.pixelSize: Style.size.small
+                                    color: attRow.absent ? Style.warn : Style.muted
+                                }
+                                IconButton {
+                                    objectName: "saveAttachment_" + attRow.index
+                                    iconName: "download"
+                                    text: qsTr("Save…")
+                                    enabled: !attRow.absent
+                                    onClicked: backend.saveAttachment(attRow.modelData.id, attRow.modelData.file_name)
+                                }
+                                IconButton {
+                                    objectName: "removeAttachment_" + attRow.index
+                                    visible: !root.readOnly
+                                    iconName: "trash"
+                                    text: qsTr("Remove")
+                                    onClicked: { removeAttachmentDialog.attachment = attRow.modelData; removeAttachmentDialog.open() }
+                                }
+                            }
+                        }
+                        GButton {
+                            objectName: "addAttachment"
+                            visible: !root.readOnly && !root.trashMode
+                            variant: "ghost"
+                            iconName: "plus"
+                            text: qsTr("Attach file…")
+                            enabled: !backend.busy
+                            onClicked: backend.addAttachment()
+                        }
+                    }
+                }
+
+                // Histórico de versões (aberto pelo menu do item).
+                Card {
+                    visible: !root.editing && backend.history.length > 0
+                    Layout.fillWidth: true
+                    FieldRow {
+                        label: qsTr("History")
+                        Repeater {
+                            model: root.editing ? [] : backend.history
+                            RowLayout {
+                                required property var modelData
+                                spacing: 8
+                                Layout.fillWidth: true
+                                Text {
+                                    text: new Date(modelData.created_at).toLocaleString(Qt.locale(), Locale.ShortFormat) + (modelData.conflict ? "  · " + qsTr("conflict") : "")
+                                    font.pixelSize: Style.size.body
+                                    color: Style.text
+                                    Layout.fillWidth: true
+                                }
+                                GButton { visible: !root.readOnly; variant: "ghost"; text: qsTr("Restore"); onClicked: backend.restoreRevision(modelData.rev) }
+                            }
+                        }
+                    }
                 }
             }
         }
+
+        FooterBar {
+            visible: !root.editing && root.current.id !== undefined
+            Layout.fillWidth: true
+            Text {
+                objectName: "modifiedAt"
+                text: root.current.updated_at ? qsTr("Modified %1").arg(root.relativeTime(root.current.updated_at)) : ""
+                font.pixelSize: Style.size.small
+                color: Style.muted
+                Layout.fillWidth: true
+            }
+            ShortcutHint { keys: "?"; text: qsTr("shortcuts") }
+            ShortcutHint { keys: "Ctrl L"; text: qsTr("lock") }
+        }
     }
 
-    ThemedDialog {
+    GDialog {
         id: removeAttachmentDialog
         objectName: "removeAttachmentDialog"
         property var attachment: ({})
         title: qsTr("Remove %1?").arg(attachment.file_name || "")
-        ColumnLayout {
-            anchors.fill: parent
-            Label {
-                text: qsTr("The attachment leaves this item on all devices. The previous version of the item, in its history, still has it.")
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
+        contentItem: Text {
+            text: qsTr("The attachment leaves this item on all devices. The previous version of the item, in its history, still has it.")
+            font.pixelSize: Style.size.body
+            color: Style.muted
+            wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
-            background: null
-            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+        footer: GDialogButtonBox {
+            GButton { variant: "ghost"; text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "removeAttachmentConfirm"
+                variant: "primary"
                 text: qsTr("Remove")
-                highlighted: true
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
         onAccepted: backend.removeAttachment(attachment.id)
     }
 
-    ThemedDialog {
+    GDialog {
         id: breachDialog
         objectName: "breachDialog"
         property int count: 0
         title: qsTr("This password has been leaked")
-        ColumnLayout {
-            anchors.fill: parent
-            Label {
-                text: qsTr("It appears %Ln time(s) in known data breaches, so attackers try it first. Generate a new password instead?", "", breachDialog.count)
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
+        contentItem: Text {
+            text: qsTr("It appears %Ln time(s) in known data breaches, so attackers try it first. Generate a new password instead?", "", breachDialog.count)
+            font.pixelSize: Style.size.body
+            color: Style.muted
+            wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
-            background: null
+        footer: GDialogButtonBox {
             // Fechar com Esc volta à edição; salvar com a senha vazada é uma escolha explícita.
-            Button {
+            GButton {
                 objectName: "breachSaveAnyway"
+                variant: "ghost"
                 text: qsTr("Save anyway")
-                flat: true
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: { breachDialog.close(); root.finishSave() }
             }
-            Button {
+            GButton {
                 objectName: "breachGenerate"
+                variant: "primary"
                 text: qsTr("Generate new password")
-                highlighted: true
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
@@ -597,158 +819,155 @@ Rectangle {
         onAccepted: value => root.setValue(target, value)
     }
 
-    Dialog {
+    GDialog {
         id: quitDialog
         objectName: "quitDialog"
-        anchors.centerIn: parent
         title: qsTr("Discard changes?")
         standardButtons: Dialog.Discard | Dialog.Cancel
-        modal: true
-        Overlay.modal: Rectangle { color: "#99000000" }
         onDiscarded: Qt.quit()
     }
-    Dialog {
+    GDialog {
         id: discardDialog
-        anchors.centerIn: parent
         title: qsTr("Discard changes?")
         standardButtons: Dialog.Discard | Dialog.Cancel
-        modal: true
-        Overlay.modal: Rectangle { color: "#99000000" }
         onDiscarded: { root.editing = false; close() }
     }
 
-    // Uma linha de campo: rótulo, valor (ou controle de edição) e copiar.
-    component FieldRow: ColumnLayout {
+    // Uma linha de campo: rótulo, valor (ou controle de edição), atalho e ações.
+    component DetailField: FieldRow {
         id: field
         property var spec: ({})
         // Para campos fora de `data` (notas, tags, código 2FA).
         property var display: undefined
-        property string extraText: ""
         // Anel com o tempo restante do código 2FA.
         property bool countdown: false
         signal editedText(string v)
         readonly property var value: display !== undefined ? display : root.valueOf(spec)
         readonly property bool masked: spec.secret === true && !backend.revealed
-        Layout.fillWidth: true
-        spacing: 2
+        readonly property bool isPassword: spec.key === "password"
 
         function edit(v) { if (display !== undefined) editedText(v); else root.setValue(spec, v) }
 
-        Label { text: field.spec.label || ""; opacity: 0.6; font.pixelSize: 12; visible: field.spec.kind !== "bool" }
-        RowLayout {
+        label: spec.kind === "bool" ? "" : (spec.label || "")
+        shortcut: root.editing || value === "" ? "" : root.shortcutFor(spec.copy || "")
+
+        GTextField {
+            objectName: "edit_" + (field.spec.key || "")
+            visible: root.editing && !field.spec.multiline && !field.spec.kind && !field.spec.readOnly
+            text: String(field.value)
+            // Digitar desfaz a ligação de `text`; valores que chegam de fora
+            // (QR lido, senha gerada, desfazer) ainda precisam aparecer.
+            readonly property string bound: String(field.value)
+            onBoundChanged: if (!activeFocus && text !== bound) text = bound
+            echoMode: field.masked ? TextInput.Password : TextInput.Normal
+            mono: field.spec.mono === true || field.spec.secret === true
             Layout.fillWidth: true
-            TextField {
-                objectName: "edit_" + (field.spec.key || "")
-                visible: root.editing && !field.spec.multiline && !field.spec.kind && !field.spec.readOnly
-                text: String(field.value)
-                // Digitar desfaz a ligação de `text`; valores que chegam de fora
-                // (QR lido, senha gerada, desfazer) ainda precisam aparecer.
-                readonly property string bound: String(field.value)
-                onBoundChanged: if (!activeFocus && text !== bound) text = bound
-                echoMode: field.masked ? TextInput.Password : TextInput.Normal
-                font.family: field.spec.mono ? "monospace" : Qt.application.font.family
-                Layout.fillWidth: true
-                onTextEdited: field.edit(text)
-            }
-            TextArea {
-                visible: root.editing && field.spec.multiline === true
-                text: String(field.value)
-                Layout.fillWidth: true
-                wrapMode: TextEdit.Wrap
-                onTextChanged: if (activeFocus) field.edit(text)
-            }
-            ComboBox {
-                visible: field.spec.kind === "choice"
-                enabled: root.editing
-                model: (field.spec.choices || []).map(c => c[1])
-                currentIndex: (field.spec.choices || []).findIndex(c => c[0] === field.value)
-                onActivated: i => root.setValue(field.spec, field.spec.choices[i][0])
-            }
-            CheckBox {
-                visible: field.spec.kind === "bool"
-                enabled: root.editing
-                text: field.spec.label || ""
-                checked: field.value === true
-                onToggled: root.setValue(field.spec, checked)
-            }
-            // Leitura: texto selecionável (Ctrl+C copia a seleção).
-            TextEdit {
-                objectName: "value_" + (field.spec.key || "")
-                visible: !field.spec.kind && (!root.editing || field.spec.readOnly === true)
-                text: field.value === "" ? "—" : field.masked ? "••••••••" : String(field.value)
-                readOnly: true
-                selectByMouse: !field.masked
-                selectByKeyboard: !field.masked
-                color: "white"
-                selectionColor: theme.accent
-                selectedTextColor: "black"
-                font.family: field.spec.mono || field.spec.secret ? "monospace" : Qt.application.font.family
-                font.pixelSize: 15
-                wrapMode: TextEdit.WrapAnywhere
-                Layout.fillWidth: true
-                activeFocusOnTab: true
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: field.masked
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.reveal()
-                }
-            }
-            Label { visible: field.extraText !== ""; text: field.extraText; opacity: 0.6 }
-            Item {
-                objectName: "totpCountdown"
-                visible: field.countdown
-                implicitWidth: 28
-                implicitHeight: 28
-                readonly property real fraction: backend.totpPeriod > 0 ? backend.totpRemaining / backend.totpPeriod : 0
-                // Nos últimos 5 segundos o anel fica vermelho: melhor esperar o próximo.
-                readonly property color tint: backend.totpRemaining <= 5 ? "#e05555" : theme.accent
-                onFractionChanged: ring.requestPaint()
-                onTintChanged: ring.requestPaint()
-                Canvas {
-                    id: ring
-                    anchors.fill: parent
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.reset()
-                        const r = width / 2 - 2
-                        ctx.lineWidth = 3
-                        ctx.strokeStyle = "#33ffffff"
-                        ctx.beginPath(); ctx.arc(width / 2, height / 2, r, 0, 2 * Math.PI); ctx.stroke()
-                        ctx.strokeStyle = parent.tint
-                        ctx.beginPath()
-                        ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * parent.fraction)
-                        ctx.stroke()
-                    }
-                }
-                Label {
-                    anchors.centerIn: parent
-                    text: backend.totpRemaining
-                    font.pixelSize: 10
-                    color: parent.tint
-                }
-                ToolTip.visible: countdownHover.hovered
-                ToolTip.text: qsTr("%n seconds until the next code", "", backend.totpRemaining)
-                HoverHandler { id: countdownHover }
-            }
-            Button {
-                visible: root.editing && field.spec.generate === true
-                text: qsTr("Generate")
-                flat: true
-                onClicked: { generator.target = field.spec; generator.open() }
-            }
-            Button {
-                visible: !root.editing && field.spec.secret === true && field.value !== ""
-                text: backend.revealed ? qsTr("Hide") : qsTr("Reveal")
-                flat: true
-                onClicked: backend.revealed ? backend.selectItem(backend.selected.vault_id, root.current.id) : backend.reveal()
-            }
-            Button {
-                visible: !root.editing && (field.spec.copy || "") !== "" && field.value !== ""
-                text: qsTr("Copy")
-                flat: true
-                onClicked: backend.copy(field.spec.copy)
+            onTextEdited: field.edit(text)
+        }
+        GTextArea {
+            visible: root.editing && field.spec.multiline === true
+            text: String(field.value)
+            Layout.fillWidth: true
+            onTextChanged: if (activeFocus) field.edit(text)
+        }
+        GComboBox {
+            visible: field.spec.kind === "choice"
+            enabled: root.editing
+            model: (field.spec.choices || []).map(c => c[1])
+            currentIndex: (field.spec.choices || []).findIndex(c => c[0] === field.value)
+            onActivated: i => root.setValue(field.spec, field.spec.choices[i][0])
+        }
+        GCheckBox {
+            visible: field.spec.kind === "bool"
+            enabled: root.editing
+            text: field.spec.label || ""
+            checked: field.value === true
+            onToggled: root.setValue(field.spec, checked)
+        }
+        // Leitura: texto selecionável (Ctrl+C copia a seleção).
+        TextEdit {
+            objectName: "value_" + (field.spec.key || "")
+            readonly property bool isUrl: field.spec.key === "url"
+            readonly property bool isCode: field.spec.key === "_totp"
+            visible: !field.spec.kind && (!root.editing || field.spec.readOnly === true)
+            text: field.value === "" ? "—"
+                : field.masked ? "••••••••••••••••"
+                : isUrl ? String(field.value).replace(/^https?:\/\//, "").replace(/\/$/, "")
+                : String(field.value)
+            readOnly: true
+            selectByMouse: !field.masked
+            selectByKeyboard: !field.masked
+            color: isCode || isUrl ? Style.accent : Style.text
+            selectionColor: Style.accent
+            selectedTextColor: Style.accentFg
+            font.family: field.spec.mono || field.spec.secret ? Style.mono : Style.sans
+            font.pixelSize: isCode ? Style.size.code : Style.size.strong
+            font.weight: isCode ? Font.Medium : Font.Normal
+            font.letterSpacing: field.masked ? 1.96 : isCode ? 1 : 0
+            wrapMode: TextEdit.WrapAnywhere
+            Layout.fillWidth: true
+            activeFocusOnTab: true
+            MouseArea {
+                anchors.fill: parent
+                enabled: field.masked
+                cursorShape: Qt.PointingHandCursor
+                onClicked: backend.reveal()
             }
         }
+        StrengthMeter {
+            objectName: field.isPassword ? "strengthMeter" : ""
+            visible: field.isPassword && root.strengthScore >= 0 && (root.editing || field.value !== "")
+            score: root.strengthScore
+            length: root.strengthLength
+        }
+
+        extras: [
+            RowLayout {
+                objectName: field.countdown ? "totpCountdown" : ""
+                visible: field.countdown
+                spacing: 8
+                TotpRing {
+                    remaining: backend.totpRemaining
+                    period: backend.totpPeriod
+                }
+                Text {
+                    text: qsTr("%1s").arg(backend.totpRemaining)
+                    font.pixelSize: Style.size.small
+                    color: backend.totpRemaining <= 5 ? Style.danger : Style.muted
+                    Layout.preferredWidth: 22
+                }
+                HoverHandler { id: countdownHover }
+                GToolTip { visible: countdownHover.hovered; text: qsTr("%n seconds until the next code", "", backend.totpRemaining) }
+            },
+            GButton {
+                visible: root.editing && field.spec.generate === true
+                variant: "ghost"
+                iconName: "dices"
+                text: qsTr("Generate")
+                onClicked: { generator.target = field.spec; generator.open() }
+            },
+            IconButton {
+                objectName: "reveal_" + (field.spec.key || "")
+                visible: !root.editing && field.spec.secret === true && field.value !== ""
+                iconName: backend.revealed ? "eye-off" : "eye"
+                text: backend.revealed ? qsTr("Hide") : qsTr("Reveal")
+                onClicked: backend.revealed ? backend.selectItem(backend.selected.vault_id, root.current.id) : backend.reveal()
+            }
+        ]
+        actions: [
+            IconButton {
+                objectName: "copy_" + (field.spec.key || "")
+                visible: !root.editing && (field.spec.copy || "") !== "" && field.value !== ""
+                iconName: "copy"
+                text: qsTr("Copy")
+                onClicked: backend.copy(field.spec.copy)
+            },
+            IconButton {
+                visible: !root.editing && field.spec.key === "url" && field.value !== ""
+                iconName: "external-link"
+                text: qsTr("Open website")
+                onClicked: Qt.openUrlExternally(/^https?:\/\//.test(field.value) ? field.value : "https://" + field.value)
+            }
+        ]
     }
 }

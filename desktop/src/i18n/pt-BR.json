@@ -16,6 +16,7 @@
     "many": "%1: último backup %2 · %n cópias · última verificação %3",
     "other": "%1: último backup %2 · %n cópias · última verificação %3"
   },
+  "%1s": "%1s",
   "%n already configured": {
     "one": "%n já configurada",
     "many": "%n já configuradas",
@@ -41,6 +42,16 @@
     "many": "%n configuradas",
     "other": "%n configuradas"
   },
+  "%n day(s) ago": {
+    "one": "há %n dia",
+    "many": "há %n de dias",
+    "other": "há %n dias"
+  },
+  "%n hour(s) ago": {
+    "one": "há %n hora",
+    "many": "há %n de horas",
+    "other": "há %n horas"
+  },
   "%n item(s) already exist in this vault (same title, website and username):": {
     "one": "%n item já existe neste cofre (mesmo título, site e usuário):",
     "many": "%n itens já existem neste cofre (mesmo título, site e usuário):",
@@ -50,6 +61,11 @@
     "one": "%n item será importado:",
     "many": "%n itens serão importados:",
     "other": "%n itens serão importados:"
+  },
+  "%n minute(s) ago": {
+    "one": "há %n minuto",
+    "many": "há %n de minutos",
+    "other": "há %n minutos"
   },
   "%n minutes": {
     "one": "%n minuto",
@@ -308,6 +324,8 @@
   "Match the columns": "Associe as colunas",
   "Members": "Membros",
   "Merge into the existing items": "Mesclar com os itens existentes",
+  "Modified %1": "Modificado %1",
+  "More actions": "Mais ações",
   "Move to trash": "Mover para a lixeira",
   "Name (e.g. Notebook, GitHub)": "Nome (por exemplo, Notebook, GitHub)",
   "Name (e.g. blue YubiKey)": "Nome (por exemplo, YubiKey azul)",
@@ -327,6 +345,7 @@
   "No backup has been tested in 90 days. Verify the latest one to be sure it can be restored.": "Faz 90 dias que nenhum backup é testado. Verifique o mais recente para ter certeza de que ele pode ser restaurado.",
   "No favorites yet. Mark an item with the star while editing it.": "Nenhum favorito ainda. Marque um item com a estrela ao editá-lo.",
   "No items yet. Press Ctrl+N to add one.": "Nenhum item ainda. Pressione Ctrl+N para adicionar.",
+  "No problems found by Watchtower.": "Nenhum problema encontrado pela Watchtower.",
   "No problems found.": "Nenhum problema encontrado.",
   "No supported network manager was found. omapasswd works with NetworkManager and iwd; start one of them to back up or restore networks.": "Nenhum gerenciador de rede suportado foi encontrado. O omapasswd funciona com o NetworkManager e o iwd; inicie um deles para fazer backup ou restaurar redes.",
   "Not checked for breaches yet.": "Ainda não conferidas nos vazamentos.",
@@ -349,6 +368,7 @@
   "Open": "Aberta",
   "Open QR code image": "Abrir imagem do QR code",
   "Open QR image…": "Abrir imagem do QR…",
+  "Open website": "Abrir o site",
   "OpenSSH private key": "Chave privada OpenSSH",
   "Or import an existing key": "Ou importar uma chave existente",
   "Or paste the pairing code": "Ou cole o código de pareamento",
@@ -556,7 +576,19 @@
   "This is an automatic backup. Enter the master password and the Secret Key from the Emergency Kit of the account it came from. Its items are added to this account.": "Este é um backup automático. Digite a senha mestra e a Secret Key do Emergency Kit da conta de onde ele veio. Os itens dele entram nesta conta.",
   "This is your only device, so there is nothing to compare with yet. Add another device to detect a misbehaving server.": "Este é o seu único dispositivo, então ainda não há com o que comparar. Adicione outro dispositivo para detectar um servidor que se comporta mal.",
   "This item had a sync conflict. The other version is in the history.": "Este item teve um conflito de sincronização. A outra versão está no histórico.",
+  "This password appears in %n known data breach(es). Change it.": {
+    "one": "Esta senha aparece em %n vazamento conhecido. Troque-a.",
+    "many": "Esta senha aparece em %n de vazamentos conhecidos. Troque-a.",
+    "other": "Esta senha aparece em %n vazamentos conhecidos. Troque-a."
+  },
   "This password has been leaked": "Esta senha já vazou",
+  "This password is also used in %n other item(s).": {
+    "one": "Esta senha também é usada em mais %n item.",
+    "many": "Esta senha também é usada em mais %n de itens.",
+    "other": "Esta senha também é usada em mais %n itens."
+  },
+  "This password is weak and easy to guess.": "Esta senha é fraca e fácil de adivinhar.",
+  "This site offers two-factor authentication, and this login doesn't use it.": "Este site oferece verificação em duas etapas, e este login não a usa.",
   "Title": "Título",
   "Tools": "Ferramentas",
   "Touch the key when it blinks…": "Toque na chave quando ela piscar…",
@@ -630,7 +662,9 @@
   "conflict": "conflito",
   "copying passwords": "copiar senhas",
   "data": "dados",
+  "just now": "agora há pouco",
   "libfido2 is missing, so security keys can't be used. Install the libfido2 package.": "Falta a libfido2, então as chaves de segurança não funcionam. Instale o pacote libfido2.",
+  "lock": "travar",
   "locking with the screen": "travar junto com a tela",
   "never": "nunca",
   "not downloaded yet": "ainda não baixado",
@@ -639,10 +673,13 @@
   "omapasswd needs your confirmation": "O omapasswd precisa da sua confirmação",
   "quick unlock": "o desbloqueio rápido",
   "read only": "somente leitura",
+  "shared": "compartilhado",
   "shared vault %1": "cofre compartilhado %1",
+  "shortcuts": "atalhos",
   "starting": "iniciando",
   "systemctl exited with code %1": "o systemctl saiu com o código %1",
   "this device": "este dispositivo",
+  "vault %1": "cofre %1",
   "waiting to sync": "aguardando sincronização",
   "wl-copy is missing, so passwords can't be copied. Install the wl-clipboard package.": "Falta o wl-copy, então não dá para copiar senhas. Instale o pacote wl-clipboard."
 }

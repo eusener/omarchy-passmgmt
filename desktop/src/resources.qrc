@@ -134,5 +134,6 @@
         <file alias="ui/StrengthMeter.qml">ui/StrengthMeter.qml</file>
         <file alias="ui/Tag.qml">ui/Tag.qml</file>
         <file alias="ui/TotpRing.qml">ui/TotpRing.qml</file>
+        <file alias="ui/GTextArea.qml">ui/GTextArea.qml</file>
     </qresource>
 </RCC>

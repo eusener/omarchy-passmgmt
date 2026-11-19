@@ -127,7 +127,8 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
     let strength_of = |id: &Value| json!({ "vault": personal, "item": id });
     assert!(c.call("get", strength_of(&router["id"])).await.unwrap()["strength"].as_u64().unwrap() <= 1);
     assert_eq!(c.call("get", strength_of(&email["id"])).await.unwrap()["strength"], json!(4));
-    assert_eq!(c.call("get", strength_of(&email["id"])).await.unwrap()["strength"], json!(4));
+    let detail = c.call("get", strength_of(&email["id"])).await.unwrap();
+    assert_eq!((detail["strength"].clone(), detail["password_length"].clone()), (json!(4), json!(17)));
     let note = c
         .call("item.save", json!({ "vault": personal, "item": { "title": "Nota", "data": { "type": "secure_note" } } }))
         .await

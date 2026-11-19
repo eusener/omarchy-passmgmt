@@ -2,14 +2,15 @@ import QtQuick
 import QtQuick.Layouts
 import "."
 
-// Linha de um cartão: rótulo pequeno, o valor (conteúdo padrão), o atalho
-// e as ações à direita (`actions`).
+// Linha de um cartão: rótulo pequeno, o valor (conteúdo padrão) e, à direita,
+// `extras` (anel, revelar…), o atalho e as `actions` (copiar, abrir), nessa ordem.
 Item {
     id: root
     property string label
     property string shortcut: ""
     default property alias content: valueColumn.data
     property alias actions: actionRow.data
+    property alias extras: extraRow.data
     property int verticalPadding: 13
     property int horizontalPadding: 16
 
@@ -43,6 +44,11 @@ Item {
                 spacing: 6
                 Layout.fillWidth: true
             }
+        }
+        RowLayout {
+            id: extraRow
+            spacing: 4
+            visible: children.length > 0
         }
         Kbd {
             visible: root.shortcut !== ""

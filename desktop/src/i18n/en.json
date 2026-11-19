@@ -23,6 +23,14 @@
     "one": "%n configured",
     "other": "%n configured"
   },
+  "%n day(s) ago": {
+    "one": "%n day ago",
+    "other": "%n days ago"
+  },
+  "%n hour(s) ago": {
+    "one": "%n hour ago",
+    "other": "%n hours ago"
+  },
   "%n item(s) already exist in this vault (same title, website and username):": {
     "one": "%n item already exists in this vault (same title, website and username):",
     "other": "%n items already exist in this vault (same title, website and username):"
@@ -30,6 +38,10 @@
   "%n item(s) will be imported:": {
     "one": "%n item will be imported:",
     "other": "%n items will be imported:"
+  },
+  "%n minute(s) ago": {
+    "one": "%n minute ago",
+    "other": "%n minutes ago"
   },
   "%n minutes": {
     "one": "%n minute",
@@ -118,5 +130,13 @@
   "This CSV has %n row(s). Choose what each column holds; passwords are hidden in the sample.": {
     "one": "This CSV has %n row. Choose what each column holds; passwords are hidden in the sample.",
     "other": "This CSV has %n rows. Choose what each column holds; passwords are hidden in the sample."
+  },
+  "This password appears in %n known data breach(es). Change it.": {
+    "one": "This password appears in %n known data breach. Change it.",
+    "other": "This password appears in %n known data breaches. Change it."
+  },
+  "This password is also used in %n other item(s).": {
+    "one": "This password is also used in %n other item.",
+    "other": "This password is also used in %n other items."
   }
 }

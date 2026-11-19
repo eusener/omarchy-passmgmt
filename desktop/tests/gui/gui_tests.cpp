@@ -3,6 +3,7 @@
 // it also saves a screenshot of every state it reaches.
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QDir>
 #include <QGuiApplication>
 #include <QImage>
@@ -121,10 +122,12 @@ void mockupVault(FakeDaemon &d) {
             list.append(item(id.constData(), "Item", kind, "", n < 12));
         }
     d.results["list"] = list;
-    d.results["get"] = QJsonObject{{"vault_id", "pessoal-0"}, {"pending", false}, {"strength", 4},
+    d.results["get"] = QJsonObject{{"vault_id", "pessoal-0"}, {"pending", false}, {"strength", 4}, {"password_length", 20},
         {"item", QJsonObject{{"id", "github-6"}, {"title", "GitHub"}, {"favorite", true}, {"tags", QJsonArray{"dev", "trabalho"}},
-                             {"data", QJsonObject{{"type", "login"}, {"username", "voce@exemplo.com"}, {"password", "••••••"},
+                             {"updated_at", double(QDateTime::currentMSecsSinceEpoch() - 2 * 86400000LL)},
+                             {"data", QJsonObject{{"type", "login"}, {"username", "voce@exemplo.com"}, {"password", "••••••"}, {"totp", "••••••"},
                                                   {"urls", QJsonArray{QJsonObject{{"url", "https://github.com"}}}}}}}}};
+    d.results["totp"] = QJsonObject{{"code", "482913"}, {"remaining", 18}, {"period", 30}};
     QJsonObject breached{{"vault_id", "pessoal-0"}, {"id", "extra-90"}, {"count", 3}};
     d.results["watchtower"] = QJsonObject{
         {"breached", QJsonArray{breached, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-91"}}, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-92"}}}},
@@ -627,6 +630,49 @@ private slots:
         QVERIFY(find("emptyListCreate")->isVisible());
         QMetaObject::invokeMethod(find("emptyListCreate"), "clicked");
         QTRY_VERIFY(find<QObject>("sshKeyDialog")->property("opened").toBool());
+    }
+
+    // Detalhe em leitura: atalho ao lado de copiar, força da senha e o que a
+    // Watchtower achou, com "Corrigir" abrindo a edição; dispensado, sem faixa.
+    void itemDetailShowsStrengthShortcutsAndWatchtower() {
+        open(mockupVault);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        auto fieldOf = [](QQuickItem *item) {
+            while (item && !item->property("shortcut").isValid())
+                item = item->parentItem();
+            return item;
+        };
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTRY_VERIFY(find("value_password"));
+        QCOMPARE(fieldOf(find("value_password"))->property("shortcut").toString(), QString("Ctrl C"));
+        QCOMPARE(fieldOf(find("value_username"))->property("shortcut").toString(), QString::fromUtf8("Ctrl \u21e7 C"));
+        QTRY_VERIFY(find("strengthMeter")->isVisible());
+        QCOMPARE(find("strengthMeter")->property("label").toString(), QString("Strong · 20 characters"));
+        QTRY_VERIFY(find("watchtowerBanner")->isVisible());
+        QCOMPARE(find("watchtowerBanner")->property("text").toString(), QString("No problems found by Watchtower."));
+        QCOMPARE(find("modifiedAt")->property("text").toString(), QString("Modified 2 days ago"));
+
+        // Senha reutilizada: a faixa diz em quantos outros itens, e Corrigir edita.
+        auto get = m_daemon->results["get"].toObject();
+        auto item = get["item"].toObject();
+        item["id"] = "gmail-1";
+        item["title"] = "Gmail";
+        get["item"] = item;
+        m_daemon->results["get"] = get;
+        m_backend->selectItem("pessoal-0", "gmail-1");
+        QTRY_COMPARE(find("watchtowerBanner")->property("kind").toString(), QString("warn"));
+        QCOMPARE(find("watchtowerBanner")->property("text").toString(), QString("This password is also used in 1 other item."));
+        QMetaObject::invokeMethod(find("watchtowerBannerFix"), "clicked");
+        QTRY_VERIFY(find("titleField") && find("titleField")->isVisible());
+        QMetaObject::invokeMethod(find("cancelEdit"), "clicked");
+        QTRY_VERIFY(!find("titleField")->isVisible());
+
+        // Dispensado na Watchtower: sem faixa.
+        auto w = m_daemon->results["watchtower"].toObject();
+        w["ignored"] = QJsonArray{QJsonObject{{"vault_id", "pessoal-0"}, {"id", "gmail-1"}}};
+        m_daemon->results["watchtower"] = w;
+        m_backend->loadWatchtower();
+        QTRY_VERIFY(!find("watchtowerBanner")->isVisible());
     }
 
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).

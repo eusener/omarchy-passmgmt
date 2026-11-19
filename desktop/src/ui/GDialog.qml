@@ -10,7 +10,9 @@ T.Dialog {
     anchors.centerIn: parent
     modal: true
     width: Math.min(parent ? parent.width - 48 : 480, 480)
-    implicitHeight: implicitHeaderHeight + implicitContentHeight + implicitFooterHeight + topPadding + bottomPadding
+    implicitHeight: (header && header.visible ? header.implicitHeight : 0)
+                    + (contentItem ? contentItem.implicitHeight : 0) + topPadding + bottomPadding
+                    + (footer && footer.visible ? footer.implicitHeight : 0)
     padding: 24
     topPadding: 8
     bottomPadding: 8
@@ -29,7 +31,6 @@ T.Dialog {
         font.pixelSize: 18
         font.weight: Font.DemiBold
         color: Style.text
-        wrapMode: Text.Wrap
         elide: Text.ElideRight
     }
     footer: GDialogButtonBox {

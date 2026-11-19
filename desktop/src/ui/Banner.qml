@@ -15,7 +15,15 @@ Rectangle {
                                 : kind === "warn" ? Style.warn : Style.info
 
     Layout.fillWidth: true
-    implicitHeight: row.implicitHeight + 20
+    // Calculada aqui: escondida, a faixa não refaz o layout, e a altura de uma
+    // ação que sumiu enquanto isso ficaria guardada.
+    readonly property real actionHeight: {
+        let h = 0
+        for (const c of actionRow.children)
+            if (c.visible) h = Math.max(h, c.implicitHeight)
+        return h
+    }
+    implicitHeight: Math.max(16, label.implicitHeight, actionHeight) + 20
     radius: Style.radius.control
     color: Style.withAlpha(tone, kind === "ok" ? 0.12 : 0.14)
     border.width: kind === "ok" ? 0 : 1
@@ -34,7 +42,7 @@ Rectangle {
         Icon {
             name: root.iconName
             color: root.tone
-            Layout.alignment: Qt.AlignTop
+            Layout.alignment: label.lineCount > 1 ? Qt.AlignTop : Qt.AlignVCenter
         }
         Text {
             id: label
