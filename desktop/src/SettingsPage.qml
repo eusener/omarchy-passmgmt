@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "ui"
 
@@ -26,7 +25,7 @@ Flickable {
         width: Math.min(root.width - 64, 720)
         spacing: 8
 
-        Label { text: qsTr("Settings"); font.pixelSize: 24; Layout.bottomMargin: 8 }
+        Text { text: qsTr("Settings"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text; Layout.bottomMargin: 4 }
 
         SectionTitle { text: qsTr("Appearance") }
         SettingRow {
@@ -34,7 +33,7 @@ Flickable {
             detail: theme.hyprland && theme.blur
                 ? qsTr("The window shows your wallpaper blurred behind it.")
                 : qsTr("Needs Hyprland with blur turned on (decoration:blur). Until then, the window stays opaque.")
-            control: Switch {
+            control: GSwitch {
                 objectName: "transparencySwitch"
                 checked: Style.prefs.transparency
                 onToggled: Style.prefs.transparency = checked
@@ -45,7 +44,7 @@ Flickable {
         SettingRow {
             title: qsTr("Lock after inactivity")
             detail: qsTr("%n minutes without use", "", root.s.auto_lock_minutes || 10)
-            control: SpinBox {
+            control: GSpinBox {
                 from: 1; to: 240
                 value: root.s.auto_lock_minutes || 10
                 editable: true
@@ -55,12 +54,12 @@ Flickable {
         SettingRow {
             title: qsTr("Quick unlock")
             detail: qsTr("Unlock with your system sign-in for up to 12 hours after typing the master password.")
-            control: Switch { checked: root.s.quick_unlock === true; onToggled: root.set("quick_unlock", checked) }
+            control: GSwitch { checked: root.s.quick_unlock === true; onToggled: root.set("quick_unlock", checked) }
         }
         SettingRow {
             title: qsTr("Clear the clipboard")
             detail: qsTr("%n seconds after copying", "", root.s.clipboard_clear_secs || 90)
-            control: SpinBox {
+            control: GSpinBox {
                 from: 5; to: 300; stepSize: 5
                 value: root.s.clipboard_clear_secs || 90
                 editable: true
@@ -70,17 +69,17 @@ Flickable {
         SettingRow {
             title: qsTr("Check for breached passwords")
             detail: qsTr("Only the first 5 characters of each password's hash leave this device.")
-            control: Switch { checked: root.s.breach_check !== false; onToggled: root.set("breach_check", checked) }
+            control: GSwitch { checked: root.s.breach_check !== false; onToggled: root.set("breach_check", checked) }
         }
         SettingRow {
             title: qsTr("Automatic backups")
             detail: qsTr("An encrypted copy of your vaults, kept on this device.")
-            control: Switch { checked: root.s.backups !== false; onToggled: root.set("backups", checked) }
+            control: GSwitch { checked: root.s.backups !== false; onToggled: root.set("backups", checked) }
         }
         SettingRow {
             title: qsTr("Compare with my other devices on the local network")
             detail: qsTr("Detects a server showing different versions of a vault to different devices.")
-            control: Switch { checked: root.s.lan_compare !== false; onToggled: root.set("lan_compare", checked) }
+            control: GSwitch { checked: root.s.lan_compare !== false; onToggled: root.set("lan_compare", checked) }
         }
 
         // Chaves FIDO2: destravam o cofre (hmac-secret) e podem ser exigidas
@@ -100,10 +99,9 @@ Flickable {
                 objectName: "securityKey_" + modelData.name
                 title: modelData.name
                 detail: qsTr("Added %1").arg(new Date(modelData.created_at).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
-                control: Button {
+                control: GButton {
                     text: qsTr("Remove…")
                     flat: true
-                    Material.foreground: "#e05555"
                     onClicked: removeKeyDialog.openFor(modelData)
                 }
             }
@@ -114,14 +112,14 @@ Flickable {
             detail: backend.securityKeys.require_second_factor === null || backend.securityKeys.require_second_factor === undefined
                 ? qsTr("The server can't be reached right now.")
                 : qsTr("Your password and Secret Key alone won't register a new device.")
-            control: Switch {
+            control: GSwitch {
                 objectName: "requireSecondFactor"
                 enabled: backend.securityKeys.require_second_factor === true || backend.securityKeys.require_second_factor === false
                 checked: backend.securityKeys.require_second_factor === true
                 onToggled: backend.setRequireSecondFactor(checked)
             }
         }
-        Button {
+        GButton {
             objectName: "addSecurityKey"
             text: qsTr("Add security key…")
             enabled: backend.securityKey.library !== false
@@ -130,7 +128,7 @@ Flickable {
         Label {
             visible: backend.securityKey.library === false
             text: qsTr("libfido2 is missing, so security keys can't be used. Install the libfido2 package.")
-            color: "#d9a441"
+            color: Style.warn
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             font.pixelSize: 12
@@ -140,7 +138,7 @@ Flickable {
         SettingRow {
             title: qsTr("Show Emergency Kit")
             detail: qsTr("Asks for your master password again.")
-            control: Button { text: qsTr("Show…"); onClicked: kitPassword.open() }
+            control: GButton { text: qsTr("Show…"); onClicked: kitPassword.open() }
         }
 
         SectionTitle { text: qsTr("Sharing") }
@@ -150,8 +148,8 @@ Flickable {
             control: Label {
                 objectName: "ownFingerprint"
                 text: backend.ownFingerprint
-                font.family: "monospace"
-                color: theme.accent
+                font.family: Style.mono
+                color: Style.accent
                 wrapMode: Text.WrapAnywhere
                 width: 220
             }
@@ -163,16 +161,15 @@ Flickable {
             SettingRow {
                 title: modelData.name + (modelData.current ? "  · " + qsTr("this device") : "")
                 detail: qsTr("Last seen %1").arg(new Date(modelData.last_seen_at).toLocaleString(Qt.locale(), Locale.ShortFormat))
-                control: Button {
+                control: GButton {
                     visible: !modelData.current
                     text: qsTr("Revoke…")
                     flat: true
-                    Material.foreground: "#e05555"
                     onClicked: { revokeDialog.device = modelData; revokeDialog.open() }
                 }
             }
         }
-        Button { objectName: "addDeviceButton"; text: qsTr("Add device…"); onClicked: addDevice.open() }
+        GButton { objectName: "addDeviceButton"; text: qsTr("Add device…"); onClicked: addDevice.open() }
 
         SectionTitle { text: qsTr("System") }
         StatusRow {
@@ -209,27 +206,27 @@ Flickable {
 
     AddDeviceView { id: addDevice; parent: Overlay.overlay }
 
-    Dialog {
+    GDialog {
         id: kitPassword
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        Overlay.modal: Rectangle { color: "#99000000" }
+        Overlay.modal: Rectangle { color: Style.shade(0.6) }
         title: qsTr("Show Emergency Kit")
         standardButtons: Dialog.Ok | Dialog.Cancel
         onOpened: { pw.text = ""; pw.forceActiveFocus() }
         onAccepted: backend.loadKit(pw.text)
-        TextField { id: pw; placeholderText: qsTr("Master password"); echoMode: TextInput.Password; width: 320; onAccepted: kitPassword.accept() }
+        GTextField { id: pw; placeholderText: qsTr("Master password"); echoMode: TextInput.Password; width: 320; onAccepted: kitPassword.accept() }
     }
 
-    Dialog {
+    GDialog {
         id: revokeDialog
         property var device: ({})
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 460)
         modal: true
-        Overlay.modal: Rectangle { color: "#99000000" }
+        Overlay.modal: Rectangle { color: Style.shade(0.6) }
         title: qsTr("Revoke “%1”?").arg(device.name || "")
         standardButtons: Dialog.Cancel
         onOpened: lost.checked = false
@@ -240,13 +237,12 @@ Flickable {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
-            CheckBox { id: lost; text: qsTr("It was lost or stolen") }
+            GCheckBox { id: lost; text: qsTr("It was lost or stolen") }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
-                Button {
+                GButton {
                     text: qsTr("Revoke")
-                    Material.background: "#e05555"
                     onClicked: { backend.revokeDevice(revokeDialog.device.device_id, lost.checked); revokeDialog.close() }
                 }
             }
@@ -266,10 +262,10 @@ Flickable {
                 text: qsTr("That device keeps your Secret Key and an encrypted copy of your vaults. Revoking it stops syncing, but whoever has it can still try to guess your master password offline. If you think that's possible, run the compromised account flow: it creates a new Secret Key and new keys, and gives you a new Emergency Kit.")
             }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GButton { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "startCompromised"
                 text: qsTr("Change my keys…")
                 highlighted: true
@@ -297,26 +293,23 @@ Flickable {
                 opacity: 0.85
                 text: qsTr("You get a new Secret Key and a new master password. The vaults you manage get new keys, so nothing added from now on can be read with what the lost device holds. Your other devices are signed out and sign in again with the new Emergency Kit.")
             }
-            TextField {
+            GTextField {
                 id: current
                 objectName: "compromisedCurrent"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Current master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: next
                 objectName: "compromisedNew"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("New master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: repeat
                 objectName: "compromisedRepeat"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Repeat the new master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
@@ -328,26 +321,26 @@ Flickable {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 font.pixelSize: 12
-                color: "#d9a441"
+                color: Style.warn
             }
             Label {
                 visible: compromisedDialog.failure !== ""
                 text: compromisedDialog.failure
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                color: "#e05555"
+                color: Style.danger
             }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
-            Button {
+            GBusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            GButton {
                 text: qsTr("Cancel")
                 flat: true
                 enabled: !backend.busy
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
-            Button {
+            GButton {
                 id: changeButton
                 objectName: "compromisedChange"
                 text: backend.busy ? qsTr("Changing…") : qsTr("Change everything")
@@ -372,17 +365,15 @@ Flickable {
                 Layout.fillWidth: true
                 opacity: 0.85
             }
-            TextField {
+            GTextField {
                 id: keyName
                 objectName: "keyName"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Name (e.g. blue YubiKey)")
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: keyPinField
                 objectName: "keyPin"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Security key PIN (empty for fingerprint keys)")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
@@ -391,7 +382,7 @@ Flickable {
             Label {
                 visible: backend.busy
                 text: qsTr("Touch the key when it blinks…")
-                color: theme.accent
+                color: Style.accent
             }
             Label {
                 objectName: "addKeyFailure"
@@ -399,14 +390,14 @@ Flickable {
                 text: addKeyDialog.failure
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                color: "#e05555"
+                color: Style.danger
             }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
-            Button { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GBusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            GButton { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 id: addKeyButton
                 objectName: "addKeyConfirm"
                 text: qsTr("Add")
@@ -433,10 +424,9 @@ Flickable {
                 Layout.fillWidth: true
                 opacity: 0.85
             }
-            TextField {
+            GTextField {
                 id: removePassword
                 objectName: "removeKeyPassword"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
@@ -457,11 +447,10 @@ Flickable {
                     property alias pin: otherPin.text
                     property string methodId: modelData.method_id
                     Layout.fillWidth: true
-                    CheckBox { id: keepBox; checked: true; text: modelData.name }
-                    TextField {
+                    GCheckBox { id: keepBox; checked: true; text: modelData.name }
+                    GTextField {
                         id: otherPin
                         enabled: keepBox.checked
-                        Material.containerStyle: Material.Filled
                         placeholderText: qsTr("PIN")
                         echoMode: TextInput.Password
                         Layout.fillWidth: true
@@ -473,18 +462,17 @@ Flickable {
                 text: removeKeyDialog.failure
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                color: "#e05555"
+                color: Style.danger
             }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
-            Button { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GBusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            GButton { text: qsTr("Cancel"); flat: true; enabled: !backend.busy; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "removeKeyConfirm"
                 text: qsTr("Remove")
                 highlighted: true
-                Material.accent: "#e05555"
                 enabled: !backend.busy && removePassword.text !== ""
                 onClicked: {
                     const keep = []
@@ -522,33 +510,52 @@ Flickable {
         }
     }
 
-    component SectionTitle: Label {
-        Layout.topMargin: 20
-        font.pixelSize: 13
-        font.bold: true
-        color: theme.accent
+    component SectionTitle: Text {
+        Layout.topMargin: 22
+        Layout.bottomMargin: 2
+        font.pixelSize: Style.size.caption
+        font.weight: Font.Medium
+        font.letterSpacing: Style.captionSpacing
+        font.capitalization: Font.AllUppercase
+        color: Style.faint
     }
 
-    component SettingRow: RowLayout {
+    // Uma configuração: título, explicação e o controle, num painel.
+    component SettingRow: Rectangle {
+        id: settingRow
         property string title
         property string detail
         property alias control: holder.data
         Layout.fillWidth: true
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: title; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            Label { text: detail; visible: detail !== ""; opacity: 0.6; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        implicitHeight: settingLine.implicitHeight + 24
+        radius: Style.radius.row
+        color: Style.glass ? Style.veil(0.04) : Style.raised
+        border.width: 1
+        border.color: Style.line
+        RowLayout {
+            id: settingLine
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 14
+            anchors.topMargin: 12
+            anchors.bottomMargin: 12
+            spacing: 16
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Text { text: settingRow.title; font.pixelSize: Style.size.strong; color: Style.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                Text { text: settingRow.detail; visible: settingRow.detail !== ""; font.pixelSize: Style.size.small; color: Style.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            }
+            Item { id: holder; implicitWidth: childrenRect.width; implicitHeight: childrenRect.height }
         }
-        Item { id: holder; implicitWidth: childrenRect.width; implicitHeight: childrenRect.height }
     }
 
     component StatusRow: RowLayout {
         property bool ok
         property string text
         Layout.fillWidth: true
-        Label { text: ok ? "●" : "▲"; color: ok ? "#5cb85c" : "#d9a441" }
-        Label { text: parent.text; wrapMode: Text.Wrap; Layout.fillWidth: true; opacity: ok ? 0.7 : 1 }
+        spacing: 10
+        StatusDot { color: parent.ok ? Style.ok : Style.warn; Layout.alignment: Qt.AlignVCenter }
+        Text { text: parent.text; font.pixelSize: Style.size.body; color: parent.ok ? Style.muted : Style.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
 }

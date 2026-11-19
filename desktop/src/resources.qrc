@@ -137,5 +137,10 @@
         <file alias="ui/GTextArea.qml">ui/GTextArea.qml</file>
         <file alias="ui/GSlider.qml">ui/GSlider.qml</file>
         <file alias="ui/Segmented.qml">ui/Segmented.qml</file>
+        <file alias="ui/GRadioButton.qml">ui/GRadioButton.qml</file>
+        <file alias="ui/GSpinBox.qml">ui/GSpinBox.qml</file>
+        <file alias="ui/GBusyIndicator.qml">ui/GBusyIndicator.qml</file>
+        <file alias="ui/GTabBar.qml">ui/GTabBar.qml</file>
+        <file alias="ui/GTabButton.qml">ui/GTabButton.qml</file>
     </qresource>
 </RCC>

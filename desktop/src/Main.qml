@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "ui"
 
@@ -29,9 +28,24 @@ ApplicationWindow {
             Qt.quit()
     }
 
-    Material.theme: Material.Dark
-    Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    // Paleta dos controles padrão que sobrarem (Label, ToolTip…), no tema.
+    palette.window: Style.detail
+    palette.windowText: Style.text
+    palette.text: Style.text
+    palette.base: Style.raised
+    palette.alternateBase: Style.list
+    palette.button: Style.raised
+    palette.buttonText: Style.text
+    palette.highlight: Style.accent
+    palette.highlightedText: Style.accentFg
+    palette.placeholderText: Style.faint
+    palette.toolTipBase: Style.side
+    palette.toolTipText: Style.text
+    palette.mid: Style.line
+    palette.dark: Style.side
+    palette.light: Style.raised
+    palette.brightText: Style.text
+    palette.link: Style.accent
 
     property bool helpVisible: false
     // Um campo de texto com foco recebe as teclas; atalhos de uma tecla só

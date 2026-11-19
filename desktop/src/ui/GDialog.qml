@@ -31,7 +31,7 @@ T.Dialog {
         font.pixelSize: 18
         font.weight: Font.DemiBold
         color: Style.text
-        elide: Text.ElideRight
+        wrapMode: Text.Wrap
     }
     footer: GDialogButtonBox {
         visible: count > 0
