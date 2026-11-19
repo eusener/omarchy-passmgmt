@@ -98,7 +98,10 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
     let req = |fp: Option<&str>| json!({ "server_url": s.url, "invite": invite, "email": "ana@exemplo.com", "password": PASSWORD, "fingerprint": fp });
     let fp = c.call("account.register", req(None)).await.unwrap()["fingerprint"].as_str().unwrap().to_owned();
     c.call("account.register", req(Some(&fp))).await.unwrap();
+    let before = c.call("status", json!(null)).await.unwrap()["last_sync_at"].as_i64().unwrap();
     c.call("sync", json!(null)).await.unwrap();
+    // O status guarda a hora da última sincronização (a GUI aberta depois a mostra).
+    assert!(c.call("status", json!(null)).await.unwrap()["last_sync_at"].as_i64().unwrap() > before.max(0));
     let personal = c.call("vaults", json!(null)).await.unwrap()[0]["vault_id"].clone();
     let account_id = c.call("accounts", json!(null)).await.unwrap()[0]["account_id"].as_str().unwrap().to_owned();
 

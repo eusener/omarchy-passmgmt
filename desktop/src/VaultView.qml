@@ -213,7 +213,8 @@ Item {
                                     count: modelData.items !== undefined ? modelData.items : ""
                                     active: (root.page === "items" && backend.currentVault === modelData.vault_id)
                                         || (root.page === "vault" && root.pageVault === modelData.vault_id)
-                                    onClicked: { root.page = "items"; backend.selectVault(modelData.vault_id) }
+                                    // O cofre mostra todos os itens dele: a categoria escolhida antes sai.
+                                    onClicked: { root.page = "items"; backend.filter = "all"; backend.selectVault(modelData.vault_id) }
                                     // Compartilhado: ícone de pessoas, sempre. Em qualquer cofre, ele abre os membros.
                                     IconButton {
                                         objectName: "members_" + modelData.name
@@ -314,6 +315,9 @@ Item {
                             : qsTr("Not synced yet")
                         font.pixelSize: Style.size.small
                         color: Style.muted
+                        // Barra lateral estreita: quebra em duas linhas em vez de cortar.
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }

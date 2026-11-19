@@ -611,6 +611,45 @@ private slots:
 
     // Barra lateral: filtros por categoria e favoritos, com contagens; a busca
     // vale dentro do filtro; categoria vazia oferece criar.
+    // Cliques de mouse de verdade na barra lateral trocam a visualização.
+    void sidebarMouseClicksSwitchTheView() {
+        open(mockupVault);
+        auto *list = find("itemList");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        auto click = [this](const char *name) {
+            QQuickItem *i = find(name);
+            QVERIFY2(i && i->isVisible(), name);
+            QTest::mouseClick(window(), Qt::LeftButton, {}, i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint());
+        };
+        click("filter_card");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        click("navWatchtower");
+        QTRY_VERIFY(find("watchtowerPage") && find("watchtowerPage")->isVisible());
+        click("filter_login");
+        QTRY_COMPARE(list->property("count").toInt(), 71);
+        QTRY_VERIFY(list->isVisible());
+        click("navIntegrity");
+        QTRY_VERIFY(!list->isVisible());
+        click("navAll");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QTRY_VERIFY(list->isVisible());
+        // Clicar num cofre com uma categoria escolhida volta a mostrar tudo dele.
+        click("filter_card");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        click("vault_Pessoal");
+        QTRY_COMPARE(m_backend->property("filter").toString(), QString("all"));
+        QVERIFY(!find("filter_card")->property("active").toBool());
+    }
+
+    // Aberta depois de uma sync em segundo plano, a GUI mostra a hora dela.
+    void syncStatusComesFromTheDaemon() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1},
+                                              {"last_sync_at", double(QDateTime::currentMSecsSinceEpoch() - 60000)}};
+        });
+        QTRY_VERIFY(find("syncStatus")->property("text").toString().startsWith("Synced at"));
+    }
+
     void sidebarFiltersTheList() {
         open(mockupVault);
         auto *list = find("itemList");

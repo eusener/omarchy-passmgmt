@@ -123,6 +123,12 @@ void Backend::refreshStatus() {
         m_clockSkew = s.value("clock_skew").toInt();
         m_securityKey = s.value("security_key").toObject().toVariantMap();
         m_quickUnlock = s.value("quick_unlock").toBool();
+        // A GUI aberta depois de uma sync em segundo plano não recebeu o evento.
+        const qint64 lastSync = qint64(s.value("last_sync_at").toDouble());
+        if (lastSync > m_lastSync) {
+            m_lastSync = lastSync;
+            emit syncChanged();
+        }
         if (m_accountCount > 0 && m_accounts.size() != m_accountCount)
             m_daemon->call("accounts", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
                 if (!error.isEmpty())
