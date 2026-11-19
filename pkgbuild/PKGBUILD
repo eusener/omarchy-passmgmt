@@ -17,7 +17,7 @@
 # também aparece assim: o daemon a carrega só quando uma chave de segurança é usada.
 
 pkgname=omapasswd
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Gerenciador de senhas auto-hospedado com criptografia pós-quântica"
 arch=('x86_64')
