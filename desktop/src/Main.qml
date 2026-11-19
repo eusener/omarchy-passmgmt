@@ -141,7 +141,7 @@ ApplicationWindow {
         // Escurece a janela enquanto um pedido espera resposta.
         Rectangle {
             anchors.fill: parent
-            color: "#99000000"
+            color: Style.shade(0.6)
             visible: Object.keys(backend.prompt).length > 0 && backend.prompt.kind !== "unlock"
             MouseArea { anchors.fill: parent }
         }

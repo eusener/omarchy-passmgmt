@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Pedidos do daemon: aprovar um terminal, uma assinatura SSH (com o host de
 // destino), reverificar o usuário para uma passkey, ou destravar a pedido de
@@ -14,9 +14,9 @@ Rectangle {
     readonly property bool needsPassword: p.kind === "passkey.verify"
     width: Math.min(parent.width - 48, 460)
     height: column.implicitHeight + 40
-    radius: Math.min(12, theme.radius * 2)
-    color: "#1d1d22"
-    border.color: theme.accent
+    radius: Style.radius.dialog
+    color: Style.withAlpha(Style.glass ? Style.tint : Style.detail, Style.glass ? 0.97 : 1)
+    border.color: Style.accLine
     border.width: 1
 
     onPChanged: { password.text = ""; if (needsPassword) password.forceActiveFocus() }
@@ -35,6 +35,7 @@ Rectangle {
         spacing: 12
         Label {
             font.pixelSize: 18
+            font.weight: Font.DemiBold
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             text: panel.p.kind === "cli.approve" ? qsTr("Allow the terminal “%1” to access omapasswd?").arg(panel.d.terminal || "")
@@ -75,7 +76,7 @@ Rectangle {
             opacity: 0.7
             Layout.fillWidth: true
         }
-        TextField {
+        GTextField {
             id: password
             objectName: "promptPassword"
             visible: panel.needsPassword
@@ -87,16 +88,16 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Button { objectName: "promptDeny"; text: qsTr("Deny"); flat: true; onClicked: panel.answer(false) }
+            GButton { objectName: "promptDeny"; text: qsTr("Deny"); flat: true; onClicked: panel.answer(false) }
             // SSH: lembrar para esta chave, este host e este terminal, até o cofre travar.
-            Button {
+            GButton {
                 objectName: "promptRemember"
                 visible: panel.p.kind === "ssh.sign" && panel.d.can_remember === true
                 text: qsTr("Allow until lock")
                 flat: true
                 onClicked: { backend.answerPromptWith({ approved: true, remember: true }); panel.answered() }
             }
-            Button {
+            GButton {
                 objectName: "promptAllow"
                 text: panel.needsPassword ? qsTr("Confirm") : panel.p.kind === "ssh.sign" ? qsTr("Allow once") : qsTr("Allow")
                 highlighted: true

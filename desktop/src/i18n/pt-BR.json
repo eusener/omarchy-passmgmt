@@ -313,6 +313,7 @@
   "Keep current": "Manter a atual",
   "Keep the passwords of your Wi-Fi networks in the vault and put them back on a new or reinstalled computer. The system may ask for your password to read or change saved networks.": "Guarde as senhas das suas redes Wi-Fi no cofre e coloque-as de volta num computador novo ou reinstalado. O sistema pode pedir sua senha para ler ou alterar as redes salvas.",
   "Keep this sheet somewhere safe. With it and your master password you can sign in on a new device. The Secret Key never leaves your devices: the server can't recover it for you.": "Guarde esta folha num lugar seguro. Com ela e a sua senha mestra você entra em um dispositivo novo. A Secret Key nunca sai dos seus dispositivos: o servidor não consegue recuperá-la para você.",
+  "Keyboard shortcuts": "Atalhos de teclado",
   "Last checked for breaches: %1": "Última checagem de vazamentos: %1",
   "Last compared %1": "Última comparação: %1",
   "Last seen %1": "Visto por último em %1",
