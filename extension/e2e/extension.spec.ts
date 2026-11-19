@@ -418,6 +418,42 @@ test("popup: locked vault offers unlocking, then lists the site's logins", async
   }
 });
 
+test("popup: searches the current site's logins, copies a password and locks", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    const popup = await env.context.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    // The popup reads the active tab: the site goes back to the front, as when the toolbar popup opens over it.
+    await page.bringToFront();
+    await popup.reload();
+    await expect(popup.locator("#site")).toContainText("github.example");
+    await expect(popup.locator("#items .row")).toHaveCount(1);
+    await expect(popup.locator("#items .row .title")).toHaveText("GitHub");
+
+    // Search filters the site's logins; nothing matches, then the login comes back.
+    await popup.locator("#search").fill("zzz");
+    await expect(popup.locator("#items .row .title")).toHaveCount(0);
+    await popup.locator("#search").fill("ana");
+    await expect(popup.locator("#items .row .title")).toHaveText("GitHub");
+
+    // Copy goes through the host's fill for this site and item.
+    await popup.locator("#items .row button.copy").nth(1).click();
+    await expect(popup.locator("#copied")).not.toBeEmpty();
+    const fill = calls(env, "fill").at(-1)!;
+    expect(fill.params).toMatchObject({ url: "https://github.example/login", item_id: "gh" });
+    await popup.setViewportSize({ width: 340, height: 260 });
+    await shot(popup, "popup-site");
+
+    // Lock asks the host to lock and the popup shows the locked state.
+    await popup.locator("#lock").click();
+    await expect.poll(() => calls(env, "lock").length).toBe(1);
+    await expect(popup.locator("#state")).toContainText("locked");
+  } finally {
+    await stop(env);
+  }
+});
+
 // ---- Passkeys ----
 
 import { createHash, verify as verifySignature } from "node:crypto";

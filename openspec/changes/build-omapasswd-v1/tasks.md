@@ -111,7 +111,7 @@
 
 - [x] 9.1 Escrever `pkgbuild/PKGBUILD`, que compila o workspace Rust, o desktop e a extensão e instala os binários, o `.desktop`, o ícone, as units systemd, as actions polkit (unlock e wifi-helper) e os manifests de native messaging (Chromium, Chrome, Brave e Firefox). Verificar com `namcap` e `makepkg -f`.
 - [x] 9.2 Criar `bin/install` (`makepkg -fsi`) e o hook que ativa `omapasswd.socket` para o usuário. Verificar que, depois do `bin/install`, o app aparece no lançador (Super + Space) e `omapasswd status` responde.
-- [ ] 9.3 Configurar o repositório pacman próprio (CI que gera o pacote e o banco assinados com GPG nas releases do GitHub) e documentar a linha do `pacman.conf`. Verificar instalando a partir do repositório numa VM ou contêiner Arch limpo.
+- [ ] 9.3 Configurar o repositório pacman próprio (CI que gera o pacote e o banco assinados com GPG nas releases do GitHub) e documentar a linha do `pacman.conf`. Na mesma release, publicar o `.xpi` da extensão assinado no AMO (canal unlisted) e o `updates.json` que o `update_url` do Firefox consulta. Verificar instalando a partir do repositório numa VM ou contêiner Arch limpo, instalando o `.xpi` assinado num perfil limpo do Firefox e confirmando que ele encontra uma versão nova pelo `update_url`.
 
 ## 10. Cofres compartilhados (vault-sharing)
 
@@ -143,7 +143,7 @@
 - [x] 13.5 Implementar a confirmação extra, em janela da extensão, para cartão e TOTP. Verificar com um teste Playwright em que o clique na página sozinho não preenche o cartão.
 - [x] 13.6 Implementar salvar login novo, "Nunca para este site" e atualizar senha alterada (guardando a anterior no histórico). Verificar com testes Playwright de cadastro e de troca de senha.
 - [x] 13.7 Implementar a senha gerada em campos de nova senha (com rascunho) e o preenchimento de cartão, identidade e TOTP. Verificar com testes Playwright.
-- [ ] 13.8 Fazer o popup (busca da origem atual, copiar, travar, status) seguindo o visual do app, configurar `update_url` do Firefox e documentar a instalação e a atualização no README. Verificar seguindo a documentação num perfil limpo de cada navegador.
+- [x] 13.8 Fazer o popup (busca da origem atual, copiar, travar, status) seguindo o visual do app, configurar `update_url` do Firefox e documentar a instalação e a atualização no README. Verificar seguindo a documentação num perfil limpo de cada navegador.
 
 ## 14. Provedor de passkeys (passkey-provider)
 
