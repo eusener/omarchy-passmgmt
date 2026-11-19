@@ -23,7 +23,7 @@
 - [x] 4.1 Criar `CardFields.qml` (leitura e edição) e ligá-lo em `ItemDetail.qml` no lugar da tabela `specs` para `card`. Inclui a bandeira detectada sem sobrescrever a escolhida à mão, o CVV com 3 ou 4 dígitos, o tipo segmentado e o banco. Verificação: um teste de GUI digita "4111111111111111" e vê o número agrupado, a bandeira Visa e a prévia com "•••• 1111"; um número com prefixo Amex mostra grupos 4-6-5 e CVV de 4 dígitos; um número inválido mostra o aviso e salva assim mesmo.
 - [x] 4.2 Criar `IdentityFields.qml` com as seções Pessoal, Documentos e Endereço, as linhas lado a lado e, na leitura, sem seções ou campos vazios. Ligá-lo em `ItemDetail.qml`. Verificação: um teste de GUI cobre o CPF "52998224725" formatado sem aviso, um CPF inválido com aviso, a CNH vencida marcada e uma identidade só com nome e e-mail mostrando apenas a seção Pessoal.
 - [x] 4.3 Atualizar o rascunho em branco por tipo em `backend.cpp` e os textos no catálogo pt-BR (`i18n_add.py`). Verificação: `tests/i18n_coverage.py` passa.
-- [ ] 4.4 Comparar as capturas do cartão e da identidade, na leitura e na edição, no vidro e no opaco, e ajustar o espaçamento aos tokens do `Style`. Verificação: as capturas das cenas de GUI revisadas, sem sobreposição nem corte em 1168×720.
+- [x] 4.4 Comparar as capturas do cartão e da identidade, na leitura e na edição, no vidro e no opaco, e ajustar o espaçamento aos tokens do `Style`. Verificação: as capturas das cenas de GUI revisadas, sem sobreposição nem corte em 1168×720.
 
 ## 5. Extensão
 

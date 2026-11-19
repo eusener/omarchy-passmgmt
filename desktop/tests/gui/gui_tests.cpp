@@ -806,6 +806,60 @@ private slots:
         shot("identity-read");
     }
 
+    // Cartão e identidade cheios, lendo e editando, no vidro e no opaco, em
+    // 1168×720: nada se sobrepõe nem sai do painel (revisão visual pelas capturas).
+    void cardAndIdentityScenes_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
+    void cardAndIdentityScenes() {
+        QFETCH(bool, glass);
+        QTemporaryDir dir;
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
+        const QJsonObject card{{"type", "card"}, {"holder", "ANA SOUZA"}, {"number", "5555555555554444"}, {"expiry", "08/2030"},
+                               {"valid_from", "08/2024"}, {"cvv", "123"}, {"pin", "1234"}, {"brand", "mastercard"},
+                               {"kind", "credit"}, {"issuer", "Banco Inter"}};
+        const QJsonObject person{{"type", "identity"}, {"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"},
+                                 {"phone", "(11) 91234-5678"}, {"birth_date", "1990-01-31"}, {"cpf", "529.982.247-25"},
+                                 {"rg", "12.345.678-9"}, {"rg_issuer", "SSP"}, {"rg_state", "SP"}, {"cnh_number", "01234567890"},
+                                 {"cnh_category", "AB"}, {"cnh_expiry", "2031-05-10"}, {"passport_number", "FX123456"},
+                                 {"passport_expiry", "2020-03-01"}, {"address_line1", "Av. Paulista"}, {"address_number", "1000"},
+                                 {"address_line2", "apto 12"}, {"neighborhood", "Bela Vista"}, {"city", "São Paulo"},
+                                 {"state", "SP"}, {"postal_code", "01310-100"}, {"country", "Brasil"}};
+        for (const auto &[id, title, data] : {std::tuple{QString("c1"), QString("Cartão Inter"), card},
+                                              std::tuple{QString("p1"), QString("Ana Souza"), person}}) {
+            open([id, title, data](FakeDaemon &d) {
+                d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+                d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", id}, {"title", title}, {"kind", data.value("type")}}};
+                d.results["get"] = QJsonObject{{"vault_id", "v1"},
+                                               {"card", QJsonObject{{"brand", "mastercard"}, {"last4", "4444"}, {"expired", false}}},
+                                               {"item", QJsonObject{{"id", id}, {"title", title}, {"data", data}}}};
+                d.results["reveal"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", id}, {"title", title}, {"data", data}}}};
+            });
+            m_backend->selectItem("v1", id);
+            const QString kind = data.value("type").toString();
+            QTRY_VERIFY(find(kind == "card" ? "cardFields" : "identityFields") && find(kind == "card" ? "cardFields" : "identityFields")->isVisible());
+            shot(QString("%1-%2-read").arg(glass ? "glass" : "opaque", kind));
+            QMetaObject::invokeMethod(find("itemDetail"), "startEdit");
+            QTRY_VERIFY(find("saveEdit")->isVisible());
+            shot(QString("%1-%2-edit").arg(glass ? "glass" : "opaque", kind));
+            // Nada passa da borda direita do painel.
+            QQuickItem *detail = find("itemDetail");
+            const qreal right = detail->mapToScene(QPointF(detail->width(), 0)).x();
+            for (const char *name : {"edit_holder", "edit_cpf", "state_state", "edit_country", "edit_issuer"}) {
+                QQuickItem *f = find(name);
+                if (f && f->isVisible())
+                    QVERIFY2(f->mapToScene(QPointF(f->width(), 0)).x() <= right, name);
+            }
+        }
+        noGlass();
+    }
+
     void sidebarFiltersTheList() {
         open(mockupVault);
         auto *list = find("itemList");
