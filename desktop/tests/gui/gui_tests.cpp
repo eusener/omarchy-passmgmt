@@ -730,6 +730,82 @@ private slots:
         shot("card-read");
     }
 
+    // Identidade nova: CPF com máscara e dígito verificador, datas e CEP.
+    void identityFormGuidesTheInput() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["item.save"] = QJsonObject{{"vault_id", "v1"}, {"id", "p1"}};
+        });
+        QMetaObject::invokeMethod(find("itemDetail"), "startNew", Q_ARG(QVariant, QString("identity")));
+        QTRY_VERIFY(find("identityFields") && find("identityFields")->isVisible());
+        auto input = [this](const char *name) { return find(name)->property("field").value<QQuickItem *>(); };
+        QVERIFY(find("sectionPersonal")->isVisible());
+        QVERIFY(find("sectionDocuments")->isVisible());
+        QVERIFY(find("sectionAddress")->isVisible());
+        find("titleField")->forceActiveFocus();
+        type("Eu");
+        input("edit_cpf")->forceActiveFocus();
+        type("52998224725");
+        QCOMPARE(input("edit_cpf")->property("text").toString(), QString("529.982.247-25"));
+        QVERIFY(!find("edit_cpfWarning")->isVisible());
+        input("edit_birth_date")->forceActiveFocus();
+        type("31011990");
+        QCOMPARE(input("edit_birth_date")->property("text").toString(), QString("31/01/1990"));
+        input("edit_phone")->forceActiveFocus();
+        type("11912345678");
+        QCOMPARE(input("edit_phone")->property("text").toString(), QString("(11) 91234-5678"));
+        input("edit_postal_code")->forceActiveFocus();
+        type("01310100");
+        QCOMPARE(input("edit_postal_code")->property("text").toString(), QString("01310-100"));
+        input("edit_cnh_expiry")->forceActiveFocus();
+        type("01012020");
+        shot("identity-edit");
+        // CPF com dígito errado: aviso, e salva assim mesmo.
+        input("edit_cpf")->forceActiveFocus();
+        input("edit_cpf")->setProperty("text", "");
+        type("52998224724");
+        QTRY_VERIFY(find("edit_cpfWarning")->isVisible());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        const QJsonObject saved = lastParams("item.save").toObject().value("item").toObject().value("data").toObject();
+        QCOMPARE(saved.value("cpf").toString(), QString("529.982.247-24"));
+        QCOMPARE(saved.value("birth_date").toString(), QString("1990-01-31"));
+        QCOMPARE(saved.value("postal_code").toString(), QString("01310-100"));
+        QCOMPARE(saved.value("cnh_expiry").toString(), QString("2020-01-01"));
+    }
+
+    // Lendo: só as seções com dados; CNH vencida marcada.
+    void identityDetailHidesEmptySections() {
+        auto withData = [](QJsonObject data) {
+            return [data](FakeDaemon &d) {
+                d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+                d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "p1"}, {"title", "Eu"}, {"kind", "identity"}}};
+                QJsonObject full = data;
+                full["type"] = "identity";
+                d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "p1"}, {"title", "Eu"}, {"data", full}}}};
+            };
+        };
+        open(withData(QJsonObject{{"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"}}));
+        m_backend->selectItem("v1", "p1");
+        QTRY_VERIFY(find("sectionPersonal") && find("sectionPersonal")->isVisible());
+        QVERIFY(!find("sectionDocuments")->isVisible());
+        QVERIFY(!find("sectionAddress")->isVisible());
+        QVERIFY(!find("field_phone")->isVisible());
+        QVERIFY(find("field_email")->isVisible());
+
+        open(withData(QJsonObject{{"full_name", "Ana Souza"}, {"cpf", "529.982.247-25"}, {"cnh_number", "01234567890"},
+                                  {"cnh_category", "AB"}, {"cnh_expiry", "2020-01-01"}, {"birth_date", "1990-01-31"},
+                                  {"address_line1", "Av. Paulista"}, {"address_number", "1000"}, {"neighborhood", "Bela Vista"},
+                                  {"city", "São Paulo"}, {"state", "SP"}, {"postal_code", "01310-100"}}));
+        m_backend->selectItem("v1", "p1");
+        QTRY_VERIFY(find("sectionDocuments") && find("sectionDocuments")->isVisible());
+        QVERIFY(find("badge_cnh_expiry")->isVisible());
+        QCOMPARE(find("value_birth_date")->property("text").toString(), QString("31/01/1990"));
+        QVERIFY(find("sectionAddress")->isVisible());
+        QVERIFY(find("copy_cpf")->isVisible());
+        shot("identity-read");
+    }
+
     void sidebarFiltersTheList() {
         open(mockupVault);
         auto *list = find("itemList");

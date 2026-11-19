@@ -33,13 +33,14 @@ FieldRow {
     readonly property bool masked: secret && !backend.revealed
     readonly property string shownText: display ? display(value) : value
 
-    readonly property bool shown: editing || value !== ""
+    property bool shown: editing || value !== ""
     // `write(v)`, se definido, grava no lugar de `detail.change` (para mudar
     // mais de um campo de uma vez, como número e bandeira).
     property var write: null
     function store(v) { if (write) write(v); else detail.change(["data", key], v) }
 
     objectName: "field_" + key
+    Layout.alignment: Qt.AlignTop
     visible: shown
     verticalPadding: 11
 
@@ -84,13 +85,16 @@ FieldRow {
         currentIndex: field.choices.findIndex(c => c[0] === field.value)
         onActivated: i => field.store(field.choices[i][0] === field.value ? "" : field.choices[i][0])
     }
-    // Leitura: texto selecionável; secreto mascarado até revelar.
-    RowLayout {
+    // Leitura: texto selecionável; secreto mascarado até revelar. A etiqueta
+    // ("Vencido") desce para a linha de baixo quando não cabe ao lado.
+    Flow {
+        id: readRow
         visible: !field.editing
         spacing: 8
         Layout.fillWidth: true
         TextEdit {
             objectName: "value_" + field.key
+            width: Math.min(implicitWidth, readRow.width)
             text: field.masked ? "••••••••••••" : field.kind === "choice" || field.kind === "segmented"
                 ? ((field.choices.find(c => c[0] === field.value) || [field.value, field.value])[1])
                 : field.shownText
@@ -103,8 +107,7 @@ FieldRow {
             font.family: field.mono || field.secret ? Style.mono : Style.sans
             font.pixelSize: Style.size.strong
             font.letterSpacing: field.masked ? 1.96 : 0
-            wrapMode: TextEdit.WrapAnywhere
-            Layout.fillWidth: true
+            wrapMode: TextEdit.Wrap
             activeFocusOnTab: true
             MouseArea {
                 anchors.fill: parent

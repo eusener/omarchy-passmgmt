@@ -18,6 +18,7 @@
         <file alias="VaultView.qml">VaultView.qml</file>
         <file alias="ItemDetail.qml">ItemDetail.qml</file>
         <file alias="CardFields.qml">CardFields.qml</file>
+        <file alias="IdentityFields.qml">IdentityFields.qml</file>
         <file alias="FormField.qml">FormField.qml</file>
         <file alias="GeneratorPopup.qml">GeneratorPopup.qml</file>
         <file alias="QuickAccess.qml">QuickAccess.qml</file>

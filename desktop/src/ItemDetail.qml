@@ -19,7 +19,7 @@ Item {
     readonly property var data_: shown.data || ({})
     readonly property bool dirty: editing && JSON.stringify(draft) !== JSON.stringify(current)
     // Tipos com formulário próprio, fora da tabela `specs`.
-    readonly property bool ownForm: data_.type === "card"
+    readonly property bool ownForm: data_.type === "card" || data_.type === "identity"
     // Erro do segredo 2FA digitado ou colado; impede salvar.
     property string totpError: ""
     // Membro somente leitura do cofre do item: nada de edição.
@@ -443,6 +443,11 @@ Item {
                     objectName: "cardFields"
                     detail: root
                     visible: root.data_.type === "card"
+                }
+                IdentityFields {
+                    objectName: "identityFields"
+                    detail: root
+                    visible: root.data_.type === "identity"
                 }
 
                 Card {

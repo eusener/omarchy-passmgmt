@@ -31,6 +31,10 @@
     "one": "%n day ago",
     "other": "%n days ago"
   },
+  "%n digit(s)": {
+    "one": "%n digit",
+    "other": "%n digits"
+  },
   "%n hour(s) ago": {
     "one": "%n hour ago",
     "other": "%n hours ago"

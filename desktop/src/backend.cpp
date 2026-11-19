@@ -634,10 +634,11 @@ QVariantMap Backend::newItem(const QString &kind) const {
         data.insert("totp", QVariant());
         data.insert("recovery_codes", QVariantList());
     } else if (kind == "card") {
-        blank({"holder", "number", "expiry", "cvv", "pin", "brand"});
+        blank({"holder", "number", "expiry", "cvv", "pin", "brand", "kind", "issuer", "valid_from"});
     } else if (kind == "identity") {
-        blank({"full_name", "email", "phone", "birth_date", "address_line1", "address_line2", "city", "state",
-               "postal_code", "country", "document_number"});
+        blank({"full_name", "email", "phone", "birth_date", "address_line1", "address_number", "address_line2",
+               "neighborhood", "city", "state", "postal_code", "country", "cpf", "rg", "rg_issuer", "rg_state",
+               "cnh_number", "cnh_category", "cnh_expiry", "passport_number", "passport_expiry", "other_document"});
     } else if (kind == "wifi_network") {
         blank({"ssid", "password"});
         data.insert("security", "wpa_psk");
