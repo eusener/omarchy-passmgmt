@@ -36,7 +36,7 @@
 
 ## 7. Verificação final
 
-- [ ] 7.1 Rodar `just check` (Rust, desktop e extensão) com tudo passando, e gerar o pacote.
+- [x] 7.1 Rodar `just check` (Rust, desktop e extensão) com tudo passando, e gerar o pacote.
 - [ ] 7.2 Com o pacote instalado, criar um cartão e uma identidade reais de teste, abrir uma identidade antiga e preencher um cadastro pela extensão. Verificação: o usuário relata o que viu em cada passo.
 
 ## Workflow follow-up
