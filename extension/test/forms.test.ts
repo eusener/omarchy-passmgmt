@@ -80,7 +80,10 @@ describe("form detection", () => {
     const f = only(doc);
     expect(f.kind).toBe("identity");
     expect(f.fields.name).toBe(named(doc, "nome"));
-    expect(f.fields.document).toBe(named(doc, "cpf"));
+    expect(f.fields.cpf).toBe(named(doc, "cpf"));
+    expect(f.fields["address-number"]).toBe(named(doc, "numero"));
+    expect(f.fields.neighborhood).toBe(named(doc, "bairro"));
+    expect(f.fields.bday).toBe(named(doc, "nascimento"));
     expect(f.fields.tel).toBe(named(doc, "celular"));
     expect(f.fields["postal-code"]).toBe(named(doc, "cep"));
     expect(f.fields["address-line1"]).toBe(named(doc, "logradouro"));
@@ -129,10 +132,32 @@ describe("filling", () => {
     expect(named(auto, "b").value).toBe("08/30");
   });
 
+  it("keeps a lone number field out of non-address forms", () => {
+    document.body.innerHTML = `<form><label>Nome <input name="nome"></label><label>E-mail <input type="email" name="email"></label>
+      <label>Número da sorte <input name="numero"></label></form>`;
+    const f = detectForms(document)[0];
+    expect(f.fields["address-number"]).toBeUndefined();
+  });
+
+  it("sends the CPF, or the other document, to a generic document field", () => {
+    document.body.innerHTML = `<form><label>Nome <input name="nome"></label><label>E-mail <input type="email" name="email"></label>
+      <label>Documento <input name="documento"></label></form>`;
+    const f = detectForms(document)[0];
+    fillIdentity(f, { full_name: "Ana", cpf: "529.982.247-25" });
+    expect((document.querySelector('[name="documento"]') as HTMLInputElement).value).toBe("529.982.247-25");
+    fillIdentity(f, { full_name: "Ana", other_document: "MG-12.345.678" });
+    expect((document.querySelector('[name="documento"]') as HTMLInputElement).value).toBe("MG-12.345.678");
+  });
+
   it("fills an identity", () => {
     const doc = load("identity.html");
-    fillIdentity(only(doc), { full_name: "Ana Souza", postal_code: "01310-100", state: "RJ", city: "Rio" });
+    fillIdentity(only(doc), { full_name: "Ana Souza", postal_code: "01310-100", state: "RJ", city: "Rio",
+                              cpf: "529.982.247-25", address_number: "1000", neighborhood: "Bela Vista", birth_date: "1990-01-31" });
     expect(named(doc, "nome").value).toBe("Ana Souza");
+    expect(named(doc, "cpf").value).toBe("529.982.247-25");
+    expect(named(doc, "numero").value).toBe("1000");
+    expect(named(doc, "bairro").value).toBe("Bela Vista");
+    expect(named(doc, "nascimento").value).toBe("31/01/1990");
     expect(named(doc, "cep").value).toBe("01310-100");
     expect((doc.querySelector('[name="uf"]') as HTMLSelectElement).value).toBe("RJ");
   });

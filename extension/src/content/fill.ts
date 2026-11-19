@@ -77,12 +77,22 @@ const IDENTITY: Array<[FieldRole, string]> = [
   ["postal-code", "postal_code"],
   ["country", "country"],
   ["bday", "birth_date"],
-  ["document", "document_number"],
+  ["cpf", "cpf"],
+  ["address-number", "address_number"],
+  ["neighborhood", "neighborhood"],
 ];
 
 export function fillIdentity(form: DetectedForm, v: Record<string, string>): void {
   for (const [role, key] of IDENTITY) {
     const el = form.fields[role];
-    if (el && v[key]) setValue(el, v[key]);
+    if (!el || !v[key]) continue;
+    // Data guardada AAAA-MM-DD: um campo de texto recebe DD/MM/AAAA.
+    const iso = role === "bday" && /^\d{4}-\d{2}-\d{2}$/.test(v[key]);
+    const text = iso && !(el instanceof HTMLInputElement && el.type === "date");
+    setValue(el, text ? v[key].split("-").reverse().join("/") : v[key]);
   }
+  // Campo de documento genérico: o CPF, ou sem ele o outro documento.
+  const doc = form.fields.document;
+  const value = v.cpf || v.other_document || v.document_number;
+  if (doc && value && doc !== form.fields.cpf) setValue(doc, value);
 }

@@ -27,8 +27,8 @@
 
 ## 5. Extensão
 
-- [ ] 5.1 Acrescentar em `forms.ts` os papéis `cpf`, `address-number` e `neighborhood`. Em `fill.ts`, mapear esses papéis e fazer o papel `document` receber o CPF ou o outro documento. Verificação: testes unitários de detecção em páginas de cadastro brasileiras e um e2e com CPF, CEP, número e bairro preenchidos nos campos certos.
-- [ ] 5.2 Conferir o preenchimento da validade `MM/AA` a partir de `08/2030`. Verificação: um e2e preenche "08/30".
+- [x] 5.1 Acrescentar em `forms.ts` os papéis `cpf`, `address-number` e `neighborhood`. Em `fill.ts`, mapear esses papéis e fazer o papel `document` receber o CPF ou o outro documento. Verificação: testes unitários de detecção em páginas de cadastro brasileiras e um e2e com CPF, CEP, número e bairro preenchidos nos campos certos.
+- [x] 5.2 Conferir o preenchimento da validade `MM/AA` a partir de `08/2030`. Verificação: um e2e preenche "08/30".
 
 ## 6. Importadores
 

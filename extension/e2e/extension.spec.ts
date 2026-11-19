@@ -25,8 +25,8 @@ const ITEMS = [
   { id: "visa", type: "card", title: "Visa", brand: "Visa", last4: "1234",
     values: { holder: "ANA SOUZA", number: "4111 1111 1111 1234", exp_month: "08", exp_year: "2030", cvv: "123" } },
   { id: "eu", type: "identity", title: "Ana Souza", username: "Ana Souza",
-    values: { full_name: "Ana Souza", document_number: "123.456.789-09", phone: "(11) 91234-5678", postal_code: "01310-100",
-              address_line1: "Av. Paulista, 1000", city: "São Paulo", state: "SP" } },
+    values: { full_name: "Ana Souza", cpf: "123.456.789-09", phone: "(11) 91234-5678", postal_code: "01310-100",
+              address_line1: "Av. Paulista", address_number: "1000", neighborhood: "Bela Vista", city: "São Paulo", state: "SP" } },
 ];
 
 async function start(state: Record<string, unknown> = {}): Promise<Env> {
@@ -291,6 +291,9 @@ test("an address form is filled from an identity, without a confirmation window"
     await expect(page.locator('[name="nome"]')).toHaveValue("Ana Souza");
     await expect(page.locator('[name="cpf"]')).toHaveValue("123.456.789-09");
     await expect(page.locator('[name="cep"]')).toHaveValue("01310-100");
+    await expect(page.locator('[name="logradouro"]')).toHaveValue("Av. Paulista");
+    await expect(page.locator('[name="numero"]')).toHaveValue("1000");
+    await expect(page.locator('[name="bairro"]')).toHaveValue("Bela Vista");
     await expect(page.locator('[name="cidade"]')).toHaveValue("São Paulo");
     await expect(page.locator('[name="uf"]')).toHaveValue("SP");
     expect(calls(env, "fill")[0].params.kind).toBe("identity");
