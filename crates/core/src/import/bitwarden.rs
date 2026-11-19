@@ -95,6 +95,7 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
                     cvv: s(&c, "code").to_owned(),
                     pin: String::new(),
                     brand: s(&c, "brand").to_owned(),
+                    ..Default::default()
                 })
             }
             Some(4) => {
@@ -132,6 +133,7 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
                     postal_code: s(&i, "postalCode").to_owned(),
                     country: s(&i, "country").to_owned(),
                     document_number: doc,
+                    ..Default::default()
                 })
             }
             Some(5) => {

@@ -244,6 +244,7 @@ fn item(raw: &Value, files: &Files, now: Timestamp) -> ImportedItem {
                 cvv: by_id("cvv"),
                 pin: by_id("pin"),
                 brand: by_id("type"),
+                ..Default::default()
             })
         }
         "003" => ItemData::SecureNote,
@@ -269,6 +270,7 @@ fn item(raw: &Value, files: &Files, now: Timestamp) -> ImportedItem {
                 postal_code: s(&address, "zip").to_owned(),
                 country: s(&address, "country").to_owned(),
                 document_number: String::new(),
+                ..Default::default()
             })
         }
         "006" => ItemData::Document,
