@@ -7,6 +7,8 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
 
 #include "backend.h"
 #include "daemonclient.h"
@@ -48,6 +50,23 @@ class OmapasswdTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void destroyingAConnectedClientIsSafe() {
+        // The socket used to emit disconnected from its own destructor, into a
+        // lambda that touched members already destroyed.
+        QTemporaryDir dir;
+        QLocalServer server;
+        QVERIFY(server.listen(dir.filePath("d.sock")));
+        auto *client = new SocketDaemonClient(server.fullServerName());
+        QVERIFY(server.waitForNewConnection(2000));
+        QLocalSocket *peer = server.nextPendingConnection();
+        QTRY_VERIFY(peer->canReadLine() || peer->waitForReadyRead(100));
+        bool called = false;
+        client->call("status", {}, [&called](const QJsonValue &, const QString &, int) { called = true; });
+        delete client;
+        QVERIFY(!called);
+        QTRY_COMPARE(peer->state(), QLocalSocket::UnconnectedState);
+    }
+
     void backendLoadsTheVaultWhenUnlocked() {
         FakeDaemon d;
         unlockedFake(d);
