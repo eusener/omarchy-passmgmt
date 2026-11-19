@@ -113,6 +113,7 @@
         <file alias="ui/CardPreview.qml">ui/CardPreview.qml</file>
         <file alias="ui/FormLine.qml">ui/FormLine.qml</file>
         <file alias="ui/FormSection.qml">ui/FormSection.qml</file>
+        <file alias="ui/SmoothWheel.qml">ui/SmoothWheel.qml</file>
         <file alias="ui/Avatar.qml">ui/Avatar.qml</file>
         <file alias="ui/Banner.qml">ui/Banner.qml</file>
         <file alias="ui/Card.qml">ui/Card.qml</file>

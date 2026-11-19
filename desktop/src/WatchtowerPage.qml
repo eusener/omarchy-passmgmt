@@ -8,6 +8,7 @@ import "ui"
 // vazamentos consulta a rede, com o prefixo de 5 caracteres do hash.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     objectName: "watchtowerPage"
     contentHeight: column.implicitHeight + 56
     clip: true

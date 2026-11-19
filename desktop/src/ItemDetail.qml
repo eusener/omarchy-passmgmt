@@ -253,11 +253,13 @@ Item {
         Text { text: qsTr("Trash"); font.pixelSize: Style.size.title; font.weight: Font.DemiBold; color: Style.text }
         Text { text: qsTr("Items stay here for 30 days."); font.pixelSize: Style.size.small; color: Style.muted; Layout.bottomMargin: 12 }
         ListView {
+            id: trashList
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 2
             clip: true
             model: backend.trash
+            SmoothWheel { flickable: trashList }
             delegate: ItemRow {
                 required property var modelData
                 width: ListView.view.width
@@ -289,12 +291,14 @@ Item {
 
         Flickable {
             id: flick
+            objectName: "detailScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentHeight: body.implicitHeight + 26 + 24
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: GScrollBar {}
+            SmoothWheel { flickable: flick }
 
             ColumnLayout {
                 id: body

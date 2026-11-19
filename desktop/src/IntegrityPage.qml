@@ -8,6 +8,7 @@ import "ui"
 // versões diferentes do mesmo cofre a dispositivos diferentes aparece aqui.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     contentHeight: column.implicitHeight + 64
     clip: true
 

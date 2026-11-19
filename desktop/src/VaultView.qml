@@ -172,6 +172,7 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: GScrollBar {}
+                    SmoothWheel { flickable: navScroll }
 
                     ColumnLayout {
                         id: groups
@@ -441,6 +442,7 @@ Item {
                                 clip: true
                                 spacing: 2
                                 model: backend.items
+                                SmoothWheel { flickable: list }
                                 keyNavigationEnabled: true
                                 highlightMoveDuration: 0
                                 activeFocusOnTab: true

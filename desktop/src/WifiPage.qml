@@ -8,6 +8,7 @@ import "ui"
 // máquina nova, em lote. O sistema pede a autorização dele quando precisa.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     objectName: "wifiPage"
     contentHeight: column.implicitHeight + 64
     clip: true

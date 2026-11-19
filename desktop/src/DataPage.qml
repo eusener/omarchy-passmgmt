@@ -8,6 +8,7 @@ import "ui"
 // antes da confirmação na prévia, e o arquivo importado nunca é alterado.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     objectName: "dataPage"
     contentHeight: column.implicitHeight + 64
     clip: true

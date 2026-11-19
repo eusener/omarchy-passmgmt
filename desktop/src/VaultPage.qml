@@ -8,6 +8,7 @@ import "ui"
 // dela com a própria pessoa, por outro meio, como no SSH.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     property string vaultId
     readonly property var vault: backend.vaultById(vaultId)
     readonly property var m: backend.members.vault_id === vaultId ? backend.members : ({})

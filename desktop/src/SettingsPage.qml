@@ -6,6 +6,7 @@ import "ui"
 // Configurações, dispositivos, Emergency Kit e o que falta no sistema.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     contentHeight: column.implicitHeight + 64
     clip: true
     readonly property var s: backend.settings

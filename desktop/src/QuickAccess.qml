@@ -70,6 +70,7 @@ Item {
         ListView {
             id: list
             objectName: "quickList"
+            SmoothWheel { flickable: list }
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 8

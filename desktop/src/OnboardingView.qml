@@ -52,9 +52,11 @@ Item {
     }
 
     Flickable {
+        id: pageFlick
         anchors.fill: parent
         contentHeight: column.implicitHeight + 96
         clip: true
+        SmoothWheel { flickable: pageFlick }
         ColumnLayout {
             id: column
             anchors.horizontalCenter: parent.horizontalCenter

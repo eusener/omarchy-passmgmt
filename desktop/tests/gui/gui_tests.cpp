@@ -860,6 +860,43 @@ private slots:
         noGlass();
     }
 
+    // Rolagem direta: um clique da roda anda 96 px em pouco tempo (sem o
+    // arremesso com desaceleração do Qt), e o touchpad segue os pixels.
+    void wheelScrollsDirectly() {
+        QJsonObject person{{"type", "identity"}, {"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"}, {"phone", "(11) 91234-5678"},
+                           {"cpf", "529.982.247-25"}, {"rg", "12.345.678-9"}, {"cnh_number", "01234567890"}, {"passport_number", "FX1"},
+                           {"other_document", "x"}, {"address_line1", "Av. Paulista"}, {"address_number", "1000"},
+                           {"neighborhood", "Bela Vista"}, {"city", "São Paulo"}, {"state", "SP"}, {"postal_code", "01310-100"}};
+        open([person](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "p1"}, {"title", "Eu"}, {"kind", "identity"}}};
+            d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "p1"}, {"title", "Eu"}, {"notes", "linha\nlinha\nlinha"}, {"data", person}}}};
+        });
+        m_backend->selectItem("v1", "p1");
+        auto *flick = find("detailScroll");
+        QTRY_VERIFY(flick && flick->isVisible() && flick->property("contentHeight").toReal() > flick->height() + 200);
+        const QPointF at = flick->mapToScene(QPointF(flick->width() / 2, flick->height() / 2));
+        auto wheel = [this, at](QPoint pixel, QPoint angle) {
+            QWheelEvent e(at, window()->mapToGlobal(at), pixel, angle, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window(), &e);
+        };
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+        wheel(QPoint(), QPoint(0, -120));
+        QTest::qWait(200);
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 96);
+        // Dois cliques seguidos somam.
+        wheel(QPoint(), QPoint(0, -120));
+        wheel(QPoint(), QPoint(0, -120));
+        QTest::qWait(200);
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 288);
+        // Touchpad: exatamente os pixels, na hora.
+        wheel(QPoint(0, 30), QPoint(0, 30));
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 258);
+        // Não passa do topo.
+        wheel(QPoint(0, 5000), QPoint(0, 5000));
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 0);
+    }
+
     void sidebarFiltersTheList() {
         open(mockupVault);
         auto *list = find("itemList");
