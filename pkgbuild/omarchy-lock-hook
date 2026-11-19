@@ -1,0 +1,17 @@
+#!/bin/bash
+
+# omapasswd: trava o cofre junto com a tela do Omarchy (hook "lock").
+#
+# O Omarchy roda os hooks em ~/.config/omarchy/hooks/lock.d/ quando a tela
+# trava. Para usar este, crie o link (ver README):
+#   mkdir -p ~/.config/omarchy/hooks/lock.d
+#   ln -s /usr/share/omapasswd/omarchy/lock-hook ~/.config/omarchy/hooks/lock.d/omapasswd
+#
+# Não atrasa o bloqueio da tela: roda em segundo plano, com tempo limite. Não
+# inicia o serviço só para travar (parado, o cofre já está travado), e sai sem
+# erro se o omapasswd não estiver instalado.
+
+command -v omapasswd >/dev/null 2>&1 || exit 0
+systemctl --user --quiet is-active omapasswd.service || exit 0
+(timeout 3s omapasswd lock >/dev/null 2>&1 &)
+exit 0

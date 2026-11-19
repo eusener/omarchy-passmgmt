@@ -45,6 +45,19 @@ Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do ite
 | `?` | Mostrar os atalhos |
 | `Q` | Sair (pergunta antes se houver edição não salva) |
 
+### Travar junto com a tela
+
+O cofre trava quando a tela do Omarchy trava (`omarchy system lock`, `Super + Ctrl + L` ou o bloqueio por inatividade). O daemon percebe o bloqueio pelo Hyprland, sem configuração. Se o Hyprland não estiver disponível, Configurações mostra "travar com a tela: inativo".
+
+O pacote também traz um hook para o evento `lock` do Omarchy, que trava o cofre na hora em que a tela trava. O Omarchy ainda não dispara esse evento: a proposta está em _(link da proposta upstream)_. Para deixar o hook pronto, crie o link uma vez:
+
+```sh
+mkdir -p ~/.config/omarchy/hooks/lock.d
+ln -s /usr/share/omapasswd/omarchy/lock-hook ~/.config/omarchy/hooks/lock.d/omapasswd
+```
+
+O hook não atrasa o bloqueio da tela e não inicia o serviço só para travar. Para desligar, apague o link.
+
 ### Acesso rápido
 
 `omapasswd quick` abre uma busca flutuante: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). A janela fecha logo depois de copiar; com o cofre travado, ela pede o desbloqueio primeiro. Ela tem o app id `omapasswd-quick`, separado da janela principal, para receber regras próprias.

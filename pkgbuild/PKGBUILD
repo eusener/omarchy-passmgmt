@@ -68,6 +68,8 @@ package() {
     install -Dm755 "$srcdir/desktop/omapasswd-gui" "$pkgdir/usr/bin/omapasswd-gui"
     install -Dm755 "$srcdir/target/release/omapasswd-wifi-helper" "$pkgdir/usr/lib/omapasswd/omapasswd-wifi-helper"
     install -Dm755 pkgbuild/native-host "$pkgdir/usr/lib/omapasswd/native-host"
+    # Hook "lock" do Omarchy: o usuário liga com um link em ~/.config/omarchy/hooks/lock.d/.
+    install -Dm755 pkgbuild/omarchy-lock-hook "$pkgdir/usr/share/omapasswd/omarchy/lock-hook"
 
     install -Dm644 pkgbuild/omapasswd.desktop "$pkgdir/usr/share/applications/omapasswd.desktop"
     install -Dm644 pkgbuild/omapasswd-quick.desktop "$pkgdir/usr/share/applications/omapasswd-quick.desktop"
