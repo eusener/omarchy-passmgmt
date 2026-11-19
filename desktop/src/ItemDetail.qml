@@ -9,7 +9,7 @@ import QtQuick.Layouts
 // trecho selecionado, e não a senha.
 Rectangle {
     id: root
-    color: "#0e0e10"
+    color: "transparent"
     property bool editing: false
     property bool trashMode: false
     property var draft: ({})

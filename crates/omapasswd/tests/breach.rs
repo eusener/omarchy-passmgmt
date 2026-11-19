@@ -133,6 +133,21 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
         .await
         .unwrap();
     assert!(c.call("get", strength_of(&note["id"])).await.unwrap()["strength"].is_null());
+    // A barra lateral mostra quantos itens cada cofre tem.
+    assert_eq!(c.call("vaults", json!(null)).await.unwrap()[0]["items"], json!(6));
+    // O subtítulo da lista não traz segredo: de um cartão, só os 4 últimos dígitos.
+    let card = json!({ "title": "Nubank", "data": { "type": "card", "number": "5555 4444 3333 4821", "brand": "Mastercard", "cvv": "123" } });
+    c.call("item.save", json!({ "vault": personal, "item": card })).await.unwrap();
+    let wifi =
+        json!({ "title": "Casa", "data": { "type": "wifi_network", "ssid": "Casa", "password": "senha-wifi-longa" } });
+    c.call("item.save", json!({ "vault": personal, "item": wifi })).await.unwrap();
+    let list = c.call("list", json!({ "vault": personal })).await.unwrap();
+    let detail = |title: &str| list.as_array().unwrap().iter().find(|i| i["title"] == title).unwrap()["detail"].clone();
+    assert_eq!(detail("Nubank"), json!("Mastercard •••• 4821"));
+    assert_eq!(detail("Casa"), json!("WPA2"));
+    assert_eq!(detail("E-mail"), json!("ana@exemplo.com"));
+    assert_eq!(detail("Nota"), json!(""));
+    assert!(!list.to_string().contains("5555 4444"));
     let r = c.call("strength", json!({ "password": STRONG })).await.unwrap();
     assert_eq!((r["score"].clone(), r["length"].clone()), (json!(4), json!(17)));
     let r = c.call("strength", json!({ "password": "ana2024", "context": ["ana"] })).await.unwrap();

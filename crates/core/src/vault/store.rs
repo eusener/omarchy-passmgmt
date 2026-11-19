@@ -285,6 +285,11 @@ impl VaultStore {
             .collect()
     }
 
+    /// Quantos itens (fora da lixeira) o cofre tem, sem decifrar nenhum.
+    pub fn item_count(&self, vault_id: &str) -> Result<usize> {
+        Ok(self.cache.items(vault_id)?.into_iter().filter(|s| s.deleted_at.is_none()).count())
+    }
+
     /// Se o item tem alterações locais ainda não confirmadas pelo servidor.
     pub fn is_pending(&self, vault_id: &str, item_id: &str) -> Result<bool> {
         Ok(self.stored(vault_id, item_id)?.pending)

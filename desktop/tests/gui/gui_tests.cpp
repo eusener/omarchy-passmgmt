@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
@@ -85,6 +86,53 @@ void biaReadOnly(FakeDaemon &d) {
 }
 
 }  // namespace
+
+
+// O cofre dos mockups (docs/mockups/liquid-glass): 128 itens, os 9 primeiros
+// como na tela. Os ids foram escolhidos para os avatares saírem nas mesmas
+// cores do mockup (a cor vem do hash do id).
+void mockupVault(FakeDaemon &d) {
+    d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}, {"wayland", true}, {"screen_lock_integration", true}};
+    d.results["vaults"] = QJsonArray{
+        QJsonObject{{"vault_id", "pessoal-0"}, {"name", "Pessoal"}, {"permission", "manage"}, {"items", 94}},
+        QJsonObject{{"vault_id", "familia-2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}, {"items", 34}}};
+    auto item = [](const char *id, const char *title, const char *kind, const char *detail, bool favorite = false) {
+        return QJsonObject{{"vault_id", "pessoal-0"}, {"vault", "Pessoal"}, {"id", id}, {"title", title}, {"kind", kind},
+                           {"detail", detail}, {"favorite", favorite}, {"pending", false}};
+    };
+    QJsonArray list{
+        item("github-6", "GitHub", "login", "voce@exemplo.com"),
+        item("inter-2", "Banco Inter", "login", "agência 0001 · conta corrente"),
+        item("nubank-3", "Cartão Nubank", "card", "Mastercard •••• 4821"),
+        item("wifi-3", "Wi-Fi Casa", "wifi_network", "WPA2 · 5 GHz"),
+        item("vps-0", "servidor-vps", "ssh_key", "ed25519 · SHA256:9f2c…"),
+        item("gmail-1", "Gmail", "login", "voce@exemplo.com"),
+        item("receita-3", "Receita Federal", "login", "gov.br"),
+        item("codigos-5", "Códigos de recuperação", "secure_note", "nota segura"),
+        item("docker-0", "Docker Hub", "login", "voce")};
+    // Até as contagens do mockup: 71 logins, 6 cartões, 18 notas, 3 identidades,
+    // 9 redes, 4 chaves e o resto em passkeys; 12 favoritos.
+    const QList<QPair<const char *, int>> rest{{"login", 71 - 5}, {"card", 6 - 1}, {"secure_note", 18 - 1}, {"identity", 3},
+                                               {"wifi_network", 9 - 1}, {"ssh_key", 4 - 1}, {"passkey", 17}};
+    int n = 0;
+    for (const auto &[kind, count] : rest)
+        for (int i = 0; i < count; ++i, ++n) {
+            const QByteArray id = "extra-" + QByteArray::number(n);
+            list.append(item(id.constData(), "Item", kind, "", n < 12));
+        }
+    d.results["list"] = list;
+    d.results["get"] = QJsonObject{{"vault_id", "pessoal-0"}, {"pending", false}, {"strength", 4},
+        {"item", QJsonObject{{"id", "github-6"}, {"title", "GitHub"}, {"favorite", true}, {"tags", QJsonArray{"dev", "trabalho"}},
+                             {"data", QJsonObject{{"type", "login"}, {"username", "voce@exemplo.com"}, {"password", "••••••"},
+                                                  {"urls", QJsonArray{QJsonObject{{"url", "https://github.com"}}}}}}}}};
+    QJsonObject breached{{"vault_id", "pessoal-0"}, {"id", "extra-90"}, {"count", 3}};
+    d.results["watchtower"] = QJsonObject{
+        {"breached", QJsonArray{breached, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-91"}}, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-92"}}}},
+        {"reused", QJsonArray{QJsonObject{{"total", 2}, {"items", QJsonArray{QJsonObject{{"vault_id", "pessoal-0"}, {"id", "gmail-1"}},
+                                                                              QJsonObject{{"vault_id", "pessoal-0"}, {"id", "docker-0"}}}}}}},
+        {"weak", QJsonArray{}}, {"no_2fa", QJsonArray{}}, {"ignored", QJsonArray{}}};
+    d.results["sync"] = QJsonObject{};
+}
 
 class GuiTests : public QObject {
     Q_OBJECT
@@ -199,6 +247,29 @@ class GuiTests : public QObject {
         QDir().mkpath(dir);
         QTest::qWait(150);
         window()->grabWindow().save(dir + "/" + name + ".png");
+    }
+
+    // Vidro ligado: um hyprctl falso com o blur ligado e um papel de parede
+    // escuro (a opacidade do vidro fica na do mockup, 0,60).
+    void useGlass(const QTemporaryDir &dir) {
+        const QString command = dir.filePath("hyprctl");
+        QFile script(command);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho '{\"option\": \"decoration:rounding\", \"int\": 14}'\necho\n"
+                     "echo '{\"option\": \"decoration:blur:enabled\", \"bool\": true}'\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QImage wallpaper(64, 36, QImage::Format_RGB32);
+        wallpaper.fill(QColor("#130114"));
+        QVERIFY(wallpaper.save(dir.filePath("background.png")));
+        QVERIFY(QFile::link(dir.filePath("background.png"), dir.filePath("background")));
+        m_hyprctl = command;
+        m_themeDir = dir.path();
+    }
+
+    void noGlass() {
+        m_hyprctl = "/nonexistent/hyprctl";
+        m_themeDir.clear();
     }
 
     QJsonValue lastParams(const QString &method) const {
@@ -512,6 +583,64 @@ private slots:
         QVERIFY(m_daemon->called("settings"));
         QVERIFY(m_daemon->called("devices"));
         shot("settings");
+    }
+
+    // Barra lateral: filtros por categoria e favoritos, com contagens; a busca
+    // vale dentro do filtro; categoria vazia oferece criar.
+    void sidebarFiltersTheList() {
+        open(mockupVault);
+        auto *list = find("itemList");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QCOMPARE(find("navAll")->property("count").toString(), QString("128"));
+        QCOMPARE(find("filter_card")->property("count").toString(), QString("6"));
+        QCOMPARE(find("filter_login")->property("count").toString(), QString("71"));
+        QCOMPARE(find("navFavorites")->property("count").toString(), QString("12"));
+        QCOMPARE(find("vault_Pessoal")->property("count").toString(), QString("94"));
+
+        QMetaObject::invokeMethod(find("filter_card"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        QVERIFY(find("filter_card")->property("active").toBool());
+        QCOMPARE(find("listCaption")->property("text").toString(), QString("Cards"));
+
+        QMetaObject::invokeMethod(find("navFavorites"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 12);
+
+        // Busca dentro do filtro "Logins".
+        m_daemon->results["search"] = QJsonArray{m_daemon->results["list"].toArray()[1], m_daemon->results["list"].toArray()[2]};
+        QMetaObject::invokeMethod(find("filter_login"), "clicked");
+        key(Qt::Key_F, Qt::ControlModifier);
+        type("banco");
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QCOMPARE(m_backend->items().first().toMap().value("title").toString(), QString("Banco Inter"));
+        find("search")->setProperty("text", "");
+
+        // Categoria vazia: contagem 0, lista vazia e a ação de criar.
+        QJsonArray noKeys;
+        for (const auto &v : m_daemon->results["list"].toArray())
+            if (v.toObject().value("kind").toString() != "ssh_key")
+                noKeys.append(v);
+        m_daemon->results["list"] = noKeys;
+        m_backend->selectVault("");
+        QMetaObject::invokeMethod(find("filter_ssh_key"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        QCOMPARE(find("filter_ssh_key")->property("count").toString(), QString("0"));
+        QVERIFY(find("emptyListCreate")->isVisible());
+        QMetaObject::invokeMethod(find("emptyListCreate"), "clicked");
+        QTRY_VERIFY(find<QObject>("sshKeyDialog")->property("opened").toBool());
+    }
+
+    // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
+    void mockupMainScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open(mockupVault);
+        QTRY_VERIFY(m_theme->blur());
+        window()->resize(1168, 720);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTest::qWait(100);
+        shot("glass-main");
+        noGlass();
     }
 
     // "Transparência" nas configurações: com o blur do Hyprland, a janela é
@@ -990,7 +1119,7 @@ private slots:
         };
         open(vault);
         // O número de vazadas aparece na barra lateral desde o desbloqueio.
-        QTRY_VERIFY(find("navWatchtower")->property("text").toString().contains("(1)"));
+        QTRY_COMPARE(find("navWatchtower")->property("badge").toInt(), 1);
         QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
         QTRY_VERIFY(find("watchtowerPage"));
         QTRY_VERIFY(find("watchtowerBreachedTitle")->isVisible());

@@ -6,7 +6,7 @@ import "ui"
 
 ApplicationWindow {
     id: win
-    width: quickMode ? 640 : 1100
+    width: quickMode ? 640 : 1168
     height: quickMode ? 420 : 720
     minimumWidth: quickMode ? 480 : 760
     minimumHeight: quickMode ? 300 : 500
@@ -68,6 +68,13 @@ ApplicationWindow {
         objectName: "windowBackground"
         anchors.fill: parent
         color: Style.glass ? Style.withAlpha(Style.tint, Style.glassAlpha) : Style.detail
+        // Luz de 1 px no topo do vidro; o Hyprland arredonda os cantos e desenha a borda.
+        Rectangle {
+            visible: Style.glass
+            width: parent.width
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.16)
+        }
     }
 
     Item {

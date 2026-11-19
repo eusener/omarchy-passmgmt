@@ -10,7 +10,7 @@ T.TextField {
     property bool large: false
 
     implicitWidth: 240
-    implicitHeight: large ? 64 : 40
+    implicitHeight: large ? 64 : 42
     leftPadding: large ? 22 + 22 + 14 : 12 + 17 + 10
     rightPadding: (large ? 22 : 12) + (hint.visible ? hint.width + 10 : 0)
     verticalAlignment: TextInput.AlignVCenter

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Três colunas, como no 1Password: cofres, lista de itens e o item. As
 // configurações e a integridade ocupam as duas colunas da direita.
@@ -11,6 +12,29 @@ Item {
     property string page: "items"
     // Cofre aberto na página de membros.
     property string pageVault: ""
+
+    // Total de itens de todos os cofres (contagens por cofre vêm do daemon).
+    readonly property int totalItems: backend.vaults.reduce((n, v) => n + (v.items || 0), 0)
+    readonly property var kindNames: ({
+        login: qsTr("Login"), card: qsTr("Card"), identity: qsTr("Identity"), wifi_network: qsTr("Wi-Fi network"),
+        ssh_key: qsTr("SSH key"), passkey: qsTr("Passkey"), secure_note: qsTr("Secure note"), document: qsTr("Document")
+    })
+    readonly property var categories: [
+        { kind: "login", icon: "key-round", name: qsTr("Logins") },
+        { kind: "card", icon: "credit-card", name: qsTr("Cards") },
+        { kind: "secure_note", icon: "file-text", name: qsTr("Secure notes") },
+        { kind: "identity", icon: "user", name: qsTr("Identities") },
+        { kind: "wifi_network", icon: "wifi", name: qsTr("Wi-Fi networks") },
+        { kind: "ssh_key", icon: "terminal", name: qsTr("SSH keys") }
+    ]
+    // Título do grupo da lista: o filtro ou o cofre escolhido.
+    readonly property string listCaption: {
+        const cat = categories.find(c => c.kind === backend.filter)
+        if (cat) return cat.name
+        if (backend.filter === "favorites") return qsTr("Favorites")
+        if (backend.currentVault !== "") return backend.vaultById(backend.currentVault).name || ""
+        return qsTr("All items")
+    }
 
     function requestQuit() { detail.requestQuit() }
     function newItem(kind) {
@@ -80,6 +104,8 @@ Item {
                 : qsTr("This computer's clock is %1 behind the server, so 2FA codes may be rejected.")).arg(amount)
                 + " " + qsTr("Turn on automatic time with `timedatectl set-ntp true`."))
         }
+        if (backend.swapOnDisk)
+            list.push(qsTr("Swap on disk is active: keys may reach the disk. Prefer zram or encrypted swap."))
         if (backend.missingTools.indexOf("wl-copy") >= 0)
             list.push(qsTr("wl-copy is missing, so passwords can't be copied. Install the wl-clipboard package."))
         return list
@@ -89,100 +115,231 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Coluna 1: cofres, páginas e status de sync.
+        // Coluna 1: filtros, cofres, categorias, segurança, ferramentas e status de sync.
         Rectangle {
-            Layout.preferredWidth: 220
+            id: sidebar
+            Layout.preferredWidth: Style.sidebarWidth
             Layout.fillHeight: true
-            color: "#141417"
+            color: Style.glass ? Style.shade(0.16) : Style.side
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.line }
+
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 4
+                anchors.topMargin: 14
+                anchors.bottomMargin: 10
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 18
+
                 RowLayout {
-                    Layout.bottomMargin: 12
-                    Label { text: "omapasswd"; font.pixelSize: 18; font.bold: true; color: theme.accent; Layout.fillWidth: true }
-                    ToolButton {
-                        text: "+"
-                        font.pixelSize: 20
-                        onClicked: newMenu.open()
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("New item (Ctrl+N)")
-                        Menu {
+                    spacing: 10
+                    Layout.leftMargin: 6
+                    Layout.rightMargin: 4
+                    Layout.preferredHeight: 36
+                    Rectangle {
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        radius: Style.radius.logo
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: Style.accentHi }
+                            GradientStop { position: 1; color: Style.accent }
+                        }
+                        Icon { anchors.centerIn: parent; name: "key-round"; size: 15; color: Style.accentFg }
+                    }
+                    Text {
+                        text: "omapasswd"
+                        font.pixelSize: Style.size.brand
+                        font.weight: Font.DemiBold
+                        color: Style.text
+                        Layout.fillWidth: true
+                    }
+                    IconButton {
+                        objectName: "newButton"
+                        iconName: "plus"
+                        iconSize: 18
+                        text: qsTr("New item (Ctrl+N)")
+                        onClicked: newMenu.popup(this, 0, height + 4)
+                        GMenu {
                             id: newMenu
-                            MenuItem { text: qsTr("Login"); onTriggered: root.newItem("login") }
-                            MenuItem { text: qsTr("Secure note"); onTriggered: root.newItem("secure_note") }
-                            MenuItem { text: qsTr("Card"); onTriggered: root.newItem("card") }
-                            MenuItem { text: qsTr("Identity"); onTriggered: root.newItem("identity") }
-                            MenuItem { text: qsTr("Wi-Fi network"); onTriggered: root.newItem("wifi_network") }
-                            MenuItem { objectName: "newSshKey"; text: qsTr("SSH key…"); onTriggered: sshKeyDialog.openFresh() }
-                            MenuSeparator {}
-                            MenuItem { objectName: "newVault"; text: qsTr("Vault…"); onTriggered: newVaultDialog.open() }
+                            GMenuItem { iconName: "key-round"; text: qsTr("Login"); onTriggered: root.newItem("login") }
+                            GMenuItem { iconName: "file-text"; text: qsTr("Secure note"); onTriggered: root.newItem("secure_note") }
+                            GMenuItem { iconName: "credit-card"; text: qsTr("Card"); onTriggered: root.newItem("card") }
+                            GMenuItem { iconName: "user"; text: qsTr("Identity"); onTriggered: root.newItem("identity") }
+                            GMenuItem { iconName: "wifi"; text: qsTr("Wi-Fi network"); onTriggered: root.newItem("wifi_network") }
+                            GMenuItem { objectName: "newSshKey"; iconName: "terminal"; text: qsTr("SSH key…"); onTriggered: sshKeyDialog.openFresh() }
+                            GMenuSeparator {}
+                            GMenuItem { objectName: "newVault"; iconName: "vault"; text: qsTr("Vault…"); onTriggered: newVaultDialog.open() }
                         }
                     }
                 }
-                SidebarEntry {
-                    text: qsTr("All items")
-                    active: root.page === "items" && backend.currentVault === ""
-                    onClicked: { root.page = "items"; backend.selectVault("") }
-                }
-                Repeater {
-                    model: backend.vaults
-                    SidebarEntry {
-                        id: entry
-                        objectName: "vault_" + modelData.name
-                        text: modelData.name
-                        active: (root.page === "items" && backend.currentVault === modelData.vault_id)
-                            || (root.page === "vault" && root.pageVault === modelData.vault_id)
-                        rightPadding: 40
-                        onClicked: { root.page = "items"; backend.selectVault(modelData.vault_id) }
-                        // Compartilhado: ícone de pessoas. Em qualquer cofre, o botão abre os membros.
-                        ToolButton {
-                            objectName: "members_" + modelData.name
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: modelData.shared === true || entry.hovered || entry.active
-                            opacity: modelData.shared === true ? 0.9 : 0.5
-                            icon.source: "qrc:/icons/shared.svg"
-                            icon.width: 16
-                            icon.height: 16
-                            onClicked: root.openVault(modelData.vault_id)
-                            ToolTip.visible: hovered
-                            ToolTip.text: modelData.shared === true ? qsTr("Shared vault: members") : qsTr("Share this vault")
-                        }
-                    }
-                }
-                Item { Layout.fillHeight: true }
-                SidebarEntry { text: qsTr("Trash"); onClicked: { root.page = "items"; backend.loadTrash(); detail.showTrash() } }
-                SidebarEntry {
-                    objectName: "navWatchtower"
-                    readonly property int alerts: (backend.watchtower.breached || []).length
-                    text: alerts > 0 ? qsTr("Watchtower (%1)").arg(alerts) : qsTr("Watchtower")
-                    active: root.page === "watchtower"
-                    onClicked: root.page = "watchtower"
-                }
-                SidebarEntry { objectName: "navData"; text: qsTr("Import & backup"); active: root.page === "data"; onClicked: root.page = "data" }
-                SidebarEntry { objectName: "navWifi"; text: qsTr("Wi-Fi"); active: root.page === "wifi"; onClicked: root.page = "wifi" }
-                SidebarEntry { objectName: "navIntegrity"; text: qsTr("Integrity"); active: root.page === "integrity"; onClicked: root.page = "integrity" }
-                SidebarEntry { text: qsTr("Settings"); active: root.page === "settings"; onClicked: root.page = "settings" }
-                Label {
-                    Layout.topMargin: 8
-                    text: backend.syncState === "syncing" ? qsTr("Syncing…")
-                        : backend.syncState === "offline" ? qsTr("Offline")
-                        : backend.syncState === "error" ? qsTr("Sync error")
-                        : backend.syncState === "outdated" ? qsTr("Update needed")
-                        : backend.lastSync > 0 ? qsTr("Synced at %1").arg(new Date(backend.lastSync).toLocaleTimeString(Qt.locale(), Locale.ShortFormat))
-                        : qsTr("Not synced yet")
-                    opacity: 0.6
-                    font.pixelSize: 12
-                    color: backend.syncState === "idle" || backend.syncState === "syncing" ? "white" : "#e05555"
-                }
-                Label {
-                    visible: backend.swapOnDisk
-                    text: qsTr("Swap on disk is active: keys may reach the disk. Prefer zram or encrypted swap.")
-                    wrapMode: Text.Wrap
+
+                // Os grupos rolam; a marca e o rodapé ficam fixos.
+                Flickable {
+                    id: navScroll
                     Layout.fillWidth: true
-                    font.pixelSize: 11
-                    color: "#d9a441"
+                    Layout.fillHeight: true
+                    contentHeight: groups.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: GScrollBar {}
+
+                    ColumnLayout {
+                        id: groups
+                        width: navScroll.width
+                        spacing: 18
+
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            NavEntry {
+                                objectName: "navAll"
+                                iconName: "layout-grid"
+                                text: qsTr("All items")
+                                count: root.totalItems
+                                active: root.page === "items" && backend.currentVault === "" && backend.filter === "all"
+                                onClicked: { root.page = "items"; backend.filter = "all"; backend.selectVault("") }
+                            }
+                            NavEntry {
+                                objectName: "navFavorites"
+                                iconName: "star"
+                                text: qsTr("Favorites")
+                                count: backend.counts.favorites || 0
+                                active: root.page === "items" && backend.filter === "favorites"
+                                onClicked: { root.page = "items"; backend.filter = "favorites" }
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            SidebarCaption { text: qsTr("Vaults") }
+                            Repeater {
+                                model: backend.vaults
+                                NavEntry {
+                                    id: entry
+                                    objectName: "vault_" + modelData.name
+                                    swatch: Style.avatarColor(modelData.vault_id)
+                                    text: modelData.name
+                                    count: modelData.items !== undefined ? modelData.items : ""
+                                    active: (root.page === "items" && backend.currentVault === modelData.vault_id)
+                                        || (root.page === "vault" && root.pageVault === modelData.vault_id)
+                                    onClicked: { root.page = "items"; backend.selectVault(modelData.vault_id) }
+                                    // Compartilhado: ícone de pessoas, sempre. Em qualquer cofre, ele abre os membros.
+                                    IconButton {
+                                        objectName: "members_" + modelData.name
+                                        implicitWidth: 22
+                                        implicitHeight: 22
+                                        iconName: "users"
+                                        iconSize: 14
+                                        visible: modelData.shared === true || entry.hovered || entry.active
+                                        opacity: modelData.shared === true ? 1 : 0.6
+                                        text: modelData.shared === true ? qsTr("Shared vault: members") : qsTr("Share this vault")
+                                        onClicked: root.openVault(modelData.vault_id)
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            SidebarCaption { text: qsTr("Categories") }
+                            Repeater {
+                                model: root.categories
+                                NavEntry {
+                                    objectName: "filter_" + modelData.kind
+                                    iconName: modelData.icon
+                                    text: modelData.name
+                                    count: backend.counts[modelData.kind] || 0
+                                    active: root.page === "items" && backend.filter === modelData.kind
+                                    onClicked: { root.page = "items"; backend.filter = modelData.kind }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            SidebarCaption { text: qsTr("Security") }
+                            NavEntry {
+                                objectName: "navWatchtower"
+                                readonly property int alerts: (backend.watchtower.breached || []).length
+                                iconName: "shield"
+                                text: qsTr("Watchtower")
+                                badge: alerts
+                                active: root.page === "watchtower"
+                                onClicked: root.page = "watchtower"
+                            }
+                            NavEntry {
+                                objectName: "navIntegrity"
+                                iconName: "fingerprint"
+                                text: qsTr("Integrity")
+                                active: root.page === "integrity"
+                                onClicked: root.page = "integrity"
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            SidebarCaption { text: qsTr("Tools") }
+                            NavEntry {
+                                objectName: "navTrash"
+                                iconName: "trash"
+                                text: qsTr("Trash")
+                                onClicked: { root.page = "items"; backend.loadTrash(); detail.showTrash() }
+                            }
+                            NavEntry {
+                                objectName: "navData"
+                                iconName: "archive"
+                                text: qsTr("Import & backup")
+                                active: root.page === "data"
+                                onClicked: root.page = "data"
+                            }
+                            NavEntry {
+                                objectName: "navWifi"
+                                iconName: "wifi"
+                                text: qsTr("Wi-Fi")
+                                active: root.page === "wifi"
+                                onClicked: root.page = "wifi"
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    spacing: 8
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 6
+                    StatusDot {
+                        color: backend.syncState === "idle" || backend.syncState === "syncing" ? Style.ok : Style.danger
+                    }
+                    Text {
+                        objectName: "syncStatus"
+                        text: backend.syncState === "syncing" ? qsTr("Syncing…")
+                            : backend.syncState === "offline" ? qsTr("Offline")
+                            : backend.syncState === "error" ? qsTr("Sync error")
+                            : backend.syncState === "outdated" ? qsTr("Update needed")
+                            : backend.lastSync > 0 ? qsTr("Synced at %1").arg(new Date(backend.lastSync).toLocaleTimeString(Qt.locale(), Locale.ShortFormat))
+                            : qsTr("Not synced yet")
+                        font.pixelSize: Style.size.small
+                        color: Style.muted
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    IconButton {
+                        objectName: "navSettings"
+                        iconName: "sliders-horizontal"
+                        text: qsTr("Settings (Ctrl+,)")
+                        checked: root.page === "settings"
+                        onClicked: root.page = "settings"
+                    }
+                    IconButton {
+                        objectName: "lockButton"
+                        iconName: "lock"
+                        text: qsTr("Lock (Ctrl+L)")
+                        onClicked: backend.lock()
+                    }
                 }
             }
         }
@@ -192,80 +349,48 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // Cofres recebidos à espera de conferência de quem os criou.
-            Repeater {
-                model: backend.pendingShares
-                Rectangle {
-                    objectName: "pendingShare"
-                    Layout.fillWidth: true
-                    implicitHeight: pendingRow.implicitHeight + 16
-                    color: "#1d2433"
-                    RowLayout {
-                        id: pendingRow
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        anchors.leftMargin: 16
-                        Label {
-                            text: modelData.key_changed
-                                ? qsTr("%1 shared a vault with you, but their key changed since you last checked it. Confirm with them before accepting.").arg(modelData.email)
-                                : qsTr("%1 shared a vault with you. Check their fingerprint to see it.").arg(modelData.email)
-                            wrapMode: Text.Wrap
-                            color: modelData.key_changed ? "#f2b8b8" : "#c8d6f0"
-                            Layout.fillWidth: true
-                        }
-                        Button {
+            // Avisos no topo: cofres recebidos à espera de conferência, promoções
+            // em cofres órfãos e problemas, cada um com a ação sugerida.
+            ColumnLayout {
+                spacing: 8
+                visible: backend.pendingShares.length + backend.promotions.length + root.problems.length > 0
+                Layout.fillWidth: true
+                Layout.margins: 12
+                Layout.bottomMargin: 0
+                Repeater {
+                    model: backend.pendingShares
+                    Banner {
+                        objectName: "pendingShare"
+                        kind: modelData.key_changed ? "danger" : "info"
+                        iconName: "users"
+                        text: modelData.key_changed
+                            ? qsTr("%1 shared a vault with you, but their key changed since you last checked it. Confirm with them before accepting.").arg(modelData.email)
+                            : qsTr("%1 shared a vault with you. Check their fingerprint to see it.").arg(modelData.email)
+                        actions: GButton {
                             objectName: "reviewShare"
                             text: qsTr("Review")
-                            flat: true
                             enabled: !modelData.key_changed
                             onClicked: { acceptDialog.share = modelData; acceptDialog.open() }
                         }
                     }
                 }
-            }
-            // Promoções em cofres órfãos, até o usuário dispensar.
-            Repeater {
-                model: backend.promotions
-                Rectangle {
-                    objectName: "promotion"
-                    Layout.fillWidth: true
-                    implicitHeight: promoRow.implicitHeight + 16
-                    color: "#3a2e14"
-                    RowLayout {
-                        id: promoRow
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        anchors.leftMargin: 16
-                        Label {
-                            text: modelData.you
-                                ? qsTr("You are now a manager of %1: its previous manager's account was deleted, and its key was rotated.").arg(modelData.vault)
-                                : qsTr("%1 is now a manager of %2: its previous manager's account was deleted.").arg(modelData.email).arg(modelData.vault)
-                            wrapMode: Text.Wrap
-                            color: "#f0c674"
-                            Layout.fillWidth: true
-                        }
-                        Button { text: qsTr("Members"); flat: true; onClicked: root.openVault(modelData.vault_id) }
-                        Button { text: qsTr("Dismiss"); flat: true; onClicked: backend.dismissPromotion(modelData.vault_id, modelData.seq) }
+                Repeater {
+                    model: backend.promotions
+                    Banner {
+                        objectName: "promotion"
+                        kind: "warn"
+                        text: modelData.you
+                            ? qsTr("You are now a manager of %1: its previous manager's account was deleted, and its key was rotated.").arg(modelData.vault)
+                            : qsTr("%1 is now a manager of %2: its previous manager's account was deleted.").arg(modelData.email).arg(modelData.vault)
+                        actions: [
+                            GButton { text: qsTr("Members"); variant: "ghost"; onClicked: root.openVault(modelData.vault_id) },
+                            GButton { text: qsTr("Dismiss"); variant: "ghost"; onClicked: backend.dismissPromotion(modelData.vault_id, modelData.seq) }
+                        ]
                     }
                 }
-            }
-
-            // Avisos no topo, cada um com a ação sugerida.
-            Repeater {
-                model: root.problems
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: problemText.implicitHeight + 16
-                    color: "#3a2e14"
-                    Label {
-                        id: problemText
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        anchors.leftMargin: 16
-                        text: modelData
-                        wrapMode: Text.Wrap
-                        color: "#f0c674"
-                    }
+                Repeater {
+                    model: root.problems
+                    Banner { kind: "warn"; text: modelData }
                 }
             }
 
@@ -278,18 +403,25 @@ Item {
                     spacing: 0
                     // Coluna 2: busca e lista.
                     Rectangle {
-                        Layout.preferredWidth: 320
+                        Layout.preferredWidth: Style.listWidth
                         Layout.fillHeight: true
-                        color: "#18181c"
+                        color: Style.glass ? "transparent" : Style.list
+                        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.line }
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 8
-                            TextField {
+                            anchors.rightMargin: 1
+                            spacing: 0
+                            SearchField {
                                 id: search
                                 objectName: "search"
-                                placeholderText: qsTr("Search")
+                                placeholderText: backend.currentVault !== ""
+                                    ? qsTr("Search in %1").arg(backend.vaultById(backend.currentVault).name || "")
+                                    : qsTr("Search all items")
+                                shortcut: "Ctrl F"
                                 Layout.fillWidth: true
+                                Layout.margins: 12
+                                Layout.topMargin: 14
+                                Layout.bottomMargin: 10
                                 onTextChanged: backend.query = text
                                 Keys.onDownPressed: { list.forceActiveFocus(); list.currentIndex = 0 }
                                 Keys.onReturnPressed: { list.forceActiveFocus(); list.currentIndex = 0; list.open() }
@@ -298,34 +430,78 @@ Item {
                                     if (e.matches(StandardKey.Copy) && selectedText === "") { backend.copy("password"); e.accepted = true }
                                 }
                             }
+                            SidebarCaption {
+                                objectName: "listCaption"
+                                text: root.listCaption
+                                topPadding: 4
+                                Layout.leftMargin: 12
+                                Layout.bottomMargin: 6
+                            }
                             ListView {
                                 id: list
                                 objectName: "itemList"
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
+                                Layout.leftMargin: 8
+                                Layout.rightMargin: 8
                                 clip: true
+                                spacing: 2
                                 model: backend.items
                                 keyNavigationEnabled: true
                                 highlightMoveDuration: 0
                                 activeFocusOnTab: true
+                                ScrollBar.vertical: GScrollBar {}
                                 function open() {
                                     if (currentIndex >= 0 && currentIndex < count)
                                         backend.selectItem(backend.items[currentIndex].vault_id, backend.items[currentIndex].id)
                                 }
                                 delegate: ItemRow {
+                                    required property var modelData
+                                    required property int index
+                                    readonly property var vault: backend.vaultById(modelData.vault_id)
+                                    readonly property string problem: (backend.watchtower, backend.watchtowerFor(modelData.vault_id, modelData.id).kind || "")
                                     width: ListView.view.width
-                                    entry: modelData
+                                    itemId: modelData.id
+                                    title: modelData.title || ""
+                                    subtitle: modelData.detail || modelData.username || root.kindNames[modelData.kind] || ""
                                     current: ListView.isCurrentItem
+                                    favorite: modelData.favorite === true
+                                    shared: vault.shared === true
+                                    sharedTip: qsTr("In the shared vault %1").arg(modelData.vault || "")
+                                    pending: modelData.pending === true
+                                    warn: problem === "breached" || problem === "reused" || problem === "weak"
                                     onClicked: { list.currentIndex = index; list.open() }
                                 }
                                 Keys.onReturnPressed: open()
                                 Keys.onEnterPressed: open()
                                 Keys.onUpPressed: currentIndex <= 0 ? search.forceActiveFocus() : decrementCurrentIndex()
-                                Label {
+
+                                // Lista vazia: o porquê e, numa categoria, a ação de criar.
+                                ColumnLayout {
                                     anchors.centerIn: parent
+                                    width: parent.width - 32
                                     visible: list.count === 0
-                                    text: backend.query !== "" ? qsTr("Nothing found") : qsTr("No items yet. Press Ctrl+N to add one.")
-                                    opacity: 0.5
+                                    spacing: 12
+                                    Text {
+                                        objectName: "emptyList"
+                                        text: backend.query !== "" ? qsTr("Nothing found")
+                                            : backend.filter === "favorites" ? qsTr("No favorites yet. Mark an item with the star while editing it.")
+                                            : root.categories.some(c => c.kind === backend.filter) ? qsTr("Nothing in %1 yet.").arg(root.listCaption)
+                                            : qsTr("No items yet. Press Ctrl+N to add one.")
+                                        font.pixelSize: Style.size.body
+                                        color: Style.muted
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: Text.AlignHCenter
+                                        Layout.fillWidth: true
+                                    }
+                                    GButton {
+                                        objectName: "emptyListCreate"
+                                        visible: backend.query === "" && root.categories.some(c => c.kind === backend.filter)
+                                        iconName: "plus"
+                                        text: backend.filter === "ssh_key" ? qsTr("New SSH key") : qsTr("Add item")
+                                        Layout.alignment: Qt.AlignHCenter
+                                        onClicked: backend.filter === "ssh_key" ? sshKeyDialog.openFresh() : root.newItem(backend.filter)
+                                    }
                                 }
                             }
                         }
@@ -524,48 +700,15 @@ Item {
         onAccepted: backend.acceptShare(share.vault_id, share.fingerprint)
     }
 
-    component SidebarEntry: ItemDelegate {
-        property bool active: false
+    component SidebarCaption: Text {
+        font.pixelSize: Style.size.caption
+        font.weight: Font.Medium
+        font.letterSpacing: Style.captionSpacing
+        font.capitalization: Font.AllUppercase
+        color: Style.faint
+        leftPadding: 10
+        Layout.bottomMargin: 4
+        elide: Text.ElideRight
         Layout.fillWidth: true
-        highlighted: active
-        Material.roundedScale: theme.radius
-    }
-
-    component ItemRow: ItemDelegate {
-        property var entry
-        property bool current
-        highlighted: current
-        contentItem: ColumnLayout {
-            spacing: 2
-            RowLayout {
-                Label { text: "★"; color: theme.accent; visible: entry.favorite === true }
-                Label { text: entry.title; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                Image {
-                    visible: backend.vaultById(entry.vault_id).shared === true
-                    source: "qrc:/icons/shared.svg"
-                    sourceSize: Qt.size(14, 14)
-                    opacity: 0.6
-                    ToolTip.visible: sharedHover.hovered
-                    ToolTip.text: qsTr("In the shared vault %1").arg(entry.vault)
-                    HoverHandler { id: sharedHover }
-                }
-                Label {
-                    visible: entry.pending === true
-                    text: "●"
-                    font.pixelSize: 10
-                    color: "#d9a441"
-                    ToolTip.visible: pendingHover.hovered
-                    ToolTip.text: qsTr("Waiting to sync")
-                    HoverHandler { id: pendingHover }
-                }
-            }
-            Label {
-                text: entry.username || entry.vault || ""
-                opacity: 0.6
-                font.pixelSize: 12
-                elide: Text.ElideRight
-                Layout.fillWidth: true
-            }
-        }
     }
 }
