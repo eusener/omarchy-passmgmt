@@ -135,5 +135,7 @@
         <file alias="ui/Tag.qml">ui/Tag.qml</file>
         <file alias="ui/TotpRing.qml">ui/TotpRing.qml</file>
         <file alias="ui/GTextArea.qml">ui/GTextArea.qml</file>
+        <file alias="ui/GSlider.qml">ui/GSlider.qml</file>
+        <file alias="ui/Segmented.qml">ui/Segmented.qml</file>
     </qresource>
 </RCC>

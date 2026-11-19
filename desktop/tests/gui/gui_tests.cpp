@@ -675,6 +675,43 @@ private slots:
         QTRY_VERIFY(!find("watchtowerBanner")->isVisible());
     }
 
+    // Edição: o medidor acompanha a senha digitada (o daemon estima), e a
+    // senha gerada entra no campo.
+    void editingUpdatesTheStrengthWhileTyping() {
+        open(mockupVault);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTRY_VERIFY(find("editButton"));
+        key(Qt::Key_E, Qt::ControlModifier);
+        auto *password = find("edit_password");
+        QTRY_VERIFY(password && password->isVisible());
+
+        m_daemon->results["strength"] = QJsonObject{{"score", 1}, {"length", 6}};
+        password->setProperty("text", "");
+        password->forceActiveFocus();
+        type("abc123");
+        QTRY_COMPARE(find("strengthMeter")->property("score").toInt(), 1);
+        QVERIFY(find("strengthMeter")->property("label").toString().contains(" 6 "));
+        QCOMPARE(lastParams("strength").toObject().value("password").toString(), QString("abc123"));
+
+        m_daemon->results["strength"] = QJsonObject{{"score", 4}, {"length", 12}};
+        type("!Zq#9x");
+        QTRY_COMPARE(find("strengthMeter")->property("score").toInt(), 4);
+        QVERIFY(find("strengthMeter")->property("label").toString().contains(" 12 "));
+        shot("main-editing-strength");
+
+        // O gerador preenche o campo.
+        m_daemon->results["generate"] = QJsonValue("Gerada-Pelo-Daemon-42");
+        QObject *generator = find<QObject>("generatorPopup");
+        auto *generate = find("generate_password");
+        generate->forceActiveFocus(); // como no clique, o foco sai do campo
+        QMetaObject::invokeMethod(generate, "clicked");
+        QTRY_VERIFY(generator->property("opened").toBool());
+        shot("generator");
+        QMetaObject::invokeMethod(find("useGenerated"), "clicked");
+        QTRY_COMPARE(password->property("text").toString(), QString("Gerada-Pelo-Daemon-42"));
+    }
+
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
     void mockupMainScene() {
         QTemporaryDir dir;

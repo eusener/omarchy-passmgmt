@@ -940,6 +940,7 @@ Item {
                 GToolTip { visible: countdownHover.hovered; text: qsTr("%n seconds until the next code", "", backend.totpRemaining) }
             },
             GButton {
+                objectName: field.spec.generate === true ? "generate_" + field.spec.key : ""
                 visible: root.editing && field.spec.generate === true
                 variant: "ghost"
                 iconName: "dices"
