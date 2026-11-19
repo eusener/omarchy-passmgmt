@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Importar de outros gerenciadores, exportar e cuidar dos backups. Os
 // arquivos são escolhidos pelo seletor do sistema (portal). Nada é gravado
@@ -11,7 +11,6 @@ Flickable {
     objectName: "dataPage"
     contentHeight: column.implicitHeight + 64
     clip: true
-    Material.roundedScale: theme.radius
 
     readonly property var b: backend.backups
     readonly property var writableVaults: backend.vaults.filter(v => v.permission !== "read")
@@ -64,8 +63,8 @@ Flickable {
         default property alias content: inner.data
         Layout.fillWidth: true
         implicitHeight: inner.implicitHeight + 32
-        radius: Math.min(8, theme.radius)
-        color: "#18181c"
+        radius: Style.radius.row
+        color: Style.surface
         ColumnLayout {
             id: inner
             anchors.fill: parent
@@ -81,16 +80,16 @@ Flickable {
         width: Math.min(root.width - 64, 760)
         spacing: 12
 
-        Label { text: qsTr("Import & backup"); font.pixelSize: 24 }
+        Text { text: qsTr("Import & backup"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
 
         Rectangle {
             objectName: "dataMessage"
             visible: root.message !== ""
             Layout.fillWidth: true
             implicitHeight: messageLabel.implicitHeight + 20
-            radius: Math.min(8, theme.radius)
-            color: root.messageIsError ? "#3a1a1a" : "#1a2a1e"
-            border.color: root.messageIsError ? "#e05555" : "#3f8f55"
+            radius: Style.radius.row
+            color: root.messageIsError ? Style.withAlpha(Style.danger, 0.14) : Style.withAlpha(Style.ok, 0.14)
+            border.color: root.messageIsError ? Style.danger : Style.ok
             Label { id: messageLabel; anchors.fill: parent; anchors.margins: 10; text: root.message; wrapMode: Text.Wrap }
         }
 
@@ -100,7 +99,7 @@ Flickable {
                 text: qsTr("Bring your items from 1Password (.1pux), Apple Passwords (CSV), Bitwarden (unencrypted JSON) or any CSV. You see a preview before anything is saved.")
                 wrapMode: Text.Wrap; opacity: 0.8; Layout.fillWidth: true
             }
-            Button { objectName: "importButton"; text: qsTr("Import…"); highlighted: true; onClicked: backend.pickImportFile() }
+            GButton { objectName: "importButton"; text: qsTr("Import…"); highlighted: true; onClicked: backend.pickImportFile() }
         }
 
         Card {
@@ -109,7 +108,7 @@ Flickable {
                 text: qsTr("An encrypted backup you can restore in omapasswd, or a plain JSON file to take your data anywhere.")
                 wrapMode: Text.Wrap; opacity: 0.8; Layout.fillWidth: true
             }
-            Button { objectName: "exportButton"; text: qsTr("Export…"); onClicked: exportDialog.openFresh() }
+            GButton { objectName: "exportButton"; text: qsTr("Export…"); onClicked: exportDialog.openFresh() }
         }
 
         Card {
@@ -122,7 +121,7 @@ Flickable {
             RowLayout {
                 Layout.fillWidth: true
                 Label { text: qsTr("Weekly backups"); Layout.fillWidth: true }
-                Switch {
+                GSwitch {
                     objectName: "backupsSwitch"
                     checked: backend.settings.backups !== false
                     onToggled: { const s = Object.assign({}, backend.settings); s.backups = checked; backend.saveSettings(s) }
@@ -137,7 +136,7 @@ Flickable {
                     opacity: 0.7
                     Layout.fillWidth: true
                 }
-                Button { objectName: "backupFolder"; flat: true; text: qsTr("Change folder…"); onClicked: backend.chooseBackupFolder() }
+                GButton { objectName: "backupFolder"; flat: true; text: qsTr("Change folder…"); onClicked: backend.chooseBackupFolder() }
             }
             Repeater {
                 model: root.b.accounts || []
@@ -155,9 +154,9 @@ Flickable {
                 visible: root.b.verify_reminder === true
                 Layout.fillWidth: true
                 implicitHeight: reminderLabel.implicitHeight + 16
-                radius: Math.min(8, theme.radius)
-                color: "#33290f"
-                border.color: "#d9a441"
+                radius: Style.radius.row
+                color: Style.withAlpha(Style.warn, 0.14)
+                border.color: Style.warn
                 Label {
                     id: reminderLabel
                     anchors.fill: parent
@@ -169,9 +168,9 @@ Flickable {
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
-                Button { objectName: "backupNow"; text: qsTr("Back up now"); enabled: !backend.busy; onClicked: backend.runBackup() }
-                Button { objectName: "verifyBackup"; text: qsTr("Verify backup"); enabled: !backend.busy; onClicked: backend.verifyBackups() }
-                Button { objectName: "restoreButton"; flat: true; text: qsTr("Restore from a file…"); onClicked: backend.pickRestoreFile() }
+                GButton { objectName: "backupNow"; text: qsTr("Back up now"); enabled: !backend.busy; onClicked: backend.runBackup() }
+                GButton { objectName: "verifyBackup"; text: qsTr("Verify backup"); enabled: !backend.busy; onClicked: backend.verifyBackups() }
+                GButton { objectName: "restoreButton"; flat: true; text: qsTr("Restore from a file…"); onClicked: backend.pickRestoreFile() }
             }
         }
     }
@@ -234,7 +233,7 @@ Flickable {
                             opacity: 0.6; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true
                         }
                     }
-                    ComboBox {
+                    GComboBox {
                         objectName: "mapColumn_" + index
                         Layout.preferredWidth: 240
                         model: importDialog.roles
@@ -275,12 +274,12 @@ Flickable {
                     objectName: "importConverted"
                     visible: (importDialog.preview.converted || []).length > 0
                     text: qsTr("Imported as Secure note, with all fields kept: %1").arg((importDialog.preview.converted || []).map(c => c.title + " (" + c.from + ")").join(", "))
-                    wrapMode: Text.Wrap; Layout.fillWidth: true; color: "#d9a441"
+                    wrapMode: Text.Wrap; Layout.fillWidth: true; color: Style.warn
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     Label { text: qsTr("Save to") }
-                    ComboBox {
+                    GComboBox {
                         id: importVault
                         objectName: "importVault"
                         Layout.fillWidth: true
@@ -302,9 +301,9 @@ Flickable {
                         text: qsTr("%n item(s) already exist in this vault (same title, website and username):", "", (importDialog.preview.duplicates || []).length)
                         wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
-                    RadioButton { id: dupSkip; objectName: "dupSkip"; text: qsTr("Skip them"); checked: true }
-                    RadioButton { id: dupMerge; objectName: "dupMerge"; text: qsTr("Merge into the existing items") }
-                    RadioButton { id: dupImport; objectName: "dupImport"; text: qsTr("Import them anyway") }
+                    GRadioButton { id: dupSkip; objectName: "dupSkip"; text: qsTr("Skip them"); checked: true }
+                    GRadioButton { id: dupMerge; objectName: "dupMerge"; text: qsTr("Merge into the existing items") }
+                    GRadioButton { id: dupImport; objectName: "dupImport"; text: qsTr("Import them anyway") }
                 }
             }
 
@@ -320,21 +319,21 @@ Flickable {
                 Label {
                     objectName: "importDeleteReminder"
                     text: importDialog.outcome ? qsTr("The exported file %1 holds your passwords in plain text. Delete it, and empty the trash, once you have checked the import. omapasswd did not change or delete it.").arg(importDialog.outcome.path) : ""
-                    wrapMode: Text.Wrap; Layout.fillWidth: true; color: "#d9a441"
+                    wrapMode: Text.Wrap; Layout.fillWidth: true; color: Style.warn
                 }
             }
 
-            Label { visible: importDialog.error !== ""; text: importDialog.error; color: "#e05555"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Label { visible: importDialog.error !== ""; text: importDialog.error; color: Style.danger; wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
 
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button {
+            GButton {
                 visible: importDialog.step !== "done"
                 text: qsTr("Cancel"); flat: true
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
-            Button {
+            GButton {
                 objectName: "importNext"
                 text: importDialog.step === "mapping" ? qsTr("Continue") : importDialog.step === "done" ? qsTr("Close") : qsTr("Import")
                 highlighted: true
@@ -372,29 +371,27 @@ Flickable {
         ColumnLayout {
             anchors.fill: parent
             spacing: 8
-            ComboBox {
+            GComboBox {
                 id: scope
                 objectName: "exportScope"
                 Layout.fillWidth: true
                 model: [{ name: qsTr("The whole account"), vault_id: "" }].concat(backend.vaults)
                 textRole: "name"
             }
-            RadioButton { id: encryptedFormat; objectName: "exportEncrypted"; text: qsTr("Encrypted backup (.opwbackup)"); checked: true }
-            RadioButton { id: plainFormat; objectName: "exportPlain"; text: qsTr("Plain JSON") }
-            TextField {
+            GRadioButton { id: encryptedFormat; objectName: "exportEncrypted"; text: qsTr("Encrypted backup (.opwbackup)"); checked: true }
+            GRadioButton { id: plainFormat; objectName: "exportPlain"; text: qsTr("Plain JSON") }
+            GTextField {
                 id: backupPassword
                 objectName: "exportPassword"
                 visible: !exportDialog.json
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Password for this backup (8+ characters)")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: backupConfirm
                 objectName: "exportConfirm"
                 visible: !exportDialog.json
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Repeat the password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
@@ -408,23 +405,22 @@ Flickable {
                 objectName: "exportPlainWarning"
                 visible: exportDialog.json
                 text: qsTr("The JSON file holds every password, code and note in plain text. Anyone who gets the file can read it. Delete it as soon as you are done.")
-                wrapMode: Text.Wrap; Layout.fillWidth: true; color: "#e05555"
+                wrapMode: Text.Wrap; Layout.fillWidth: true; color: Style.danger
             }
-            TextField {
+            GTextField {
                 id: masterField
                 objectName: "exportMaster"
                 visible: exportDialog.json
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            Label { visible: exportDialog.error !== ""; text: exportDialog.error; color: "#e05555"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Label { visible: exportDialog.error !== ""; text: exportDialog.error; color: Style.danger; wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GButton { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "exportGo"
                 text: qsTr("Choose where to save…")
                 highlighted: true
@@ -462,39 +458,36 @@ Flickable {
                     : qsTr("Enter the password chosen when this backup was exported. Its items are added to this account.")
                 wrapMode: Text.Wrap; Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: restorePassword
                 objectName: "restorePassword"
                 visible: !restoreDialog.kit
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Backup password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: restoreMaster
                 objectName: "restoreMaster"
                 visible: restoreDialog.kit
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Master password")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: restoreSecret
                 objectName: "restoreSecret"
                 visible: restoreDialog.kit
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Secret Key (OP1-…)")
-                font.family: "monospace"
+                font.family: Style.mono
                 Layout.fillWidth: true
             }
-            Label { visible: restoreDialog.error !== ""; text: restoreDialog.error; color: "#e05555"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Label { visible: restoreDialog.error !== ""; text: restoreDialog.error; color: Style.danger; wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GButton { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "restoreGo"
                 text: qsTr("Restore")
                 highlighted: true

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // QR code de uma rede, no formato que a câmera do celular entende para
 // conectar sem digitar a senha. O daemon gera o SVG; a senha não passa aqui.
@@ -38,8 +38,9 @@ ThemedDialog {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 264
             Layout.preferredHeight: 264
+            // O QR precisa de fundo branco para ser lido, em qualquer tema.
             color: "white"
-            radius: Math.min(8, theme.radius)
+            radius: Style.radius.row
             Image {
                 objectName: "wifiQrImage"
                 anchors.fill: parent
@@ -48,7 +49,7 @@ ThemedDialog {
                 sourceSize: Qt.size(256, 256)
                 fillMode: Image.PreserveAspectFit
             }
-            BusyIndicator { anchors.centerIn: parent; running: dialog.svg === "" }
+            GBusyIndicator { anchors.centerIn: parent; running: dialog.svg === "" }
         }
     }
 }

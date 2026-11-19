@@ -25,6 +25,7 @@ COLORS = {
     '"#3a2e14"': "Style.withAlpha(Style.warn, 0.14)", '"#3a1a1a"': "Style.withAlpha(Style.danger, 0.14)",
     '"#3a1616"': "Style.withAlpha(Style.danger, 0.14)", '"#5c1f1f"': "Style.withAlpha(Style.danger, 0.3)",
     '"#1a2a1e"': "Style.withAlpha(Style.ok, 0.14)", '"#1d2433"': "Style.withAlpha(Style.info, 0.14)",
+    '"#33290f"': "Style.withAlpha(Style.warn, 0.14)",
     '"white"': "Style.text", '"black"': "Style.accentFg",
 }
 
@@ -53,6 +54,11 @@ def migrate(text):
         text = text.replace(old, new)
     text = text.replace("theme.accentForeground", "Style.accentFg").replace("theme.accent", "Style.accent")
     text = text.replace('font.family: "monospace"', "font.family: Style.mono")
+    text = re.sub(r"radius:\s*Math\.min\(\d+,\s*theme\.radius(?:\s*\*\s*\d+)?\)", "radius: Style.radius.row", text)
+    text = text.replace("color: Style.raised", "color: Style.surface")
+    # Título de página: Label de 24 px vira o título do sistema (26/600).
+    text = re.sub(r'Label \{ text: (qsTr\("[^"]*"\)); font\.pixelSize: 2[24] \}',
+                  r"Text { text: \1; font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }", text)
     return text
 
 

@@ -55,6 +55,9 @@ QtObject {
     // Sombra: sempre preta.
     function shade(a) { return Qt.rgba(0, 0, 0, dark ? a : a * 0.35) }
     function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    // Superfície de painéis e linhas das telas: véu claro no vidro, camada
+    // elevada no opaco.
+    readonly property color surface: glass ? veil(cardAlpha + 0.02) : raised
     // Fundo dos cartões: mais transparente quanto mais transparente o vidro.
     readonly property real cardAlpha: glass ? 0.03 + (1 - glassAlpha) * 0.06 : 0
 
