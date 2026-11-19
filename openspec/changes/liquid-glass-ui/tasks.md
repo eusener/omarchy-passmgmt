@@ -41,7 +41,7 @@
 
 - [x] 6.1 `SettingsPage.qml` e `IntegrityPage.qml` com `Card`, `FieldRow`, `GSwitch` e `GButton`. Verificar com os testes existentes em `gui_tests` e revisando as capturas `OMAPASSWD_SHOTS`, sem nenhuma cor fixa restante (`grep -n '"#' desktop/src/SettingsPage.qml desktop/src/IntegrityPage.qml` vazio).
 - [x] 6.2 `DataPage.qml` (importar, exportar e backup) e `WifiPage.qml` com `WifiQrDialog.qml`. Verificar com os testes existentes e com o mesmo `grep` vazio nesses arquivos.
-- [ ] 6.3 `VaultPage.qml` (membros e compartilhamento) e os diálogos de `VaultView.qml` (chave SSH, novo cofre, aceitar convite) com `GDialog`. Verificar com os testes de compartilhamento e de chave SSH em `gui_tests`.
+- [x] 6.3 `VaultPage.qml` (membros e compartilhamento) e os diálogos de `VaultView.qml` (chave SSH, novo cofre, aceitar convite) com `GDialog`. Verificar com os testes de compartilhamento e de chave SSH em `gui_tests`.
 - [ ] 6.4 `OnboardingView.qml`, `AddDeviceView.qml` e `KitView.qml` (Emergency Kit). Verificar com os testes de onboarding e do kit, e conferindo que a impressão do kit continua igual (o `KitWriter` não muda).
 - [ ] 6.5 `PromptPanel.qml` (pedidos de terminal, SSH e passkey, também no modo `--prompt`), `ServiceMissing.qml`, `Toast.qml`, `ShortcutsOverlay.qml` e `ThemedDialog.qml`. Verificar com os testes de pedidos, de serviço ausente e de atalhos (`?` e Esc) em `gui_tests`.
 - [ ] 6.6 Remover os imports de `QtQuick.Controls.Material` e as cores fixas que sobraram. Verificar que `grep -rn 'Material\|"#[0-9a-fA-F]' desktop/src/*.qml` só encontra o que está em `ui/Style.qml`.

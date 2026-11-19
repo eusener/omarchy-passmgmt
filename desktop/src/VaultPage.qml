@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Um cofre: nome, membros e permissões, e o compartilhamento. Antes de
 // entregar a chave a uma conta nova, o usuário confere a impressão digital
@@ -58,14 +58,16 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             Layout.bottomMargin: 8
-            Label {
+            Text {
                 visible: !nameField.visible
                 text: root.vault.name || ""
-                font.pixelSize: 24
+                font.pixelSize: Style.size.page
+                font.weight: Font.DemiBold
+                color: Style.text
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
-            TextField {
+            GTextField {
                 id: nameField
                 visible: false
                 font.pixelSize: 20
@@ -73,7 +75,7 @@ Flickable {
                 onAccepted: { backend.renameVault(root.vaultId, text); visible = false }
                 Keys.onEscapePressed: visible = false
             }
-            Button {
+            GButton {
                 visible: root.canManage && !nameField.visible
                 text: qsTr("Rename")
                 flat: true
@@ -87,14 +89,14 @@ Flickable {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: promo.implicitHeight + 20
-                radius: Math.min(8, theme.radius)
-                color: "#3a2e14"
+                radius: Style.radius.row
+                color: Style.withAlpha(Style.warn, 0.14)
                 Label {
                     id: promo
                     anchors.fill: parent
                     anchors.margins: 10
                     wrapMode: Text.Wrap
-                    color: "#f0c674"
+                    color: Style.warn
                     text: modelData.you
                         ? qsTr("You became a manager of this vault because the previous manager's account was deleted. Its key was rotated.")
                         : qsTr("%1 became a manager of this vault because the previous manager's account was deleted. If that's not right, tell whoever runs your server.").arg(modelData.email)
@@ -109,6 +111,7 @@ Flickable {
                 objectName: "member_" + modelData.email
                 Layout.fillWidth: true
                 spacing: 12
+                Avatar { itemId: modelData.account_id || modelData.email; title: modelData.email; size: 32; radius: 16 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
@@ -124,12 +127,11 @@ Flickable {
                         font.pixelSize: 12
                     }
                 }
-                ComboBox {
+                GComboBox {
                     visible: root.canManage && !modelData.you
                     model: root.permissions.map(p => root.permissionName(p))
                     currentIndex: root.permissions.indexOf(modelData.permission)
                     implicitWidth: 180
-                    Material.roundedScale: theme.radius
                     onActivated: i => backend.setMemberPermission(root.vaultId, modelData.account_id, root.permissions[i])
                 }
                 Label {
@@ -137,11 +139,10 @@ Flickable {
                     text: root.permissionName(modelData.permission)
                     opacity: 0.8
                 }
-                ToolButton {
+                IconButton {
                     visible: root.canManage && !modelData.you
-                    text: "✕"
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Remove from the vault")
+                    iconName: "x"
+                    text: qsTr("Remove from the vault")
                     onClicked: { removeDialog.target = modelData; removeDialog.open() }
                 }
             }
@@ -158,7 +159,7 @@ Flickable {
         RowLayout {
             visible: root.canManage && root.confirmEmail === ""
             Layout.fillWidth: true
-            TextField {
+            GTextField {
                 id: email
                 objectName: "shareEmail"
                 placeholderText: qsTr("Email of an account on your server")
@@ -166,14 +167,13 @@ Flickable {
                 Layout.fillWidth: true
                 onAccepted: if (text.trim() !== "") root.share("")
             }
-            ComboBox {
+            GComboBox {
                 id: permission
                 model: root.permissions.map(p => root.permissionName(p))
                 currentIndex: 1
                 implicitWidth: 180
-                Material.roundedScale: theme.radius
             }
-            Button {
+            GButton {
                 objectName: "shareButton"
                 text: qsTr("Share")
                 highlighted: true
@@ -188,9 +188,9 @@ Flickable {
             visible: root.confirmEmail !== ""
             Layout.fillWidth: true
             implicitHeight: confirmColumn.implicitHeight + 24
-            radius: Math.min(8, theme.radius)
-            color: "#1d1d22"
-            border.color: theme.accent
+            radius: Style.radius.row
+            color: Style.surface
+            border.color: Style.accent
             ColumnLayout {
                 id: confirmColumn
                 anchors.fill: parent
@@ -204,17 +204,17 @@ Flickable {
                 }
                 Label {
                     text: root.confirmFingerprint
-                    font.family: "monospace"
+                    font.family: Style.mono
                     font.pixelSize: 15
-                    color: theme.accent
+                    color: Style.accent
                     wrapMode: Text.WrapAnywhere
                     Layout.fillWidth: true
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    Button { text: qsTr("Cancel"); flat: true; onClicked: root.confirmEmail = "" }
+                    GButton { text: qsTr("Cancel"); flat: true; onClicked: root.confirmEmail = "" }
                     Item { Layout.fillWidth: true }
-                    Button {
+                    GButton {
                         objectName: "shareMatch"
                         text: qsTr("They match, share")
                         highlighted: true
@@ -231,15 +231,15 @@ Flickable {
             visible: root.keyChanged !== ""
             Layout.fillWidth: true
             implicitHeight: changedText.implicitHeight + 24
-            radius: Math.min(8, theme.radius)
-            color: "#3a1616"
-            border.color: "#e05555"
+            radius: Style.radius.row
+            color: Style.withAlpha(Style.danger, 0.14)
+            border.color: Style.danger
             Label {
                 id: changedText
                 anchors.fill: parent
                 anchors.margins: 12
                 wrapMode: Text.Wrap
-                color: "#f2b8b8"
+                color: Style.danger
                 text: qsTr("Sharing stopped: the server presented a different key for this person. Their account may have been reset, or someone may be trying to intercept the vault. Confirm with them before trying again.") + "\n\n" + root.keyChanged
             }
         }
@@ -261,10 +261,13 @@ Flickable {
         onAccepted: backend.removeMember(root.vaultId, target.account_id)
     }
 
-    component SectionTitle: Label {
-        Layout.topMargin: 20
-        font.pixelSize: 13
-        font.bold: true
-        color: theme.accent
+    component SectionTitle: Text {
+        Layout.topMargin: 22
+        Layout.bottomMargin: 2
+        font.pixelSize: Style.size.caption
+        font.weight: Font.Medium
+        font.letterSpacing: Style.captionSpacing
+        font.capitalization: Font.AllUppercase
+        color: Style.faint
     }
 }

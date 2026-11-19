@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "ui"
 
@@ -547,24 +546,23 @@ Item {
         ColumnLayout {
             width: sshKeyDialog.availableWidth
             spacing: 8
-            TextField {
+            GTextField {
                 id: sshTitle
                 objectName: "sshTitle"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Name (e.g. Notebook, GitHub)")
                 Layout.fillWidth: true
             }
             Label { text: qsTr("Generate a new key"); font.bold: true; Layout.topMargin: 4 }
             RowLayout {
                 Layout.fillWidth: true
-                Button {
+                GButton {
                     objectName: "generateEd25519"
                     text: qsTr("Ed25519 (recommended)")
                     highlighted: true
                     enabled: !backend.busy
                     onClicked: { sshKeyDialog.failure = ""; backend.generateSshKey(sshTitle.text, "ed25519") }
                 }
-                Button {
+                GButton {
                     objectName: "generateRsa"
                     text: qsTr("RSA 4096")
                     flat: true
@@ -582,7 +580,7 @@ Item {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Button {
+                GButton {
                     objectName: "pickSshFile"
                     text: qsTr("Choose file…")
                     flat: true
@@ -594,20 +592,19 @@ Item {
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
                     opacity: 0.8
-                    font.family: "monospace"
+                    font.family: Style.mono
                 }
             }
-            TextField {
+            GTextField {
                 id: sshPassphrase
                 objectName: "sshPassphrase"
                 visible: sshKeyDialog.needsPassphrase
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Passphrase of the key file")
                 echoMode: TextInput.Password
                 Layout.fillWidth: true
                 onAccepted: importButton.clicked()
             }
-            Button {
+            GButton {
                 id: importButton
                 objectName: "importSshKey"
                 visible: sshKeyDialog.path !== ""
@@ -616,12 +613,12 @@ Item {
                 enabled: !backend.busy && (!sshKeyDialog.needsPassphrase || sshPassphrase.text !== "")
                 onClicked: { sshKeyDialog.failure = ""; backend.importSshKey(sshTitle.text, sshKeyDialog.path, sshPassphrase.text) }
             }
-            BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+            GBusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
             Label {
                 objectName: "sshFailure"
                 visible: sshKeyDialog.failure !== ""
                 text: sshKeyDialog.failure
-                color: "#e05555"
+                color: Style.danger
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
@@ -646,10 +643,9 @@ Item {
         onOpened: { vaultName.text = ""; vaultName.forceActiveFocus() }
         ColumnLayout {
             width: newVaultDialog.availableWidth
-            TextField {
+            GTextField {
                 id: vaultName
                 objectName: "vaultName"
-                Material.containerStyle: Material.Filled
                 placeholderText: qsTr("Name, like Family or Work")
                 Layout.fillWidth: true
                 onAccepted: newVaultDialog.accept()
@@ -680,17 +676,17 @@ Item {
             }
             Label {
                 text: acceptDialog.share.fingerprint || ""
-                font.family: "monospace"
+                font.family: Style.mono
                 font.pixelSize: 15
-                color: theme.accent
+                color: Style.accent
                 wrapMode: Text.WrapAnywhere
                 Layout.fillWidth: true
             }
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GButton { text: qsTr("Not now"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "acceptShare"
                 text: qsTr("They match, accept")
                 highlighted: true
