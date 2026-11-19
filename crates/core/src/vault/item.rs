@@ -49,6 +49,9 @@ pub struct Item {
 /// Dados específicos de cada tipo de item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// A identidade é a maior variante (documentos e endereço); os itens decifrados
+// são poucos e de vida curta, então não vale o Box em todo o código.
+#[allow(clippy::large_enum_variant)]
 pub enum ItemData {
     Login(Login),
     SecureNote,

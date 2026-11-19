@@ -32,7 +32,7 @@
 
 ## 6. Importadores
 
-- [ ] 6.1 Fazer o 1Password mapear os campos de identidade e cartão que têm equivalente (número do documento, tipo do cartão, banco, válido desde) e o Bitwarden mandar o documento para o CPF quando ele for válido, ou para "Outro documento". Verificação: testes dos importadores com os exemplos existentes atualizados.
+- [x] 6.1 Fazer o 1Password mapear os campos de identidade e cartão que têm equivalente (número do documento, tipo do cartão, banco, válido desde) e o Bitwarden mandar o documento para o CPF quando ele for válido, ou para "Outro documento". Verificação: testes dos importadores com os exemplos existentes atualizados.
 
 ## 7. Verificação final
 

@@ -236,7 +236,7 @@ fn item(raw: &Value, files: &Files, now: Timestamp) -> ImportedItem {
             })
         }
         "002" => {
-            used.extend(["cardholder", "type", "ccnum", "cvv", "expiry", "pin"]);
+            used.extend(["cardholder", "type", "ccnum", "cvv", "expiry", "pin", "bank", "validFrom"]);
             ItemData::Card(Card {
                 holder: by_id("cardholder"),
                 number: by_id("ccnum"),
@@ -244,6 +244,8 @@ fn item(raw: &Value, files: &Files, now: Timestamp) -> ImportedItem {
                 cvv: by_id("cvv"),
                 pin: by_id("pin"),
                 brand: by_id("type"),
+                issuer: by_id("bank"),
+                valid_from: by_id("validFrom"),
                 ..Default::default()
             })
         }
@@ -383,7 +385,9 @@ pub(crate) mod tests {
                   { "title": "número", "id": "ccnum", "value": { "creditCardNumber": "4111111111111111" } },
                   { "title": "CVV", "id": "cvv", "value": { "concealed": "123" } },
                   { "title": "validade", "id": "expiry", "value": { "monthYear": 202903 } },
-                  { "title": "tipo", "id": "type", "value": { "creditCardType": "visa" } }]}] },
+                  { "title": "tipo", "id": "type", "value": { "creditCardType": "visa" } },
+                  { "title": "banco", "id": "bank", "value": { "string": "Banco Inter" } },
+                  { "title": "válido desde", "id": "validFrom", "value": { "monthYear": 202403 } }]}] },
               "overview": { "title": "Cartão Exemplo" } },
             { "uuid": "4", "state": "active", "categoryUuid": "004", "details": { "sections": [{ "fields": [
                   { "title": "nome", "id": "firstname", "value": { "string": "Ana" } },
@@ -444,6 +448,8 @@ pub(crate) mod tests {
         assert!(matches!(import.items[1].item.data, ItemData::SecureNote));
         let ItemData::Card(c) = &import.items[2].item.data else { panic!() };
         assert_eq!((c.number.as_str(), c.expiry.as_str(), c.brand.as_str()), ("4111111111111111", "03/2029", "visa"));
+        assert_eq!((c.issuer.as_str(), c.valid_from.as_str()), ("Banco Inter", "03/2024"));
+        assert!(import.items[2].item.fields.is_empty(), "{:?}", import.items[2].item.fields);
         let ItemData::Identity(i) = &import.items[3].item.data else { panic!() };
         assert_eq!(
             (i.full_name.as_str(), i.birth_date.as_str(), i.city.as_str()),

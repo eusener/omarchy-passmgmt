@@ -94,7 +94,7 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
                     expiry,
                     cvv: s(&c, "code").to_owned(),
                     pin: String::new(),
-                    brand: s(&c, "brand").to_owned(),
+                    brand: brand_id(s(&c, "brand")),
                     ..Default::default()
                 })
             }
@@ -103,19 +103,14 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
                 let join = |keys: &[&str]| {
                     keys.iter().map(|k| s(&i, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ")
                 };
-                let document = [("ssn", "SSN"), ("passportNumber", "Passaporte"), ("licenseNumber", "Habilitação")];
-                let mut doc = String::new();
-                for (key, label) in document {
-                    let value = s(&i, key);
-                    if value.is_empty() {
-                        continue;
-                    }
-                    if doc.is_empty() {
-                        doc = value.to_owned();
-                    } else {
-                        fields.push(field(label, FieldKind::Text, value));
-                    }
-                }
+                // SSN do Bitwarden: um CPF válido vai para o CPF, o resto para
+                // "Outro documento"; passaporte e habilitação têm campos próprios.
+                let ssn = s(&i, "ssn");
+                let (cpf, other) = if crate::vault::formats::cpf_valid(ssn) {
+                    (crate::vault::formats::mask_cpf(ssn), String::new())
+                } else {
+                    (String::new(), ssn.to_owned())
+                };
                 for (key, label) in [("company", "Empresa"), ("username", "Usuário"), ("title", "Tratamento")] {
                     if !s(&i, key).is_empty() {
                         fields.push(field(label, FieldKind::Text, s(&i, key)));
@@ -132,7 +127,10 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
                     state: s(&i, "state").to_owned(),
                     postal_code: s(&i, "postalCode").to_owned(),
                     country: s(&i, "country").to_owned(),
-                    document_number: doc,
+                    cpf,
+                    other_document: other,
+                    passport_number: s(&i, "passportNumber").to_owned(),
+                    cnh_number: s(&i, "licenseNumber").to_owned(),
                     ..Default::default()
                 })
             }
@@ -183,6 +181,19 @@ pub fn parse(bytes: &[u8], now: Timestamp) -> Result<Import> {
     Ok(out)
 }
 
+/// A bandeira do Bitwarden ("Visa", "Mastercard", "Amex"…) como o id que o
+/// app usa; uma desconhecida fica como veio.
+fn brand_id(brand: &str) -> String {
+    match brand.trim().to_ascii_lowercase().as_str() {
+        "visa" => "visa".into(),
+        "mastercard" => "mastercard".into(),
+        "amex" | "american express" => "amex".into(),
+        "elo" => "elo".into(),
+        "hipercard" => "hipercard".into(),
+        _ => brand.trim().to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +219,18 @@ mod tests {
     }"#;
 
     #[test]
+    fn bitwarden_valid_cpf_goes_to_the_cpf_field() {
+        let json = r#"{"encrypted": false, "items": [{ "id": "x", "type": 4, "name": "Eu",
+            "identity": { "firstName": "Ana", "ssn": "52998224725", "licenseNumber": "01234567890" } }]}"#;
+        let import = parse(json.as_bytes(), 1).unwrap();
+        let ItemData::Identity(i) = &import.items[0].item.data else { panic!() };
+        assert_eq!(
+            (i.cpf.as_str(), i.other_document.as_str(), i.cnh_number.as_str()),
+            ("529.982.247-25", "", "01234567890")
+        );
+    }
+
+    #[test]
     fn bitwarden_json() {
         let import = parse(SAMPLE.as_bytes(), 1).unwrap();
         assert_eq!(import.items.len(), 5);
@@ -224,7 +247,13 @@ mod tests {
         let ItemData::Card(c) = &import.items[2].item.data else { panic!() };
         assert_eq!(c.expiry, "03/2029");
         let ItemData::Identity(i) = &import.items[3].item.data else { panic!() };
-        assert_eq!((i.full_name.as_str(), i.document_number.as_str()), ("Ana Silva", "123.456.789-00"));
+        // "123.456.789-00" não é um CPF válido: vai para "Outro documento".
+        assert_eq!(
+            (i.full_name.as_str(), i.other_document.as_str(), i.cpf.as_str()),
+            ("Ana Silva", "123.456.789-00", "")
+        );
+        assert_eq!(i.passport_number, "BR123");
+        assert_eq!(c.brand, "visa");
         // Chave que não dá para ler: preservada numa nota, e listada na prévia.
         assert_eq!(import.items[4].converted_from.as_deref(), Some("Chave SSH"));
         assert!(matches!(parse(br#"{"encrypted": true, "items": []}"#, 1), Err(ImportError::Encrypted)));
