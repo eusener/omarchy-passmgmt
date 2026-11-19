@@ -103,6 +103,7 @@
         <file alias="ui/qmldir">ui/qmldir</file>
         <file alias="ui/Style.qml">ui/Style.qml</file>
         <file alias="ui/Tokens.js">ui/Tokens.js</file>
+        <file alias="ui/Formats.js">ui/Formats.js</file>
         <file alias="ui/Avatar.qml">ui/Avatar.qml</file>
         <file alias="ui/Banner.qml">ui/Banner.qml</file>
         <file alias="ui/Card.qml">ui/Card.qml</file>

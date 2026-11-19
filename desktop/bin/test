@@ -14,7 +14,7 @@ make -j"$(nproc)"
 QT_QPA_PLATFORM=offscreen ./omapasswd_tests
 
 # Design tokens and the ui/ components, in plain QML.
-QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi /usr/lib/qt6/bin/qmltestrunner -input "$ROOT/tests/qml"
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi /usr/lib/qt6/bin/qmltestrunner -input "$ROOT/tests/qml"
 
 # The real QML, driven offscreen against a fake daemon.
 mkdir -p "$ROOT/build/gui-tests"

@@ -14,7 +14,7 @@
 
 ## 3. Desktop: componentes
 
-- [ ] 3.1 Criar `desktop/src/ui/Formats.js`, com as mesmas regras de 1.3, e `tests/qml/tst_formats.qml`, que lê `formats.json`. Verificação: o qmltestrunner passa com todos os vetores.
+- [x] 3.1 Criar `desktop/src/ui/Formats.js`, com as mesmas regras de 1.3, e `tests/qml/tst_formats.qml`, que lê `formats.json`. Verificação: o qmltestrunner passa com todos os vetores.
 - [ ] 3.2 Criar `MaskedField`, `FieldPair` e `StatePicker`. Verificação: `tst_components.qml` cobre a máscara aplicada ao digitar, o valor canônico, o aviso com `invalid` sem bloquear, a linha virando coluna abaixo da largura mínima e as 27 UFs.
 - [ ] 3.3 Criar `CardPreview`, com proporção ISO 7810, nome da bandeira, últimos 4 dígitos, nome, validade e etiqueta "Vencido". Verificação: teste de componente com um cartão vencido e outro em dia, e uma cena de GUI com captura.
 
