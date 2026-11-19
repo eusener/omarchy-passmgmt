@@ -1448,15 +1448,18 @@ private slots:
         shot("watchtower-off");
     }
 
-    // The README picture: the default accent (no Omarchy theme) and made-up
-    // data. With OMAPASSWD_README_SHOT=<file.png> it saves the window there.
+    // The README picture: the default theme, glass on and made-up data. With
+    // OMAPASSWD_README_SHOT=<file.png> it saves the (translucent) window there;
+    // tools/readme-shot.sh puts it over a wallpaper.
     void readmeScreenshot() {
+        QTemporaryDir dir;
+        useGlass(dir);
         open([](FakeDaemon &d) {
             unlocked(d);
             d.results["vaults"] = QJsonArray{
-                QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
-                QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}},
-                QJsonObject{{"vault_id", "v3"}, {"name", "Trabalho"}, {"permission", "write"}, {"shared", true}}};
+                QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}, {"items", 5}},
+                QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}, {"items", 1}},
+                QJsonObject{{"vault_id", "v3"}, {"name", "Trabalho"}, {"permission", "write"}, {"shared", true}, {"items", 1}}};
             auto row = [](const char *id, const char *title, const char *user, const char *kind) {
                 QJsonObject o = summary(id, title, user);
                 o["kind"] = kind;
@@ -1485,11 +1488,13 @@ private slots:
         QCOMPARE(find("itemList")->property("currentIndex").toInt(), 1);
         QTRY_VERIFY(find("totpCountdown") && find("totpCountdown")->isVisible());
         QTRY_VERIFY(find("navWatchtower"));
+        QTRY_VERIFY(m_theme->blur());
         const QString path = qEnvironmentVariable("OMAPASSWD_README_SHOT");
         if (!path.isEmpty()) {
             QTest::qWait(200);
             QVERIFY(window()->grabWindow().save(path));
         }
+        noGlass();
     }
 
     void attachmentsAddSaveAndRemove() {

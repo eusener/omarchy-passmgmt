@@ -25,7 +25,9 @@ agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 
 ## App desktop
 
-`omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue a cor de destaque e o arredondamento do tema do Omarchy, e o idioma escolhido em Configuração › Idioma, ao vivo.
+`omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue as cores do tema do Omarchy (fundos, textos, destaque e modo claro ou escuro), o arredondamento do Hyprland e o idioma escolhido em Configuração › Idioma, tudo ao vivo.
+
+A janela é de vidro: translúcida, com o papel de parede e as janelas de trás desfocados pelo blur do Hyprland (`decoration:blur`, ligado no Omarchy). A opacidade sobe sozinha com papéis de parede claros, para o texto continuar legível. Sem Hyprland, com o blur desligado ou com "Transparência" desligada em Configurações › Aparência, a janela fica opaca, nas mesmas camadas do tema. A barra lateral filtra por favoritos e por categoria (logins, cartões, notas, identidades, redes Wi-Fi, chaves SSH), com a contagem de cada uma; o detalhe do item mostra a força da senha e o que a Watchtower achou nele.
 
 Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do item). O anexo é cifrado com a chave do cofre, sobe ao servidor no sync antes do item que o cita e é baixado pelos outros dispositivos e membros do cofre. "Salvar…" grava uma cópia decifrada (modo 0600) onde você escolher.
 
