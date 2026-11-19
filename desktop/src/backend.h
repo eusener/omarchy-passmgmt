@@ -28,6 +28,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString currentVault READ currentVault NOTIFY vaultsChanged)
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY itemsChanged)
+    // Filtro da barra lateral: "all", "favorites" ou um tipo de item ("login"…).
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY itemsChanged)
+    // Contagens do cofre atual, sem busca: all, favorites e uma por tipo.
+    Q_PROPERTY(QVariantMap counts READ counts NOTIFY itemsChanged)
     Q_PROPERTY(QVariantMap selected READ selected NOTIFY selectedChanged)
     Q_PROPERTY(bool revealed READ revealed NOTIFY selectedChanged)
     Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
@@ -52,6 +56,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
     Q_PROPERTY(QVariantMap wifi READ wifi NOTIFY wifiChanged)
     Q_PROPERTY(QVariantMap watchtower READ watchtower NOTIFY watchtowerChanged)
+    // Força da senha em edição: {score, length}, ou vazio. Vem de strengthFor().
+    Q_PROPERTY(QVariantMap draftStrength READ draftStrength NOTIFY draftStrengthChanged)
     Q_PROPERTY(QVariantMap backups READ backups NOTIFY backupsChanged)
     Q_PROPERTY(bool watchtowerChecking READ watchtowerChecking NOTIFY watchtowerChanged)
     Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
@@ -81,6 +87,9 @@ public:
     QVariantList vaults() const { return m_vaults; }
     QString currentVault() const { return m_currentVault; }
     QVariantList items() const { return m_items; }
+    QString filter() const { return m_filter; }
+    void setFilter(const QString &filter);
+    QVariantMap counts() const { return m_counts; }
     QString query() const { return m_query; }
     QVariantMap selected() const { return m_selected; }
     bool revealed() const { return m_revealed; }
@@ -200,6 +209,14 @@ public:
     Q_INVOKABLE void ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored);
     // Before saving a login with a new password: is it in a known breach?
     Q_INVOKABLE void checkBreach(const QString &password);
+    // Estima a força da senha digitada, 150 ms depois da última tecla.
+    Q_INVOKABLE void strengthFor(const QString &password, const QStringList &context = {});
+    // O problema que a Watchtower apontou no item, pela prioridade vazada >
+    // reutilizada > fraca > sem 2FA: {kind, count|others|strength}. kind é
+    // "none" sem problema, "ignored" se o usuário dispensou; vazio enquanto a
+    // Watchtower não carregou.
+    Q_INVOKABLE QVariantMap watchtowerFor(const QString &vaultId, const QString &itemId) const;
+    QVariantMap draftStrength() const { return m_draftStrength; }
     // Import: pick the file, preview (mapping is null until the user maps a
     // generic CSV), then commit or cancel.
     // Attachments of the selected item.
@@ -263,6 +280,7 @@ signals:
     void restoreFailed(const QString &message);
     // count: occurrences in breaches; -1 when unknown (check off or offline).
     void breachChecked(int count);
+    void draftStrengthChanged();
     void qrScanned(const QString &text);
     void totpChecked(const QString &text, const QString &error);
     void totpScanned(const QString &text, const QString &issuer, const QString &account);
@@ -315,6 +333,12 @@ private:
     QVariantList m_vaults;
     QString m_currentVault;
     QVariantList m_items;
+    // A lista do cofre atual sem busca (para as contagens) e o resultado da
+    // busca ou da lista antes do filtro da barra lateral.
+    QVariantList m_vaultItems, m_found;
+    QString m_filter = "all";
+    QVariantMap m_counts;
+    void applyFilter();
     QString m_query;
     QVariantMap m_selected;
     bool m_revealed = false;
@@ -332,6 +356,11 @@ private:
     int m_totpPeriod = 30;
     // Counts the current 2FA code down each second and fetches the next one.
     QTimer *m_totpTimer = nullptr;
+    QTimer *m_strengthTimer = nullptr;
+    QString m_strengthPassword;
+    QStringList m_strengthContext;
+    int m_strengthSeq = 0;
+    QVariantMap m_draftStrength;
     int m_clockSkew = 0;
     bool m_extensionConnected = false;
     QStringList m_missingTools;

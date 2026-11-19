@@ -107,6 +107,137 @@ private slots:
         QCOMPARE(b.items().size(), 1);
     }
 
+    // Filtros da barra lateral: favoritos e um por tipo, com contagens do cofre.
+    static QJsonObject summary(const char *id, const char *title, const char *kind, bool favorite, const char *vault = "v1") {
+        return {{"vault_id", vault}, {"id", id}, {"title", title}, {"kind", kind}, {"favorite", favorite}};
+    }
+
+    static QStringList titles(const QVariantList &items) {
+        QStringList out;
+        for (const auto &i : items)
+            out << i.toMap().value("title").toString();
+        return out;
+    }
+
+    void sidebarFiltersByFavoriteAndKind() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "GitHub", "login", true), summary("i2", "Banco", "login", false),
+                                       summary("i3", "Nubank", "card", true), summary("i4", "Casa", "wifi_network", false)};
+        Backend b(&d);
+        QCOMPARE(b.filter(), QString("all"));
+        QCOMPARE(b.items().size(), 4);
+        QCOMPARE(b.counts().value("all").toInt(), 4);
+        QCOMPARE(b.counts().value("favorites").toInt(), 2);
+        QCOMPARE(b.counts().value("login").toInt(), 2);
+        QCOMPARE(b.counts().value("card").toInt(), 1);
+        QCOMPARE(b.counts().value("ssh_key").toInt(), 0);
+
+        b.setFilter("card");
+        QCOMPARE(titles(b.items()), QStringList{"Nubank"});
+        b.setFilter("favorites");
+        QCOMPARE(titles(b.items()), (QStringList{"GitHub", "Nubank"}));
+        // A categoria vazia continua valendo: lista vazia, contagem 0.
+        b.setFilter("ssh_key");
+        QVERIFY(b.items().isEmpty());
+        b.setFilter("");
+        QCOMPARE(b.filter(), QString("all"));
+        QCOMPARE(b.items().size(), 4);
+    }
+
+    void sidebarFilterAppliesToTheSearch() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "Banco Inter", "login", false), summary("i2", "Cartão do banco", "card", false)};
+        d.results["search"] = d.results["list"];
+        Backend b(&d);
+        b.setFilter("login");
+        b.setQuery("banco");
+        QVERIFY(d.called("search"));
+        QCOMPARE(titles(b.items()), QStringList{"Banco Inter"});
+        // As contagens são do cofre, não da busca.
+        QCOMPARE(b.counts().value("card").toInt(), 1);
+    }
+
+    void countsFollowTheSelectedVault() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "GitHub", "login", false), summary("i2", "Nubank", "card", false)};
+        Backend b(&d);
+        QCOMPARE(b.counts().value("all").toInt(), 2);
+        d.results["list"] = QJsonArray{summary("i3", "Netflix", "login", false, "v2")};
+        b.selectVault("v2");
+        QCOMPARE(d.calls.last().second.toObject().value("vault").toString(), QString("v2"));
+        QCOMPARE(b.counts().value("all").toInt(), 1);
+        QCOMPARE(b.counts().value("card").toInt(), 0);
+        QCOMPARE(titles(b.items()), QStringList{"Netflix"});
+    }
+
+    void strengthIsAskedOnceAfterTyping() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["strength"] = QJsonObject{{"score", 4}, {"length", 20}};
+        Backend b(&d);
+        QSignalSpy spy(&b, &Backend::draftStrengthChanged);
+        b.strengthFor("q", {"GitHub"});
+        b.strengthFor("q8", {"GitHub"});
+        b.strengthFor("q8#Vt2!pLz@4mW9xRk2e", {"GitHub"});
+        QVERIFY(!d.called("strength"));
+        QTRY_COMPARE(b.draftStrength().value("score").toInt(), 4);
+        int calls = 0;
+        for (const auto &c : d.calls)
+            calls += c.first == "strength";
+        QCOMPARE(calls, 1);
+        const auto params = d.calls.last().second.toObject();
+        QCOMPARE(params.value("password").toString(), QString("q8#Vt2!pLz@4mW9xRk2e"));
+        QCOMPARE(params.value("context").toArray().first().toString(), QString("GitHub"));
+        // Apagar a senha some com o medidor, sem perguntar ao daemon.
+        b.strengthFor("");
+        QVERIFY(b.draftStrength().isEmpty());
+        QTest::qWait(200);
+        QCOMPARE(d.calls.last().first, QString("strength"));
+        QVERIFY(spy.count() >= 2);
+    }
+
+    void watchtowerProblemOfAnItem() {
+        FakeDaemon d;
+        unlockedFake(d);
+        auto ref = [](const char *id) { return QJsonObject{{"vault_id", "v1"}, {"id", id}}; };
+        QJsonObject breached = ref("leak");
+        breached["count"] = 12;
+        QJsonObject weak = ref("weak");
+        weak["strength"] = 1;
+        d.results["watchtower"] = QJsonObject{
+            {"breached", QJsonArray{breached}},
+            {"reused", QJsonArray{QJsonObject{{"total", 3}, {"items", QJsonArray{ref("r1"), ref("r2"), ref("r3")}}}}},
+            {"weak", QJsonArray{weak, ref("leak")}},
+            {"no_2fa", QJsonArray{ref("plain"), ref("r1")}},
+            {"ignored", QJsonArray{ref("test")}}};
+        Backend b(&d);
+        QVERIFY(b.watchtowerFor("v1", "leak").isEmpty()); // ainda não carregou
+        b.loadWatchtower();
+        QCOMPARE(b.watchtowerFor("v1", "leak").value("kind").toString(), QString("breached"));
+        QCOMPARE(b.watchtowerFor("v1", "leak").value("count").toInt(), 12);
+        QCOMPARE(b.watchtowerFor("v1", "r2").value("kind").toString(), QString("reused"));
+        QCOMPARE(b.watchtowerFor("v1", "r2").value("others").toInt(), 2);
+        QCOMPARE(b.watchtowerFor("v1", "r1").value("kind").toString(), QString("reused"));
+        QCOMPARE(b.watchtowerFor("v1", "weak").value("kind").toString(), QString("weak"));
+        QCOMPARE(b.watchtowerFor("v1", "plain").value("kind").toString(), QString("no_2fa"));
+        QCOMPARE(b.watchtowerFor("v1", "test").value("kind").toString(), QString("ignored"));
+        QCOMPARE(b.watchtowerFor("v1", "fine").value("kind").toString(), QString("none"));
+        QCOMPARE(b.watchtowerFor("v2", "leak").value("kind").toString(), QString("none"));
+    }
+
+    void lockingClearsTheCounts() {
+        FakeDaemon d;
+        unlockedFake(d);
+        Backend b(&d);
+        QVERIFY(!b.counts().isEmpty());
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+        d.notify("locked", QJsonObject{{"reason", "inatividade"}});
+        QVERIFY(b.counts().isEmpty());
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;

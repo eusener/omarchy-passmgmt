@@ -15,6 +15,21 @@
 Backend::Backend(DaemonClient *daemon, QObject *parent, const QString &promptId)
     : QObject(parent), m_daemon(daemon), m_promptId(promptId) {
     connect(m_daemon, &DaemonClient::notification, this, &Backend::onNotification);
+    m_strengthTimer = new QTimer(this);
+    m_strengthTimer->setSingleShot(true);
+    m_strengthTimer->setInterval(150);
+    connect(m_strengthTimer, &QTimer::timeout, this, [this] {
+        const int seq = ++m_strengthSeq;
+        const QJsonObject params{{"password", m_strengthPassword}, {"context", QJsonArray::fromStringList(m_strengthContext)}};
+        m_strengthPassword.clear();
+        m_daemon->call("strength", params, [this, seq](const QJsonValue &r, const QString &error, int) {
+            // Uma resposta antiga, de antes da última tecla, não vale mais.
+            if (seq != m_strengthSeq || !error.isEmpty())
+                return;
+            m_draftStrength = r.toObject().toVariantMap();
+            emit draftStrengthChanged();
+        });
+    });
     m_totpTimer = new QTimer(this);
     m_totpTimer->setInterval(1000);
     connect(m_totpTimer, &QTimer::timeout, this, [this] {
@@ -161,6 +176,9 @@ void Backend::dropDecrypted() {
     // Nothing decrypted stays in the window once the vault locks.
     m_vaults.clear();
     m_items.clear();
+    m_vaultItems.clear();
+    m_found.clear();
+    m_counts.clear();
     m_selected.clear();
     m_history.clear();
     m_trash.clear();
@@ -179,6 +197,11 @@ void Backend::dropDecrypted() {
     m_wifi.clear();
     m_watchtower.clear();
     m_backups.clear();
+    m_strengthTimer->stop();
+    m_strengthPassword.clear();
+    ++m_strengthSeq;
+    m_draftStrength.clear();
+    emit draftStrengthChanged();
     emit backupsChanged();
     emit wifiChanged();
     emit watchtowerChanged();
@@ -276,26 +299,65 @@ void Backend::loadVaults() {
 void Backend::loadItems() {
     if (m_locked)
         return;
-    QJsonObject params;
-    QString method = "list";
-    if (!m_query.isEmpty()) {
-        method = "search";
-        params.insert("query", m_query);
-    } else if (!m_currentVault.isEmpty()) {
-        params.insert("vault", m_currentVault);
-    }
-    call(method, params, [this](const QJsonValue &r) {
+    // A lista sem busca do cofre atual dá as contagens da barra lateral.
+    QJsonObject listParams;
+    if (!m_currentVault.isEmpty())
+        listParams.insert("vault", m_currentVault);
+    call("list", listParams, [this](const QJsonValue &r) {
+        m_vaultItems = r.toArray().toVariantList();
+        QVariantMap counts{{"all", m_vaultItems.size()}, {"favorites", 0}};
+        for (const auto &i : std::as_const(m_vaultItems)) {
+            const auto item = i.toMap();
+            if (item.value("favorite").toBool())
+                counts["favorites"] = counts.value("favorites").toInt() + 1;
+            const QString kind = item.value("kind").toString();
+            if (!kind.isEmpty())
+                counts[kind] = counts.value(kind).toInt() + 1;
+        }
+        m_counts = counts;
+        if (m_query.isEmpty()) {
+            m_found = m_vaultItems;
+            applyFilter();
+        } else {
+            emit itemsChanged();
+        }
+    });
+    if (m_query.isEmpty())
+        return;
+    call("search", QJsonObject{{"query", m_query}}, [this](const QJsonValue &r) {
         QJsonArray list = r.toArray();
-        if (!m_query.isEmpty() && !m_currentVault.isEmpty()) {
+        if (!m_currentVault.isEmpty()) {
             QJsonArray filtered;
             for (const auto &i : list)
                 if (i.toObject().value("vault_id").toString() == m_currentVault)
                     filtered.append(i);
             list = filtered;
         }
-        m_items = list.toVariantList();
-        emit itemsChanged();
+        m_found = list.toVariantList();
+        applyFilter();
     });
+}
+
+void Backend::applyFilter() {
+    if (m_filter == "all") {
+        m_items = m_found;
+    } else {
+        m_items.clear();
+        for (const auto &i : std::as_const(m_found)) {
+            const auto item = i.toMap();
+            if (m_filter == "favorites" ? item.value("favorite").toBool() : item.value("kind").toString() == m_filter)
+                m_items.append(i);
+        }
+    }
+    emit itemsChanged();
+}
+
+void Backend::setFilter(const QString &filter) {
+    const QString f = filter.isEmpty() ? QStringLiteral("all") : filter;
+    if (m_filter == f)
+        return;
+    m_filter = f;
+    applyFilter();
 }
 
 void Backend::setQuery(const QString &query) {
@@ -1210,6 +1272,53 @@ void Backend::checkWatchtower(bool force) {
 void Backend::ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored) {
     call("watchtower.ignore", QJsonObject{{"vault", vaultId}, {"item", itemId}, {"ignored", ignored}},
          [this](const QJsonValue &) { loadWatchtower(); });
+}
+
+void Backend::strengthFor(const QString &password, const QStringList &context) {
+    if (password.isEmpty()) {
+        m_strengthTimer->stop();
+        m_strengthPassword.clear();
+        ++m_strengthSeq;
+        if (!m_draftStrength.isEmpty()) {
+            m_draftStrength.clear();
+            emit draftStrengthChanged();
+        }
+        return;
+    }
+    m_strengthPassword = password;
+    m_strengthContext = context;
+    m_strengthTimer->start();
+}
+
+QVariantMap Backend::watchtowerFor(const QString &vaultId, const QString &itemId) const {
+    if (!m_watchtower.value("loaded").toBool() || m_watchtower.contains("error"))
+        return {};
+    auto find = [&](const QVariantList &list) -> QVariantMap {
+        for (const auto &v : list) {
+            const auto m = v.toMap();
+            if (m.value("vault_id").toString() == vaultId && m.value("id").toString() == itemId)
+                return m;
+        }
+        return {};
+    };
+    if (!find(m_watchtower.value("ignored").toList()).isEmpty())
+        return {{"kind", "ignored"}};
+    const auto breached = find(m_watchtower.value("breached").toList());
+    if (!breached.isEmpty())
+        return {{"kind", "breached"}, {"count", breached.value("count")}};
+    for (const auto &g : m_watchtower.value("reused").toList()) {
+        const auto items = g.toMap().value("items").toList();
+        if (!find(items).isEmpty()) {
+            const int total = g.toMap().value("total", items.size()).toInt();
+            return {{"kind", "reused"}, {"others", qMax(1, total - 1)}};
+        }
+    }
+    const auto weak = find(m_watchtower.value("weak").toList());
+    if (!weak.isEmpty())
+        return {{"kind", "weak"}, {"strength", weak.value("strength")}};
+    if (!find(m_watchtower.value("no_2fa").toList()).isEmpty())
+        return {{"kind", "no_2fa"}};
+    return {{"kind", "none"}};
 }
 
 void Backend::checkBreach(const QString &password) {

@@ -23,8 +23,8 @@
 ## 4. Recursos novos (backend e daemon)
 
 - [x] 4.1 Daemon: incluir `strength` (0–4) na resposta de `get` para itens com senha, pelo `strength_memo`, e criar o método `strength { password, context }`. Verificar com testes Rust do daemon (campo presente, memorizado, ausente em item sem senha) e com `cargo clippy -D warnings`.
-- [ ] 4.2 Backend: adicionar `filter` e `counts`, guardar a lista sem busca do cofre em `m_vaultItems` e filtrar `items` por favorito e `kind` junto com busca e cofre. Verificar com testes em `omapasswd_tests.cpp` para cada filtro, para filtro com busca, para a contagem de uma categoria vazia e para a troca de cofre recalculando as contagens.
-- [ ] 4.3 Backend: expor `strengthFor(password)` com atraso de 150 ms, chamando o método `strength`, e um ajudante `watchtowerFor(vaultId, itemId)` que devolve o problema prioritário ou nenhum, respeitando os dispensados. Verificar com testes contra o `FakeDaemon`.
+- [x] 4.2 Backend: adicionar `filter` e `counts`, guardar a lista sem busca do cofre em `m_vaultItems` e filtrar `items` por favorito e `kind` junto com busca e cofre. Verificar com testes em `omapasswd_tests.cpp` para cada filtro, para filtro com busca, para a contagem de uma categoria vazia e para a troca de cofre recalculando as contagens.
+- [x] 4.3 Backend: expor `strengthFor(password)` com atraso de 150 ms, chamando o método `strength`, e um ajudante `watchtowerFor(vaultId, itemId)` que devolve o problema prioritário ou nenhum, respeitando os dispensados. Verificar com testes contra o `FakeDaemon`.
 - [ ] 4.4 Adicionar as strings novas (categorias, rótulos de força, faixas da Watchtower, rodapés, "Transparência") a `i18n/en.json` e `i18n/pt-BR.json`, com plurais. Verificar com o teste de tradução existente e conferindo que nenhum texto novo aparece em inglês com o idioma pt-BR.
 
 ## 5. Telas dos mockups (fidelidade de pixel)
