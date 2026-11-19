@@ -11,6 +11,11 @@
   "%1 now unlocks your vault.": "%1 agora destrava o cofre.",
   "%1 shared a vault with you, but their key changed since you last checked it. Confirm with them before accepting.": "%1 compartilhou um cofre com você, mas a chave dessa conta mudou desde a última conferência. Confirme com a pessoa antes de aceitar.",
   "%1 shared a vault with you. Check their fingerprint to see it.": "%1 compartilhou um cofre com você. Confira a impressão digital para vê-lo.",
+  "%1 · and %n more account(s)": {
+    "one": "%1 · e mais %n conta",
+    "many": "%1 · e mais %n de contas",
+    "other": "%1 · e mais %n contas"
+  },
   "%1: last backup %2 · %n copy(ies) · last verified %3": {
     "one": "%1: último backup %2 · %n cópia · última verificação %3",
     "many": "%1: último backup %2 · %n cópias · última verificação %3",
@@ -599,6 +604,7 @@
   "Trying to connect again every second…": "Tentando conectar de novo a cada segundo…",
   "Turn on automatic time with `timedatectl set-ntp true`.": "Ligue a hora automática com `timedatectl set-ntp true`.",
   "Turn on two-factor authentication on these sites and add the code to the item, or save a passkey for them.": "Ative a verificação em duas etapas nesses sites e adicione o código ao item, ou salve uma passkey para eles.",
+  "Type your master password to continue.": "Digite sua senha mestra para continuar.",
   "Undo / redo while editing": "Desfazer / refazer na edição",
   "Unlock": "Destravar",
   "Unlock below to continue, or deny the request.": "Destrave abaixo para continuar, ou negue o pedido.",
@@ -612,6 +618,7 @@
   "Use another device": "Usar outro dispositivo",
   "Use at least 10 characters. A passphrase of four or more words is easier to remember.": "Use pelo menos 10 caracteres. Uma frase-senha de quatro ou mais palavras é mais fácil de lembrar.",
   "Use in the SSH agent": "Usar no agente SSH",
+  "Use security key": "Usar chave de segurança",
   "Used": "Usado",
   "Username": "Usuário",
   "Vault locked": "Cofre travado",
@@ -671,7 +678,9 @@
   "omapasswd Emergency Kit": "Emergency Kit do omapasswd",
   "omapasswd backup": "Backup do omapasswd",
   "omapasswd needs your confirmation": "O omapasswd precisa da sua confirmação",
+  "or": "ou",
   "quick unlock": "o desbloqueio rápido",
+  "quit": "sair",
   "read only": "somente leitura",
   "shared": "compartilhado",
   "shared vault %1": "cofre compartilhado %1",

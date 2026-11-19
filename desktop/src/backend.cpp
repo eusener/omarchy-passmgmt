@@ -122,6 +122,13 @@ void Backend::refreshStatus() {
         m_promotions = s.value("promotions").toArray().toVariantList();
         m_clockSkew = s.value("clock_skew").toInt();
         m_securityKey = s.value("security_key").toObject().toVariantMap();
+        if (m_accountCount > 0 && m_accounts.size() != m_accountCount)
+            m_daemon->call("accounts", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
+                if (!error.isEmpty())
+                    return;
+                m_accounts = r.toArray().toVariantList();
+                emit stateChanged();
+            });
         emit stateChanged();
         if (!m_locked && (wasLocked || m_vaults.isEmpty()))
             reloadAll();

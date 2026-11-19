@@ -17,6 +17,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(bool locked READ locked NOTIFY stateChanged)
     Q_PROPERTY(int accountCount READ accountCount NOTIFY stateChanged)
+    // As contas deste dispositivo (e-mail e servidor), também com o cofre travado.
+    Q_PROPERTY(QVariantList accounts READ accounts NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString syncState READ syncState NOTIFY syncChanged)
@@ -77,6 +79,7 @@ public:
     bool connected() const;
     bool locked() const { return m_locked; }
     int accountCount() const { return m_accountCount; }
+    QVariantList accounts() const { return m_accounts; }
     bool busy() const { return m_busy; }
     QString error() const { return m_error; }
     QString syncState() const { return m_syncState; }
@@ -323,6 +326,7 @@ private:
     DaemonClient *m_daemon;
     bool m_locked = true;
     int m_accountCount = 0;
+    QVariantList m_accounts;
     bool m_busy = false;
     QString m_error;
     QString m_syncState = "idle";

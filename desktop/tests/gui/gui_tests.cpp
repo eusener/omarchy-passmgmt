@@ -712,6 +712,37 @@ private slots:
         QTRY_COMPARE(password->property("text").toString(), QString("Gerada-Pelo-Daemon-42"));
     }
 
+    // Desbloqueio: a conta aparece, o Enter destrava, e a senha errada mostra
+    // o erro na própria tela até o usuário voltar a digitar.
+    void unlockScreenShowsTheAccountAndErrors() {
+        auto locked = [](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+            d.errors["unlock"] = "senha incorreta";
+        };
+        QTemporaryDir dir;
+        useGlass(dir);
+        open(locked);
+        QTRY_VERIFY(find("unlockAccount") && find("unlockAccount")->isVisible());
+        QVERIFY(visibleText(find("unlockAccount")).contains("voce@exemplo.com"));
+        QVERIFY(visibleText(find("unlockAccount")).contains("cofre.exemplo.com"));
+        QVERIFY(find("unlockPassword")->hasActiveFocus());
+        QVERIFY(!find("unlockError")->isVisible());
+        type("errada");
+        shot("glass-unlock");
+        key(Qt::Key_Return);
+        QTRY_VERIFY(m_daemon->called("unlock"));
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("errada"));
+        QTRY_VERIFY(find("unlockError")->isVisible());
+        QCOMPARE(find("unlockError")->property("text").toString(), QString("senha incorreta"));
+        QVERIFY(find("unlockPassword")->property("invalid").toBool());
+        shot("unlock-error");
+        type("x");
+        QTRY_VERIFY(!find("unlockError")->isVisible());
+        noGlass();
+    }
+
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
     void mockupMainScene() {
         QTemporaryDir dir;
@@ -1039,7 +1070,11 @@ private slots:
                                               {"security_key", QJsonObject{{"enrolled", true}, {"password_required", false},
                                                                            {"library", true}, {"connected", true}}}};
         });
-        QTRY_VERIFY(find("unlockWithKey") && find("unlockWithKey")->isVisible());
+        // "Usar chave de segurança" mostra o PIN e o botão da chave.
+        QTRY_VERIFY(find("showKeyUnlock") && find("showKeyUnlock")->isVisible());
+        QVERIFY(!find("unlockWithKey")->isVisible());
+        QMetaObject::invokeMethod(find("showKeyUnlock"), "clicked");
+        QTRY_VERIFY(find("unlockWithKey")->isVisible());
         QVERIFY(!find("securityKeyNotice")->isVisible());
         find("unlockKeyPin")->forceActiveFocus();
         type("1234");

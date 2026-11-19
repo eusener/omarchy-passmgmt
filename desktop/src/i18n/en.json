@@ -1,4 +1,8 @@
 {
+  "%1 · and %n more account(s)": {
+    "one": "%1 · and %n more account",
+    "other": "%1 · and %n more accounts"
+  },
   "%1: last backup %2 · %n copy(ies) · last verified %3": {
     "one": "%1: last backup %2 · %n copy · last verified %3",
     "other": "%1: last backup %2 · %n copies · last verified %3"
