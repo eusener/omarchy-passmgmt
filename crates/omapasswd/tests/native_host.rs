@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 use support::PASSWORD;
 use support::native::Port;
 
+async fn connected(gui: &mut Client) -> bool {
+    gui.call("status", json!(null)).await.unwrap()["extension_connected"].as_bool().unwrap()
+}
+
 fn error_code(r: &Value) -> i64 {
     r["error"]["code"].as_i64().unwrap_or_else(|| panic!("esperava erro: {r}"))
 }
@@ -48,6 +52,30 @@ async fn relay_limits_the_extension_to_the_frame_origin() {
     )
     .await
     .unwrap();
+
+    // Sem a extensão, não conectada; com a porta aberta, conectada mesmo sem
+    // nenhum pedido em andamento; fechada a porta, volta a não conectada.
+    assert!(!connected(&mut gui).await);
+    let idle = Port::open(socket.clone());
+    let mut ok = false;
+    for _ in 0..50 {
+        if connected(&mut gui).await {
+            ok = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(ok, "a porta aberta deveria contar como extensão conectada");
+    drop(idle);
+    let mut gone = false;
+    for _ in 0..50 {
+        if !connected(&mut gui).await {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(gone, "fechar a porta deveria desconectar");
 
     let mut port = Port::open(socket.clone());
 
