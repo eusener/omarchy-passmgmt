@@ -12,7 +12,9 @@ Item {
     property int fontSize: 14
     // Mantida por compatibilidade; o avatar não brilha mais.
     property bool glow: false
-    property color color: Style.avatarColor(itemId !== "" ? itemId : title)
+    // Item ainda sem título (um novo): avatar neutro, sem cor sorteada.
+    readonly property bool blank: title.trim() === ""
+    property color color: blank ? Style.surface : Style.avatarColor(itemId !== "" ? itemId : title)
 
     implicitWidth: size
     implicitHeight: size
@@ -28,7 +30,11 @@ Item {
         }
 
         // Luz de 1 px no topo (inset 0 1px 0, branco 35%).
+        border.width: root.blank ? 1 : 0
+        border.color: Style.line
+
         Rectangle {
+            visible: !root.blank
             x: root.radius * 0.6
             y: 0
             width: parent.width - 2 * x
@@ -41,7 +47,7 @@ Item {
             text: Style.initial(root.title)
             font.pixelSize: root.fontSize
             font.weight: Font.Bold
-            color: Style.avatarFg
+            color: root.blank ? Style.muted : Style.avatarFg
         }
     }
 }

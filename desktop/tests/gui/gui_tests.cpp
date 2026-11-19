@@ -363,9 +363,20 @@ private slots:
         open(unlocked);
         m_backend->selectItem("v1", "i2");
         QTest::qWait(50);
+        // O cabeçalho se alinha por uma linha só: avatar e botões no centro do
+        // título, lendo e editando.
+        auto centerY = [this](const char *name) {
+            QQuickItem *i = find(name);
+            return qRound(i->mapToScene(QPointF(0, i->height() / 2)).y());
+        };
+        QTRY_COMPARE(centerY("editButton"), centerY("detailAvatar"));
         find("itemList")->forceActiveFocus();
         key(Qt::Key_E, Qt::ControlModifier);
         auto *title = find("titleField");
+        QTRY_COMPARE(centerY("saveEdit"), centerY("titleField"));
+        QCOMPARE(centerY("cancelEdit"), centerY("titleField"));
+        QCOMPARE(centerY("favoriteToggle"), centerY("titleField"));
+        QCOMPARE(centerY("detailAvatar"), centerY("titleField"));
         QVERIFY(title->isVisible());
         title->forceActiveFocus();
         key(Qt::Key_End);

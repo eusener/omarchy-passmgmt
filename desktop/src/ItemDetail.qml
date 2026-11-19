@@ -301,11 +301,21 @@ Item {
                 width: flick.width - 60
                 spacing: 18
 
-                // Cabeçalho: avatar, título, tipo e cofre, ações.
+                // Cabeçalho: avatar, título, tipo e cofre, ações. Avatar e botões
+                // se alinham pela linha do título (o campo, na edição), não pelo
+                // bloco com o subtítulo.
                 RowLayout {
+                    id: header
+                    readonly property Item titleLine: root.editing ? titleField : titleText
+                    readonly property real titleCenter: titleColumn.Layout.topMargin + titleLine.y + titleLine.height / 2
+                    // Centro comum: o do campo de título na edição, o do avatar (54) fora dela.
+                    readonly property real lineCenter: root.editing ? Math.max(titleCenter, 27) : 27
                     spacing: 16
                     Layout.fillWidth: true
                     Avatar {
+                        objectName: "detailAvatar"
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: header.lineCenter - height / 2
                         itemId: root.shown.id || ""
                         title: root.shown.title || ""
                         size: 54
@@ -314,9 +324,13 @@ Item {
                         glow: Style.glass
                     }
                     ColumnLayout {
+                        id: titleColumn
                         spacing: 3
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: root.editing ? Math.max(0, 27 - titleField.height / 2) : Math.max(0, (54 - implicitHeight) / 2)
                         GTextField {
+                            id: titleField
                             objectName: "titleField"
                             visible: root.editing
                             text: root.draft.title || ""
@@ -327,6 +341,7 @@ Item {
                             Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
                         }
                         Text {
+                            id: titleText
                             visible: !root.editing
                             text: root.current.title || ""
                             font.pixelSize: Style.size.title
@@ -350,6 +365,8 @@ Item {
                     }
                     IconButton {
                         objectName: "favoriteToggle"
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: header.lineCenter - height / 2
                         visible: root.editing
                         iconName: "star"
                         checked: root.draft.favorite === true
@@ -359,6 +376,8 @@ Item {
                     }
                     GButton {
                         objectName: "editButton"
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: header.lineCenter - height / 2
                         visible: !root.editing
                         enabled: !root.readOnly
                         iconName: "pencil"
@@ -370,6 +389,8 @@ Item {
                     }
                     IconButton {
                         objectName: "moreActions"
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: header.lineCenter - height / 2
                         visible: !root.editing
                         iconName: "ellipsis"
                         iconSize: 18
@@ -405,8 +426,8 @@ Item {
                             }
                         }
                     }
-                    GButton { objectName: "cancelEdit"; visible: root.editing; variant: "ghost"; text: qsTr("Cancel"); onClicked: root.cancel() }
-                    GButton { objectName: "saveEdit"; visible: root.editing; variant: "primary"; text: qsTr("Save"); onClicked: root.save() }
+                    GButton { objectName: "cancelEdit"; Layout.alignment: Qt.AlignTop; Layout.topMargin: header.lineCenter - height / 2; visible: root.editing; variant: "ghost"; text: qsTr("Cancel"); onClicked: root.cancel() }
+                    GButton { objectName: "saveEdit"; Layout.alignment: Qt.AlignTop; Layout.topMargin: header.lineCenter - height / 2; visible: root.editing; variant: "primary"; text: qsTr("Save"); onClicked: root.save() }
                 }
 
                 Banner {
