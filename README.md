@@ -180,6 +180,8 @@ Quando um site pede para criar uma passkey, a extensão pergunta, na própria ab
 - O RP ID tem de ser o host do site ou um domínio registrável dele, nunca um sufixo público como `com.br`. Num iframe, a página precisa permitir `publickey-credentials-get`/`create`.
 - A verificação do usuário (UV) só é informada ao site até 5 minutos depois de um desbloqueio completo (senha, chave FIDO2 ou autenticação do sistema). Se o site exigir UV depois disso, o omapasswd pede a autenticação do sistema antes de assinar.
 
+**Testado em sites reais** (Chromium, novembro de 2026): cadastro e login com passkey funcionam em [webauthn.io](https://webauthn.io) e em [github.com](https://github.com). O GitHub sobrescreve os métodos da credencial (`toJSON`), o que o omapasswd passou a permitir depois desse teste.
+
 ### Instalar
 
 O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox e copia a extensão para `/usr/share/omapasswd/extension/`.
