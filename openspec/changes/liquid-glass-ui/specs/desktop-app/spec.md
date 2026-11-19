@@ -40,7 +40,33 @@ O app MUST usar a paleta do tema atual do Omarchy (fundos, textos, destaque, sel
 - **WHEN** o arquivo de cores do tema não tem uma das cores que o app usa
 - **THEN** o app deriva essa cor das que existem, ou usa a da paleta padrão, sem quebrar o resto do tema
 
+### Requirement: Acesso rápido
+O app MUST oferecer um acesso rápido (busca) abrível por comando, para ser associado a um atalho global do Hyprland. No Wayland, ele MUST abrir como um painel que desce da barra do sistema, centrado no topo da tela e abaixo dela, e fecha ao copiar, com Esc ou ao perder o foco. Fora do Wayland, MUST abrir como janela com identificador próprio. A busca encontra o item, e atalhos copiam usuário, senha ou código 2FA.
+
+#### Scenario: Copiar senha rapidamente
+- **WHEN** o usuário aciona o atalho global, digita "banco" e pressiona Ctrl+C no primeiro resultado
+- **THEN** a senha é copiada, o painel sobe de volta para a barra e a área de transferência é limpa depois do tempo configurado
+
+#### Scenario: Cofre travado
+- **WHEN** o acesso rápido é aberto com o cofre travado
+- **THEN** ele pede o desbloqueio primeiro e depois mostra a busca
+
+#### Scenario: Painel abaixo da barra
+- **WHEN** o acesso rápido abre no Hyprland com a barra do Omarchy
+- **THEN** o painel aparece centrado logo abaixo da barra, sem cobri-la, e desce dela animado
+
 ## ADDED Requirements
+
+### Requirement: Pedidos descem da barra
+Os pedidos de outros programas (destravar o cofre, aprovar um terminal, uma assinatura SSH ou uma passkey) MUST aparecer, no Wayland, num painel que desce da barra, com o pedido e a resposta num só cartão. No pedido de destravar, o painel MUST trazer a senha mestra e os botões Negar e Destravar lado a lado.
+
+#### Scenario: Extensão pede para destravar
+- **WHEN** a extensão pede para destravar com o cofre travado
+- **THEN** desce da barra um painel com "Um programa pediu para destravar o cofre", o campo da senha mestra e os botões Negar e Destravar
+
+#### Scenario: Responder fecha o painel
+- **WHEN** o usuário destrava ou nega o pedido
+- **THEN** o painel sobe de volta para a barra e o app fecha
 
 ### Requirement: Aparência de vidro
 Quando o compositor desfoca o que está atrás da janela, o app MUST desenhar a janela translúcida, com o fundo do tema por cima do desfoque. O conteúdo MUST continuar legível: textos e campos de segredo ficam sobre uma camada com opacidade mínima suficiente para contraste de 4,5:1 sobre qualquer papel de parede.

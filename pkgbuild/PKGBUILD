@@ -25,7 +25,7 @@ url="https://github.com/eusener/omapasswd"
 license=('MIT')
 depends=(
     'bash' 'glibc' 'libgcc' 'libstdc++'
-    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'libfido2'
+    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'layer-shell-qt' 'libfido2'
     'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
 )
 optdepends=(
@@ -81,6 +81,8 @@ package() {
     install -Dm755 pkgbuild/native-host "$pkgdir/usr/lib/omapasswd/native-host"
     # Hook "lock" do Omarchy: o usuário liga com um link em ~/.config/omarchy/hooks/lock.d/.
     install -Dm755 pkgbuild/omarchy-lock-hook "$pkgdir/usr/share/omapasswd/omarchy/lock-hook"
+    # Regra do Hyprland para o painel (blur e sem a animação do compositor).
+    install -Dm644 pkgbuild/hypr/omapasswd.lua "$pkgdir/usr/share/omapasswd/hypr/omapasswd.lua"
 
     install -Dm644 pkgbuild/omapasswd.desktop "$pkgdir/usr/share/applications/omapasswd.desktop"
     install -Dm644 pkgbuild/omapasswd-quick.desktop "$pkgdir/usr/share/applications/omapasswd-quick.desktop"

@@ -62,18 +62,20 @@ O hook não atrasa o bloqueio da tela e não inicia o serviço só para travar. 
 
 ### Acesso rápido
 
-`omapasswd quick` abre uma busca flutuante: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). A janela fecha logo depois de copiar; com o cofre travado, ela pede o desbloqueio primeiro. Ela tem o app id `omapasswd-quick`, separado da janela principal, para receber regras próprias.
+`omapasswd quick` abre a busca num painel que desce da barra do Omarchy: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). O painel sobe de volta depois de copiar, com `Esc` ou ao clicar fora; com o cofre travado, ele pede o desbloqueio primeiro. Os pedidos de outros programas (destravar para a extensão ou o terminal, aprovar um terminal, uma assinatura SSH ou uma passkey) descem da barra do mesmo jeito.
 
-Para abri-la com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
+O painel é uma superfície layer-shell (pacote `layer-shell-qt`) com o namespace `omapasswd`. Para ele ter o blur do vidro, como o menu e o dock, acrescente em `~/.config/hypr/looknfeel.lua` a regra que o pacote instala em `/usr/share/omapasswd/hypr/omapasswd.lua`:
+
+```lua
+hl.layer_rule({ match = { namespace = "^omapasswd$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })
+```
+
+Sem a regra, o painel fica com a tinta mais forte, quase opaco. Fora do Wayland, ou com `OMAPASSWD_NO_PANEL=1`, ele abre como janela comum, com o app id `omapasswd-quick`.
+
+Para abrir a busca com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
-```
-
-E, para ela flutuar no centro e ficar fora de compartilhamentos de tela, em `~/.config/hypr/looknfeel.lua`:
-
-```lua
-o.window("^omapasswd-quick$", { float = true, center = true, size = { 640, 420 }, no_screen_share = true })
 ```
 
 ## Terminal
@@ -98,7 +100,7 @@ O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segr
 | `omapasswd generate [--length N] [--no-symbols] [--words N] [--pin N]` | Gera senha, frase-senha ou PIN |
 | `omapasswd run [--env-file .env] [--env NOME=opw://…] -- comando` | Executa com segredos em variáveis de ambiente, escondidos na saída |
 | `omapasswd skill install` | Instala a skill para agentes de código |
-| `omapasswd open` / `quick` | Abre a janela principal ou a busca flutuante |
+| `omapasswd open` / `quick` | Abre a janela principal ou a busca que desce da barra |
 
 Senhas nunca entram por argumento (elas ficariam no histórico do shell): use `--password-stdin`, o prompt ou `--generate-password`.
 

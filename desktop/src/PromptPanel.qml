@@ -9,15 +9,19 @@ import "ui"
 Rectangle {
     id: panel
     signal answered()
+    // No painel que desce da barra, o pedido não tem cartão próprio.
+    property bool flat: false
     readonly property var p: backend.prompt
     readonly property var d: p.details || ({})
     readonly property bool needsPassword: p.kind === "passkey.verify"
-    width: Math.min(parent.width - 48, 460)
-    height: column.implicitHeight + 40
+    width: flat ? implicitWidth : Math.min(parent.width - 48, 460)
+    implicitWidth: 460
+    implicitHeight: column.implicitHeight + (flat ? 28 : 40)
+    height: implicitHeight
     radius: Style.radius.dialog
-    color: Style.withAlpha(Style.glass ? Style.tint : Style.detail, Style.glass ? 0.97 : 1)
+    color: flat ? "transparent" : Style.withAlpha(Style.glass ? Style.tint : Style.detail, Style.glass ? 0.97 : 1)
     border.color: Style.accLine
-    border.width: 1
+    border.width: flat ? 0 : 1
 
     onPChanged: { password.text = ""; if (needsPassword) password.forceActiveFocus() }
 
@@ -86,6 +90,8 @@ Rectangle {
             onAccepted: if (text) panel.answer(true)
         }
         RowLayout {
+            // No painel, o pedido de destravar nega ao lado do Destravar.
+            visible: !(panel.flat && panel.p.kind === "unlock")
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
             GButton { objectName: "promptDeny"; text: qsTr("Deny"); flat: true; onClicked: panel.answer(false) }

@@ -135,16 +135,7 @@ Item {
                     Layout.leftMargin: 6
                     Layout.rightMargin: 4
                     Layout.preferredHeight: 36
-                    Rectangle {
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        radius: Style.radius.logo
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: Style.accentHi }
-                            GradientStop { position: 1; color: Style.accent }
-                        }
-                        Icon { anchors.centerIn: parent; name: "key-round"; size: 15; color: Style.accentFg }
-                    }
+                    Icon { name: "key-round"; size: 18; color: Style.accent }
                     Text {
                         text: "omapasswd"
                         font.pixelSize: Style.size.brand

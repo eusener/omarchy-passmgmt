@@ -188,7 +188,7 @@ class GuiTests : public QObject {
     }
 
     // Loads Main.qml with a fresh fake daemon prepared by `setup`.
-    void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}) {
+    void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}, bool panel = false) {
         close();
         m_daemon = new FakeDaemon;
         setup(*m_daemon);
@@ -207,6 +207,7 @@ class GuiTests : public QObject {
         ctx->setContextProperty("backend", m_backend);
         ctx->setContextProperty("quickMode", quick);
         ctx->setContextProperty("promptOnly", promptOnly);
+        ctx->setContextProperty("panelMode", panel);
         m_engine->load(QUrl("qrc:/Main.qml"));
         QVERIFY(!m_engine->rootObjects().isEmpty());
         window()->show();
@@ -848,6 +849,33 @@ private slots:
         QTRY_COMPARE(find("quickList")->property("count").toInt(), 4);
         QTest::qWait(100);
         shot(QString(glass ? "glass-" : "opaque-") + "quick");
+        noGlass();
+    }
+
+    // Painel que desce da barra (layer-shell no app real): o pedido de
+    // destravar e o desbloqueio num cartão só, sem ícone com fundo.
+    void promptPanelScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};
+        }, false, "p1", true);
+        QTRY_VERIFY(find("promptPanelFlat") && find("promptPanelFlat")->isVisible());
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        QVERIFY(window()->height() < 420);
+        shot("panel-prompt");
+        noGlass();
+    }
+
+    void quickPanelScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; }, true, {}, true);
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        shot("panel-quick-locked");
         noGlass();
     }
 

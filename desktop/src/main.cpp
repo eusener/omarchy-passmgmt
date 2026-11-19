@@ -8,6 +8,8 @@
 #include <QQmlContext>
 #include <QUrl>
 
+#include <LayerShellQt/Window>
+
 #include "appearance.h"
 
 #ifndef OMAPASSWD_VERSION
@@ -58,9 +60,40 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("quickMode", quick);
     engine.rootContext()->setContextProperty("promptOnly", promptId);
+    // O acesso rápido e os pedidos descem da barra como superfície layer-shell
+    // (no Wayland); OMAPASSWD_NO_PANEL=1 volta à janela comum.
+    const bool panel = (quick || !promptId.isEmpty()) && QGuiApplication::platformName() == QLatin1String("wayland")
+                    && qEnvironmentVariable("OMAPASSWD_NO_PANEL") != QLatin1String("1");
+    engine.rootContext()->setContextProperty("panelMode", panel);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    if (panel) {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+            auto *layer = LayerShellQt::Window::get(window);
+            layer->setScope(QStringLiteral("omapasswd"));
+            layer->setLayer(LayerShellQt::Window::LayerOverlay);
+            // Só o topo: centrado na horizontal e abaixo da barra (a zona
+            // exclusiva dela empurra a superfície para baixo).
+            layer->setAnchors(LayerShellQt::Window::AnchorTop);
+            layer->setExclusiveZone(0);
+            layer->setMargins(QMargins(0, 8, 0, 0));
+            layer->setKeyboardInteractivity(quick ? LayerShellQt::Window::KeyboardInteractivityOnDemand
+                                                  : LayerShellQt::Window::KeyboardInteractivityExclusive);
+            layer->setActivateOnShow(true);
+            window->show();
+            QMetaObject::invokeMethod(window, "revealPanel");
+            // O acesso rápido fecha ao perder o foco, como os menus do Omarchy.
+            if (quick)
+                QObject::connect(window, &QWindow::activeChanged, window, [window] {
+                    static bool wasActive = false;
+                    if (window->isActive())
+                        wasActive = true;
+                    else if (wasActive)
+                        QMetaObject::invokeMethod(window, "finish");
+                });
+        }
+    }
 
     // Para capturas de tela (README, revisão visual): OMAPASSWD_GRAB=arquivo.png
     // salva a janela depois de OMAPASSWD_GRAB_DELAY ms e sai.

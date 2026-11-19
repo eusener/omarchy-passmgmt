@@ -102,6 +102,12 @@ O mockup usa tinta a 60%, medida sobre um papel de parede escuro. Sobre um papel
 - O detalhe consulta `backend.watchtower`, já carregado desde o desbloqueio, pelo `vault_id`/`item_id`. A prioridade é vazada > reutilizada > fraca > sem 2FA. Item dispensado não mostra alerta. "Corrigir" reaproveita `VaultView.fixItem`.
 - Cor do avatar: FNV-1a de 32 bits do `id` do item, módulo 5, indexando `Style.avatar`. É estável entre telas e entre aberturas. A inicial é o primeiro grafema do título em maiúscula, ou "?" se o título estiver vazio.
 
+### 11. Acesso rápido e pedidos descem da barra (layer-shell)
+
+Pedido do usuário depois de ver o app no Omarchy real: menos cara de "app solto", mais integrado ao sistema. No Wayland, os modos `--quick` e `--prompt` viram uma superfície layer-shell (biblioteca `layer-shell-qt`, que o pacote passa a exigir), com namespace `omapasswd`, camada overlay, presa só ao topo (fica centrada e logo abaixo da barra, que a empurra pela zona exclusiva) e com 8 px de margem. O próprio QML anima a descida e a subida; a regra do Hyprland (instalada em `/usr/share/omapasswd/hypr/omapasswd.lua`) dá o blur e desliga a animação do compositor, como o Omarchy faz com o `omarchy-menu`. Sem a regra, a tinta do painel sobe para 0,86. O cartão do painel tem o raio do Hyprland e borda de 2 px no tom do destaque, como as janelas do Omarchy; o pedido de destravar junta o pedido e o desbloqueio num cartão só, com Negar e Destravar lado a lado. O acesso rápido usa foco sob demanda e fecha ao perder o foco; o pedido usa foco exclusivo. Também saíram os ícones com fundo (o cadeado do desbloqueio e o logo da barra lateral), que pareciam genéricos.
+
+- *Alternativa*: um plugin do Omarchy shell com ícone na barra. Descartada por enquanto: depende da API de plugins e de falar com o daemon pelo socket a partir do Quickshell.
+
 ### Medidas dos mockups (vidro, em px lógicos)
 
 | Elemento | Medidas |

@@ -29,3 +29,6 @@ SOURCES += \
     src/translator.cpp
 
 RESOURCES += src/resources.qrc
+
+# Acesso rápido e pedidos como superfície layer-shell (pacote layer-shell-qt).
+LIBS += -lLayerShellQtInterface

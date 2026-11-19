@@ -11,8 +11,15 @@ Item {
     onVisibleChanged: if (visible) password.forceActiveFocus()
     readonly property var account: backend.accounts.length > 0 ? backend.accounts[0] : ({})
     property bool showKey: false
-    // Na janela pequena do acesso rápido, só o essencial.
-    readonly property bool compact: typeof quickMode !== "undefined" && quickMode
+    // Dentro do painel de um pedido: sem cartão, sem sombra, só o formulário.
+    property bool embedded: false
+    // O título "Cofre travado" (no painel de um pedido, o pedido já diz o que é).
+    property bool showTitle: !embedded
+    // Num pedido de outro programa, "Negar" fica ao lado do Destravar.
+    property bool canDeny: false
+    // Na janela pequena do acesso rápido (ou no painel do pedido), só o essencial.
+    readonly property bool compact: embedded || (typeof quickMode !== "undefined" && quickMode)
+    implicitHeight: embedded ? card.implicitHeight + (showTitle ? 52 : 28) : 0
 
     function submit() {
         if (password.text.length > 0) {
@@ -25,23 +32,25 @@ Item {
     // No recuo opaco, o fundo é a camada mais escura do tema.
     Rectangle {
         anchors.fill: parent
-        visible: !Style.glass
+        visible: !Style.glass && !root.embedded
         color: Style.side
     }
 
     ColumnLayout {
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 32, 380)
+        anchors.centerIn: root.embedded ? undefined : parent
+        anchors.top: root.embedded ? parent.top : undefined
+        anchors.horizontalCenter: root.embedded ? parent.horizontalCenter : undefined
+        width: root.embedded ? parent.width : Math.min(parent.width - 32, 380)
         spacing: 22
 
         Item {
             Layout.fillWidth: true
-            implicitHeight: card.implicitHeight + (root.compact ? 44 : 64)
+            implicitHeight: card.implicitHeight + (root.embedded ? 0 : root.compact ? 44 : 64)
 
             // Sombra do cartão (0 24 60, preto 35%).
             RectangularShadow {
                 anchors.fill: parent
-                visible: Style.glass
+                visible: Style.glass && !root.embedded
                 radius: Style.radius.dialog
                 blur: 60
                 offset.y: 24
@@ -49,6 +58,7 @@ Item {
             }
             GlassPanel {
                 anchors.fill: parent
+                visible: !root.embedded
                 radius: Style.radius.dialog
                 topColor: Style.veil(0.10)
                 bottomColor: Style.veil(0.04)
@@ -62,28 +72,16 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.leftMargin: 32
-                anchors.rightMargin: 32
-                anchors.topMargin: root.compact ? 24 : 36
+                anchors.leftMargin: root.embedded ? 20 : 32
+                anchors.rightMargin: root.embedded ? 20 : 32
+                anchors.topMargin: root.embedded ? (root.showTitle ? 22 : 0) : root.compact ? 24 : 36
                 spacing: root.compact ? 14 : 22
-
-                Rectangle {
-                    visible: !root.compact
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 60
-                    implicitHeight: 60
-                    radius: 18
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: Style.accentHi }
-                        GradientStop { position: 1; color: Style.accent }
-                    }
-                    Icon { anchors.centerIn: parent; name: "lock"; size: 28; color: Style.accentFg }
-                }
 
                 ColumnLayout {
                     spacing: 6
                     Layout.fillWidth: true
                     Text {
+                        visible: root.showTitle
                         text: qsTr("Vault locked")
                         font.pixelSize: Style.size.large
                         font.weight: Font.DemiBold
@@ -181,15 +179,27 @@ Item {
                     }
                 }
 
-                GButton {
-                    objectName: "unlockButton"
-                    variant: "primary"
-                    large: true
-                    text: backend.busy ? qsTr("Unlocking…") : qsTr("Unlock")
-                    shortcut: backend.busy ? "" : "Enter"
+                RowLayout {
+                    spacing: 8
                     Layout.fillWidth: true
-                    enabled: !backend.busy && password.text.length > 0
-                    onClicked: root.submit()
+                    GButton {
+                        objectName: "unlockDeny"
+                        visible: root.canDeny
+                        large: true
+                        variant: "secondary"
+                        text: qsTr("Deny")
+                        onClicked: backend.answerPrompt(false)
+                    }
+                    GButton {
+                        objectName: "unlockButton"
+                        variant: "primary"
+                        large: true
+                        text: backend.busy ? qsTr("Unlocking…") : qsTr("Unlock")
+                        shortcut: backend.busy ? "" : "Enter"
+                        Layout.fillWidth: true
+                        enabled: !backend.busy && password.text.length > 0
+                        onClicked: root.submit()
+                    }
                 }
 
                 RowLayout {
@@ -272,7 +282,7 @@ Item {
         }
 
         RowLayout {
-            visible: !root.compact
+            visible: !root.compact && !root.embedded
             spacing: 16
             Layout.alignment: Qt.AlignHCenter
             ShortcutHint { keys: "?"; text: qsTr("shortcuts") }
