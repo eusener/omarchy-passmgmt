@@ -13,8 +13,8 @@ hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 libc = "0.2.191"
 libloading = "0.9"
-omapasswd-core = { version = "0.3.2", path = "../core" }
-omapasswd-proto = { version = "0.3.2", path = "../proto" }
+omapasswd-core = { version = "0.3.3", path = "../core" }
+omapasswd-proto = { version = "0.3.3", path = "../proto" }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg", "image"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rpassword = "7.5.4"
@@ -31,7 +31,7 @@ zbus = { version = "6.2.1", default-features = false, features = ["tokio", "prox
 zeroize = "1.9.1"
 
 [dev-dependencies]
-omapasswd-core = { version = "0.3.2", path = "../core", features = ["soft-authenticator"] }
+omapasswd-core = { version = "0.3.3", path = "../core", features = ["soft-authenticator"] }
 axum = "0.8.9"
 deadpool-postgres = "0.14.2"
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "service"] }
