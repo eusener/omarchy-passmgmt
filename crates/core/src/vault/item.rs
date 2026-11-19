@@ -259,6 +259,27 @@ pub struct Identity {
     pub extra: ExtraFields,
 }
 
+impl Identity {
+    /// Leva o `document_number` das versões anteriores para o campo novo: um
+    /// CPF válido vai para `cpf` (formatado), o resto para `other_document`.
+    /// Não sobrescreve um campo já preenchido; nesse caso o valor antigo fica
+    /// onde está. Devolve se mudou algo.
+    pub fn migrate_document(&mut self) -> bool {
+        let old = self.document_number.trim();
+        if old.is_empty() {
+            return false;
+        }
+        let target = if super::formats::cpf_valid(old) { &mut self.cpf } else { &mut self.other_document };
+        if !target.is_empty() {
+            return false;
+        }
+        *target = if super::formats::cpf_valid(old) { super::formats::mask_cpf(old) } else { old.to_owned() };
+        self.document_number.zeroize();
+        self.document_number = String::new();
+        true
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 pub struct SshKey {
     /// Chave privada em formato OpenSSH, sem senha (o cofre já a protege).
@@ -425,6 +446,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn old_document_moves_to_cpf_or_other_without_overwriting() {
+        let mut a = Identity { document_number: "123.456.789-09".into(), ..Default::default() };
+        assert!(a.migrate_document());
+        assert_eq!((a.cpf.as_str(), a.document_number.as_str()), ("123.456.789-09", ""));
+        let mut b = Identity { document_number: "52998224725".into(), ..Default::default() };
+        assert!(b.migrate_document());
+        assert_eq!(b.cpf, "529.982.247-25");
+        let mut c = Identity { document_number: "MG-12.345.678".into(), ..Default::default() };
+        assert!(c.migrate_document());
+        assert_eq!((c.other_document.as_str(), c.cpf.as_str()), ("MG-12.345.678", ""));
+        // Já tem CPF: nada se perde, o antigo fica onde está.
+        let mut d =
+            Identity { document_number: "123.456.789-09".into(), cpf: "529.982.247-25".into(), ..Default::default() };
+        assert!(!d.migrate_document());
+        assert_eq!((d.cpf.as_str(), d.document_number.as_str()), ("529.982.247-25", "123.456.789-09"));
+        assert!(!Identity::default().migrate_document());
+    }
+
+    #[test]
     fn card_and_identity_keep_unknown_keys_and_old_items_serialize_the_same() {
         // Item gravado por uma versão anterior: sem os campos novos.
         let old = r#"{"type":"card","holder":"ANA","number":"4111111111111111","expiry":"08/2030","cvv":"123","pin":"","brand":"visa"}"#;
@@ -443,10 +483,13 @@ mod tests {
         let back: serde_json::Value = serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
         assert_eq!(back["titulo_eleitor"], "0123");
         assert_eq!(back["type"], "identity");
-        let card = r#"{"type":"card","number":"5555","kind":"debit","issuer":"Nubank","valid_from":"01/2024","chip":true}"#;
-        let back: serde_json::Value =
-            serde_json::to_value(serde_json::from_str::<ItemData>(card).unwrap()).unwrap();
-        assert_eq!((back["kind"].as_str(), back["issuer"].as_str(), back["chip"].as_bool()), (Some("debit"), Some("Nubank"), Some(true)));
+        let card =
+            r#"{"type":"card","number":"5555","kind":"debit","issuer":"Nubank","valid_from":"01/2024","chip":true}"#;
+        let back: serde_json::Value = serde_json::to_value(serde_json::from_str::<ItemData>(card).unwrap()).unwrap();
+        assert_eq!(
+            (back["kind"].as_str(), back["issuer"].as_str(), back["chip"].as_bool()),
+            (Some("debit"), Some("Nubank"), Some(true))
+        );
     }
 
     fn samples() -> Vec<Item> {

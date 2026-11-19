@@ -3,6 +3,7 @@
 pub mod cache;
 pub mod checkpoint;
 pub mod fork;
+pub mod formats;
 pub mod generator;
 pub mod grants;
 pub mod item;

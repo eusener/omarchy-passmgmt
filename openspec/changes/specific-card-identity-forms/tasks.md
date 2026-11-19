@@ -3,9 +3,9 @@
 ## 1. Core: modelo e regras de formato
 
 - [x] 1.1 Acrescentar os campos novos em `Card` (`kind`, `issuer`, `valid_from`) e `Identity` (`cpf`, `rg`, `rg_issuer`, `rg_state`, `cnh_number`, `cnh_category`, `cnh_expiry`, `passport_number`, `passport_expiry`, `other_document`, `address_number`, `neighborhood`). Todos levam `serde(default)` e `skip_serializing_if`, e as duas structs ganham `extra` com `flatten`. Verificação: teste de ida e volta em `crates/core`, em que um JSON com uma chave desconhecida volta com ela, e um item antigo serializa igual ao de antes.
-- [ ] 1.2 Criar `tests/fixtures/formats.json` com os vetores. Ele cobre bandeiras (Visa, Mastercard nas faixas 5 e 2, Amex, Elo, Hipercard e desconhecida), grupos, Luhn válido e inválido, CPF válido e inválido, máscaras de CPF, CEP e telefone (fixo, celular e `+` livre), validade `MM/AA` ↔ `MM/AAAA` e datas `DD/MM/AAAA` ↔ `AAAA-MM-DD`. Verificação: o arquivo existe e é lido pelos testes de 1.3 e 3.1.
-- [ ] 1.3 Implementar `crates/core/src/vault/formats.rs` (bandeira, grupos, Luhn, CPF, máscaras, conversão de datas e vencimento). Verificação: os testes do core passam com todos os vetores de `formats.json`.
-- [ ] 1.4 Implementar `Identity::migrate_document()`: um CPF válido vai para `cpf`, os demais casos para `other_document`, sem sobrescrever campo preenchido. Verificação: testes com "123.456.789-09", "MG-12.345.678" e um item que já tem CPF.
+- [x] 1.2 Criar `tests/fixtures/formats.json` com os vetores. Ele cobre bandeiras (Visa, Mastercard nas faixas 5 e 2, Amex, Elo, Hipercard e desconhecida), grupos, Luhn válido e inválido, CPF válido e inválido, máscaras de CPF, CEP e telefone (fixo, celular e `+` livre), validade `MM/AA` ↔ `MM/AAAA` e datas `DD/MM/AAAA` ↔ `AAAA-MM-DD`. Verificação: o arquivo existe e é lido pelos testes de 1.3 e 3.1.
+- [x] 1.3 Implementar `crates/core/src/vault/formats.rs` (bandeira, grupos, Luhn, CPF, máscaras, conversão de datas e vencimento). Verificação: os testes do core passam com todos os vetores de `formats.json`.
+- [x] 1.4 Implementar `Identity::migrate_document()`: um CPF válido vai para `cpf`, os demais casos para `other_document`, sem sobrescrever campo preenchido. Verificação: testes com "123.456.789-09", "MG-12.345.678" e um item que já tem CPF.
 
 ## 2. Daemon
 
