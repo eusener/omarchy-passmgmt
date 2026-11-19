@@ -43,7 +43,7 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     SocketDaemonClient daemon(SocketDaemonClient::defaultSocketPath());
-    Backend backend(&daemon);
+    Backend backend(&daemon, nullptr, promptId);
     PortalFilePicker picker;
     backend.setFilePicker(&picker);
 

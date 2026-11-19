@@ -19,7 +19,12 @@ ApplicationWindow {
     // No modo --prompt, a janela fecha quando o pedido some (respondido aqui ou destravado).
     property bool promptSeen: false
     // O pedido pode ter chegado antes de a janela existir.
-    Component.onCompleted: if (Object.keys(backend.prompt).length > 0) promptSeen = true
+    Component.onCompleted: {
+        if (Object.keys(backend.prompt).length > 0)
+            promptSeen = true
+        else if (promptOnly !== "" && backend.promptGone)
+            Qt.quit()
+    }
 
     Material.theme: Material.Dark
     Material.accent: theme.accent
@@ -141,7 +146,9 @@ ApplicationWindow {
         function onPromptChanged() {
             if (promptOnly === "")
                 return
-            if (Object.keys(backend.prompt).length > 0)
+            if (backend.promptGone)
+                Qt.quit() // the request was answered elsewhere or timed out
+            else if (Object.keys(backend.prompt).length > 0)
                 win.promptSeen = true
             else if (win.promptSeen)
                 Qt.quit()

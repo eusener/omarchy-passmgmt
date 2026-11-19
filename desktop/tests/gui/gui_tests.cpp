@@ -136,7 +136,7 @@ class GuiTests : public QObject {
         close();
         m_daemon = new FakeDaemon;
         setup(*m_daemon);
-        m_backend = new Backend(m_daemon);
+        m_backend = new Backend(m_daemon, nullptr, promptOnly);
         m_picker = new FakePicker;
         m_backend->setFilePicker(m_picker);
         m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, "/nonexistent/hyprctl");
@@ -339,7 +339,7 @@ private slots:
     void promptOnlyWindowQuitsAfterAnswering() {
         open([](FakeDaemon &d) {
             unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}};
         }, false, "p1");
         QMetaObject::invokeMethod(find("promptDeny"), "clicked");
         QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
@@ -351,8 +351,8 @@ private slots:
     void promptOnlyUnlockRequestShowsTheUnlockScreen() {
         open([](FakeDaemon &d) {
             d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{
-                {"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}}};
+            d.results["prompt.get"] = QJsonObject{
+                {"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};
         }, false, "p1");
         QTRY_VERIFY(find("promptPanel")->isVisible());
         QVERIFY(find("unlockPassword")->isVisible());
@@ -371,13 +371,80 @@ private slots:
         // Negar também fecha, sem destravar.
         open([](FakeDaemon &d) {
             d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p2"}, {"kind", "unlock"}, {"details", QJsonObject{}}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "unlock"}, {"details", QJsonObject{}}};
         }, false, "p2");
         QTRY_VERIFY(find("promptDeny")->isVisible());
         QMetaObject::invokeMethod(find("promptDeny"), "clicked");
         QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
         QVERIFY(!m_daemon->called("unlock"));
         QVERIFY(m_quit);
+    }
+
+    // A janela aberta por `--prompt <id>` mostra o próprio pedido, mesmo com outro pendente.
+    void promptOnlyWindowShowsItsOwnRequest() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}};
+        }, false, "p2");
+        QCOMPARE(lastParams("prompt.get").toObject().value("id").toString(), QString("p2"));
+        QVERIFY(!m_daemon->called("prompt.pending"));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
+        QVERIFY(find("promptPanel")->isVisible());
+    }
+
+    // O pedido já foi respondido em outra janela ou expirou: a janela fecha.
+    void promptOnlyWindowQuitsWhenTheRequestIsGone() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.errors["prompt.get"] = "pedido não existe mais";
+            d.errorCodes["prompt.get"] = -32006;
+        }, false, "p9");
+        QVERIFY(m_backend->promptGone());
+        QTRY_VERIFY(m_quit);
+    }
+
+    // Um segundo pedido espera atrás do primeiro, em vez de tomar o lugar dele.
+    void secondRequestWaitsBehindTheFirst() {
+        open(unlocked);
+        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}); // repetido
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p1"));
+        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p1"));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
+        QTest::qWait(50);
+        QVERIFY(find("promptPanel")->isVisible());
+        QMetaObject::invokeMethod(find("promptAllow"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p2"));
+        QVERIFY(m_backend->prompt().isEmpty());
+        QCOMPARE(count("prompt.answer"), 2);
+    }
+
+    // Destravar responde todos os pedidos de destravar, os da fila também,
+    // pela senha ou pela autenticação do sistema.
+    void unlockingAnswersEveryUnlockRequest() {
+        auto answered = [this] {
+            QStringList ids;
+            for (const auto &c : m_daemon->calls)
+                if (c.first == "prompt.answer" && c.second.toObject().value("answer").toObject().value("approved").toBool())
+                    ids << c.second.toObject().value("id").toString();
+            return ids;
+        };
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
+        m_daemon->notify("prompt", QJsonObject{{"id", "u1"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "c1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "u2"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_backend->unlock("senha");
+        QCOMPARE(answered(), (QStringList{"u2", "u1"}));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("c1"));
+
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
+        m_daemon->notify("prompt", QJsonObject{{"id", "u3"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_backend->unlockQuick();
+        QCOMPARE(answered(), QStringList{"u3"});
+        QVERIFY(m_backend->prompt().isEmpty());
     }
 
     void quickAccessCopiesAndCloses() {

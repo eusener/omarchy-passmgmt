@@ -33,6 +33,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
     Q_PROPERTY(QVariantList trash READ trash NOTIFY trashChanged)
     Q_PROPERTY(QVariantMap prompt READ prompt NOTIFY promptChanged)
+    // The window opened by `--prompt <id>` for a request that no longer exists.
+    Q_PROPERTY(bool promptGone READ promptGone NOTIFY promptChanged)
     Q_PROPERTY(QString generated READ generated NOTIFY generatedChanged)
     Q_PROPERTY(QString totpCode READ totpCode NOTIFY totpChanged)
     Q_PROPERTY(int totpRemaining READ totpRemaining NOTIFY totpChanged)
@@ -63,7 +65,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool secondFactorNeeded READ secondFactorNeeded NOTIFY secondFactorChanged)
 
 public:
-    explicit Backend(DaemonClient *daemon, QObject *parent = nullptr);
+    // `promptId`: the request a `--prompt <id>` window was opened for.
+    explicit Backend(DaemonClient *daemon, QObject *parent = nullptr, const QString &promptId = {});
 
     bool connected() const;
     bool locked() const { return m_locked; }
@@ -84,6 +87,7 @@ public:
     QVariantList history() const { return m_history; }
     QVariantList trash() const { return m_trash; }
     QVariantMap prompt() const { return m_prompt; }
+    bool promptGone() const { return m_promptGone; }
     QString generated() const { return m_generated; }
     QString totpCode() const { return m_totpCode; }
     int totpRemaining() const { return m_totpRemaining; }
@@ -292,6 +296,11 @@ private:
     void call(const QString &method, const QJsonValue &params, std::function<void(const QJsonValue &)> onOk);
     void setKit(const QVariantMap &kit);
     void tryStartDaemon();
+    // Shows a request, or queues it behind the one on screen (`front`: it goes first).
+    void offerPrompt(const QVariantMap &prompt, bool front = false);
+    void sendPromptAnswer(const QString &id, const QVariantMap &answer);
+    // The vault was unlocked here: every waiting unlock request gets its answer.
+    void answerUnlockPrompts();
 
     DaemonClient *m_daemon;
     bool m_locked = true;
@@ -312,6 +321,11 @@ private:
     QVariantList m_history;
     QVariantList m_trash;
     QVariantMap m_prompt;
+    // Requests that arrived while another was on screen, shown in order.
+    QList<QVariantMap> m_promptQueue;
+    QString m_promptId;
+    bool m_ownPromptLoaded = false;
+    bool m_promptGone = false;
     QString m_generated;
     QString m_totpCode;
     int m_totpRemaining = 0;

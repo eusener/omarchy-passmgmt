@@ -12,7 +12,8 @@
 #include "filepicker.h"
 #include "kitwriter.h"
 
-Backend::Backend(DaemonClient *daemon, QObject *parent) : QObject(parent), m_daemon(daemon) {
+Backend::Backend(DaemonClient *daemon, QObject *parent, const QString &promptId)
+    : QObject(parent), m_daemon(daemon), m_promptId(promptId) {
     connect(m_daemon, &DaemonClient::notification, this, &Backend::onNotification);
     m_totpTimer = new QTimer(this);
     m_totpTimer->setInterval(1000);
@@ -112,13 +113,48 @@ void Backend::refreshStatus() {
         if (m_locked)
             dropDecrypted();
     });
+    if (!m_promptId.isEmpty()) {
+        // A `--prompt <id>` window shows its own request first, not whichever is pending.
+        if (m_ownPromptLoaded)
+            return;
+        m_daemon->call("prompt.get", QJsonObject{{"id", m_promptId}}, [this](const QJsonValue &r, const QString &error, int code) {
+            if (!error.isEmpty()) {
+                if (code == -32006) { // NOT_FOUND: answered elsewhere or timed out
+                    m_promptGone = true;
+                    emit promptChanged();
+                }
+                return;
+            }
+            m_ownPromptLoaded = true;
+            offerPrompt(r.toObject().toVariantMap(), true);
+        });
+        return;
+    }
     m_daemon->call("prompt.pending", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
-        const QJsonArray list = r.toArray();
-        if (error.isEmpty() && !list.isEmpty() && m_prompt.isEmpty()) {
-            m_prompt = list.first().toObject().toVariantMap();
-            emit promptChanged();
-        }
+        if (!error.isEmpty())
+            return;
+        for (const QJsonValue &p : r.toArray())
+            offerPrompt(p.toObject().toVariantMap());
     });
+}
+
+void Backend::offerPrompt(const QVariantMap &prompt, bool front) {
+    const QString id = prompt.value("id").toString();
+    if (id.isEmpty() || m_prompt.value("id").toString() == id)
+        return;
+    for (const QVariantMap &queued : std::as_const(m_promptQueue))
+        if (queued.value("id").toString() == id)
+            return;
+    if (m_prompt.isEmpty()) {
+        m_prompt = prompt;
+    } else if (front) {
+        m_promptQueue.prepend(m_prompt);
+        m_prompt = prompt;
+    } else {
+        m_promptQueue.append(prompt);
+        return;
+    }
+    emit promptChanged();
 }
 
 void Backend::dropDecrypted() {
@@ -209,8 +245,8 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         loadPendingShares();
         refreshStatus();
     } else if (method == "prompt") {
-        m_prompt = params.toObject().toVariantMap();
-        emit promptChanged();
+        // A second request waits behind the one on screen instead of replacing it.
+        offerPrompt(params.toObject().toVariantMap());
     } else if (method == "paired" || method == "pair_failed") {
         if (params.toObject().value("pairing_id").toString() == m_pairing.value("pairing_id").toString()) {
             m_pairing.insert("state", method == "paired" ? "paired" : "failed");
@@ -280,8 +316,7 @@ void Backend::unlock(const QString &password) {
             return;
         }
         // A CLI or extension waiting for the unlock gets its answer now.
-        if (m_prompt.value("kind").toString() == "unlock")
-            answerPrompt(true);
+        answerUnlockPrompts();
         refreshStatus();
     });
 }
@@ -293,8 +328,8 @@ void Backend::unlockWithSecurityKey(const QString &pin) {
         setBusy(false);
         if (!error.isEmpty())
             setError(error);
-        else if (m_prompt.value("kind").toString() == "unlock")
-            answerPrompt(true);
+        else
+            answerUnlockPrompts();
         refreshStatus();
     });
 }
@@ -406,6 +441,8 @@ void Backend::unlockQuick() {
         setBusy(false);
         if (!error.isEmpty())
             setError(error);
+        else
+            answerUnlockPrompts();
         refreshStatus();
     });
 }
@@ -675,12 +712,29 @@ void Backend::answerPrompt(bool approved) { answerPromptWith({{"approved", appro
 
 void Backend::answerPromptWith(const QVariantMap &answer) {
     const QString id = m_prompt.value("id").toString();
-    m_prompt.clear();
+    m_prompt = m_promptQueue.isEmpty() ? QVariantMap() : m_promptQueue.takeFirst();
     emit promptChanged();
+    sendPromptAnswer(id, answer);
+}
+
+void Backend::sendPromptAnswer(const QString &id, const QVariantMap &answer) {
     if (id.isEmpty())
         return;
     m_daemon->call("prompt.answer", QJsonObject{{"id", id}, {"answer", QJsonObject::fromVariantMap(answer)}},
                    [](const QJsonValue &, const QString &, int) {});
+}
+
+void Backend::answerUnlockPrompts() {
+    for (auto it = m_promptQueue.begin(); it != m_promptQueue.end();) {
+        if (it->value("kind").toString() == "unlock") {
+            sendPromptAnswer(it->value("id").toString(), {{"approved", true}});
+            it = m_promptQueue.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (m_prompt.value("kind").toString() == "unlock")
+        answerPrompt(true);
 }
 
 void Backend::registerAccount(const QString &server, const QString &invite, const QString &email,
