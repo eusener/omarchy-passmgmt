@@ -9,6 +9,10 @@
 #include <QUrl>
 
 #include "appearance.h"
+
+#ifndef OMAPASSWD_VERSION
+#define OMAPASSWD_VERSION "0.0.0"
+#endif
 #include "backend.h"
 #include "daemonclient.h"
 #include "portalfilepicker.h"
@@ -18,7 +22,7 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("omapasswd");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(OMAPASSWD_VERSION));
 
     // The binary is omapasswd-gui, but the window must match omapasswd.desktop
     // so the compositor (Wayland app_id) and the launcher pick up the icon.

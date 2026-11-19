@@ -4,6 +4,10 @@ CONFIG += c++17 release
 TARGET = omapasswd-gui
 TEMPLATE = app
 
+# A versão do app é a do VERSION na raiz do repositório.
+OMAPASSWD_VERSION = $$cat($$PWD/../VERSION)
+DEFINES += OMAPASSWD_VERSION=\\\"$$OMAPASSWD_VERSION\\\"
+
 HEADERS += \
     src/appearance.h \
     src/backend.h \

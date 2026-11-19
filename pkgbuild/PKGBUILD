@@ -42,7 +42,15 @@ options=('!lto' '!debug')
 # Constrói direto da árvore do repositório, onde este PKGBUILD mora.
 _root="$(realpath "$startdir/..")"
 
+# A versão vem do VERSION na raiz. Cada build sobe a versão pelos commits desde
+# a última (bin/version-bump: feat -> minor, quebra -> major, o resto -> patch),
+# com commit e tag próprios. OMAPASSWD_NO_BUMP=1 refaz o pacote sem subir.
+pkgver() {
+    cat "$_root/VERSION"
+}
+
 prepare() {
+    "$_root/bin/version-bump"
     export PATH="$HOME/.cargo/bin:$PATH"
     command -v cargo >/dev/null || { echo "cargo não encontrado: instale o Rust (rustup ou pacote rust)"; return 1; }
     command -v npm >/dev/null || { echo "npm não encontrado: instale o Node (mise ou pacote npm)"; return 1; }

@@ -228,6 +228,18 @@ npm run test:e2e   # Chromium do sistema com um host nativo falso (Playwright)
 
 O resultado da revisão de segurança está em `docs/threat-model.md`.
 
+## Versões
+
+A versão mora no arquivo `VERSION` e segue o versionamento semântico. Cada build do pacote (`makepkg` ou `bin/install`) roda `bin/version-bump`, que olha os commits desde a última tag `vX.Y.Z`:
+
+| Commit | Sobe |
+|---|---|
+| `tipo!: ...` no título, ou `BREAKING CHANGE:` no corpo | major (1.4.2 → 2.0.0) |
+| `feat: ...` ou `feat(escopo): ...` | minor (1.4.2 → 1.5.0) |
+| qualquer outro (`fix:`, `docs:`, `chore:`...) | patch (1.4.2 → 1.4.3) |
+
+Sem commits novos, a versão fica. A versão nova vai para o `Cargo.toml`, o `Cargo.lock`, a extensão e o `PKGBUILD`, num commit `chore(release): X.Y.Z` com a tag `vX.Y.Z`; outras mudanças em andamento ficam fora dele. `bin/version-bump --dry-run` mostra a próxima versão sem gravar, e `OMAPASSWD_NO_BUMP=1 makepkg -f` refaz o pacote sem subir.
+
 ## Licença
 
 MIT
