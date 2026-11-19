@@ -128,9 +128,19 @@ def main():
     if dry:
         return
     changed = write_version(current, new)
+    # Dentro do makepkg, o git pode não achar user.name/user.email: usa a
+    # identidade do último commit.
+    identity = []
+    if git("config", "user.email", check=False).returncode != 0:
+        name, email = git("log", "-1", "--format=%an%x00%ae").stdout.strip().split("\x00")
+        identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
     git("add", "--", *changed)
     # Só os arquivos de versão entram no commit, mesmo com outras mudanças em andamento.
-    git("commit", "--quiet", "-m", f"{RELEASE_PREFIX} {new}", "--only", "--", *changed)
+    result = git(*identity, "commit", "--quiet", "-m", f"{RELEASE_PREFIX} {new}", "--only", "--", *changed, check=False)
+    if result.returncode != 0:
+        # Sem o commit, a versão volta: o próximo build não pode subir duas vezes.
+        git("restore", "--staged", "--worktree", "--", *changed, check=False)
+        sys.exit(f"version-bump: o commit da versão falhou, nada mudou: {result.stderr.strip()}")
     git("tag", f"v{new}")
 
 

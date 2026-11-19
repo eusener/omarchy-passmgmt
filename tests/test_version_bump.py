@@ -101,6 +101,20 @@ class VersionBump(unittest.TestCase):
         self.bump()
         self.assertEqual(self.read("VERSION"), "0.1.1\n")
 
+    def test_without_identity_uses_the_last_commit_author(self):
+        self.git("config", "--unset", "user.email")
+        self.git("config", "--unset", "user.name")
+        self.commit_as("fix: z")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(HOME=self.dir, XDG_CONFIG_HOME=self.dir, GIT_CONFIG_NOSYSTEM="1")
+        subprocess.run([os.path.join(self.dir, "bin", "version-bump")], cwd=self.dir, env=env, check=True,
+                       capture_output=True, text=True)
+        self.assertEqual(self.read("VERSION"), "0.1.1\n")
+        self.assertEqual(self.git("log", "-1", "--format=%an <%ae>").strip(), "Teste <teste@exemplo.com>")
+
+    def commit_as(self, message):
+        self.git("-c", "user.name=Teste", "-c", "user.email=teste@exemplo.com", "commit", "-q", "--allow-empty", "-m", message)
+
     def test_dry_run_writes_nothing(self):
         self.commit("feat: algo")
         out = self.bump("--dry-run")
