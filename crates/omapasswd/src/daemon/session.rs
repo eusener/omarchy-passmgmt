@@ -717,6 +717,7 @@ impl Daemon {
                 }
             }
             "generate" => super::vaultapi::generate(p),
+            "strength" => super::watchtower::estimate(p),
             "passkey.create" | "passkey.list" | "passkey.get" => {
                 let mut s = self.session.lock().await;
                 match method {

@@ -65,7 +65,8 @@ fn last_check(acc: &OpenAccount) -> Option<i64> {
 
 /// A força da senha, guardada na memória da conta destravada. A chave da
 /// memória é um HMAC do item (título, usuário) e da senha, nunca a senha.
-fn strength(acc: &OpenAccount, item: &Item, password: &str) -> Strength {
+/// Usada pelo relatório e pelo detalhe do item (`get`).
+pub(crate) fn memo_strength(acc: &OpenAccount, item: &Item, password: &str) -> Strength {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(acc.unlocked.local_key("watchtower-memo").expose())
         .expect("HMAC aceita qualquer chave");
     let user = match &item.data {
@@ -96,7 +97,7 @@ pub fn report(s: &Session) -> MethodResult {
         let r = watchtower::analyze_with(
             &all,
             |pw| if enabled { cache.count(pw) } else { None },
-            |item, pw| strength(acc, item, pw),
+            |item, pw| memo_strength(acc, item, pw),
         );
         let find = |r: &ItemRef| all.iter().find(|(v, i)| *v == r.vault_id && i.id == r.id).map(|(_, i)| i);
         let summary = |r: &ItemRef| find(r).map(|i| super::vaultapi::summary(acc, &r.vault_id, i));
@@ -195,6 +196,21 @@ pub async fn check(d: &Daemon, force: bool) -> MethodResult {
         out["error"] = json!(e);
     }
     Ok(out)
+}
+
+/// `strength`: a força estimada (zxcvbn, 0 a 4) de uma senha que o usuário
+/// está digitando, com palavras do item como contexto. Nada sai do dispositivo
+/// e nada é guardado.
+pub fn estimate(p: &Value) -> MethodResult {
+    let password =
+        p.get("password").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe a senha"))?;
+    let context: Vec<&str> = p
+        .get("context")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let score = omapasswd_core::vault::generator::strength(password, &context) as u8;
+    Ok(json!({ "score": score, "length": password.chars().count() }))
 }
 
 /// `watchtower.password`: a senha que o usuário vai salvar está em algum

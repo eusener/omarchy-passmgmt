@@ -236,7 +236,24 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
         .filter(|a| !acc.store.cache().has_attachment(&a.id).unwrap_or(false))
         .map(|a| a.id.as_str())
         .collect();
-    Ok(json!({ "vault_id": vault, "item": full(&item, reveal), "pending": pending, "missing_attachments": missing }))
+    // Força da senha (0 a 4) para o medidor do detalhe, mesmo sem revelar.
+    let strength = item_password(&item).map(|pw| super::watchtower::memo_strength(acc, &item, pw) as u8);
+    Ok(json!({
+        "vault_id": vault,
+        "item": full(&item, reveal),
+        "pending": pending,
+        "missing_attachments": missing,
+        "strength": strength,
+    }))
+}
+
+/// A senha que o item guarda (login ou rede Wi-Fi), se não estiver vazia.
+fn item_password(item: &Item) -> Option<&str> {
+    match &item.data {
+        ItemData::Login(l) if !l.password.is_empty() => Some(&l.password),
+        ItemData::WifiNetwork(w) if !w.password.is_empty() => Some(&w.password),
+        _ => None,
+    }
 }
 
 /// `read`/`resolve`: o valor de uma referência `opw://`.

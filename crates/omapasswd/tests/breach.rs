@@ -114,12 +114,30 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
         .call("item.save", json!({ "vault": personal, "item": login("Roteador", "http://192.168.0.1", LEAKED, false) }))
         .await
         .unwrap();
-    c.call(
-        "item.save",
-        json!({ "vault": personal, "item": login("E-mail", "https://mail.exemplo.com", STRONG, false) }),
-    )
-    .await
-    .unwrap();
+    let email = c
+        .call(
+            "item.save",
+            json!({ "vault": personal, "item": login("E-mail", "https://mail.exemplo.com", STRONG, false) }),
+        )
+        .await
+        .unwrap();
+
+    // Força no detalhe: o daemon estima com o zxcvbn, mesmo sem revelar a senha;
+    // sem senha, nada. O método `strength` serve à edição.
+    let strength_of = |id: &Value| json!({ "vault": personal, "item": id });
+    assert!(c.call("get", strength_of(&router["id"])).await.unwrap()["strength"].as_u64().unwrap() <= 1);
+    assert_eq!(c.call("get", strength_of(&email["id"])).await.unwrap()["strength"], json!(4));
+    assert_eq!(c.call("get", strength_of(&email["id"])).await.unwrap()["strength"], json!(4));
+    let note = c
+        .call("item.save", json!({ "vault": personal, "item": { "title": "Nota", "data": { "type": "secure_note" } } }))
+        .await
+        .unwrap();
+    assert!(c.call("get", strength_of(&note["id"])).await.unwrap()["strength"].is_null());
+    let r = c.call("strength", json!({ "password": STRONG })).await.unwrap();
+    assert_eq!((r["score"].clone(), r["length"].clone()), (json!(4), json!(17)));
+    let r = c.call("strength", json!({ "password": "ana2024", "context": ["ana"] })).await.unwrap();
+    assert!(r["score"].as_u64().unwrap() <= 1, "{r}");
+    assert_eq!(code(c.call("strength", json!({})).await), codes::INVALID_PARAMS);
 
     // Desligada: nenhuma requisição, nem pela checagem, nem ao salvar, nem pela semanal.
     let mut settings = c.call("settings", json!(null)).await.unwrap();
