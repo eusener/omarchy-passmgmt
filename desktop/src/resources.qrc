@@ -103,5 +103,36 @@
         <file alias="ui/qmldir">ui/qmldir</file>
         <file alias="ui/Style.qml">ui/Style.qml</file>
         <file alias="ui/Tokens.js">ui/Tokens.js</file>
+        <file alias="ui/Avatar.qml">ui/Avatar.qml</file>
+        <file alias="ui/Banner.qml">ui/Banner.qml</file>
+        <file alias="ui/Card.qml">ui/Card.qml</file>
+        <file alias="ui/FieldRow.qml">ui/FieldRow.qml</file>
+        <file alias="ui/FooterBar.qml">ui/FooterBar.qml</file>
+        <file alias="ui/GButton.qml">ui/GButton.qml</file>
+        <file alias="ui/GCheckBox.qml">ui/GCheckBox.qml</file>
+        <file alias="ui/GComboBox.qml">ui/GComboBox.qml</file>
+        <file alias="ui/GDialog.qml">ui/GDialog.qml</file>
+        <file alias="ui/GDialogButtonBox.qml">ui/GDialogButtonBox.qml</file>
+        <file alias="ui/GMenu.qml">ui/GMenu.qml</file>
+        <file alias="ui/GMenuItem.qml">ui/GMenuItem.qml</file>
+        <file alias="ui/GMenuSeparator.qml">ui/GMenuSeparator.qml</file>
+        <file alias="ui/GScrollBar.qml">ui/GScrollBar.qml</file>
+        <file alias="ui/GSwitch.qml">ui/GSwitch.qml</file>
+        <file alias="ui/GTextField.qml">ui/GTextField.qml</file>
+        <file alias="ui/GToolTip.qml">ui/GToolTip.qml</file>
+        <file alias="ui/GlassPanel.qml">ui/GlassPanel.qml</file>
+        <file alias="ui/Hairline.qml">ui/Hairline.qml</file>
+        <file alias="ui/Icon.qml">ui/Icon.qml</file>
+        <file alias="ui/IconButton.qml">ui/IconButton.qml</file>
+        <file alias="ui/ItemRow.qml">ui/ItemRow.qml</file>
+        <file alias="ui/Kbd.qml">ui/Kbd.qml</file>
+        <file alias="ui/NavEntry.qml">ui/NavEntry.qml</file>
+        <file alias="ui/PopupBackground.qml">ui/PopupBackground.qml</file>
+        <file alias="ui/SearchField.qml">ui/SearchField.qml</file>
+        <file alias="ui/ShortcutHint.qml">ui/ShortcutHint.qml</file>
+        <file alias="ui/StatusDot.qml">ui/StatusDot.qml</file>
+        <file alias="ui/StrengthMeter.qml">ui/StrengthMeter.qml</file>
+        <file alias="ui/Tag.qml">ui/Tag.qml</file>
+        <file alias="ui/TotpRing.qml">ui/TotpRing.qml</file>
     </qresource>
 </RCC>

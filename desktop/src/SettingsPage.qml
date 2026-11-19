@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Configurações, dispositivos, Emergency Kit e o que falta no sistema.
 Flickable {
@@ -26,6 +27,19 @@ Flickable {
         spacing: 8
 
         Label { text: qsTr("Settings"); font.pixelSize: 24; Layout.bottomMargin: 8 }
+
+        SectionTitle { text: qsTr("Appearance") }
+        SettingRow {
+            title: qsTr("Transparency")
+            detail: theme.hyprland && theme.blur
+                ? qsTr("The window shows your wallpaper blurred behind it.")
+                : qsTr("Needs Hyprland with blur turned on (decoration:blur). Until then, the window stays opaque.")
+            control: Switch {
+                objectName: "transparencySwitch"
+                checked: Style.prefs.transparency
+                onToggled: Style.prefs.transparency = checked
+            }
+        }
 
         SectionTitle { text: qsTr("Security") }
         SettingRow {

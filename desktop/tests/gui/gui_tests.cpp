@@ -12,6 +12,8 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -97,6 +99,8 @@ class GuiTests : public QObject {
     bool m_quit = false;
     // Omarchy's current-theme directory: `theme` is a symlink a theme switch replaces.
     QString m_themeDir;
+    // hyprctl used by the Theme; a fake one can report blur on.
+    QString m_hyprctl = "/nonexistent/hyprctl";
 
     QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(m_engine->rootObjects().first()); }
 
@@ -140,7 +144,7 @@ class GuiTests : public QObject {
         m_backend = new Backend(m_daemon, nullptr, promptOnly);
         m_picker = new FakePicker;
         m_backend->setFilePicker(m_picker);
-        m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, "/nonexistent/hyprctl");
+        m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, m_hyprctl);
         m_translator = new Translator(m_lang.path() + "/language");
         QCoreApplication::installTranslator(m_translator);
         m_engine = new QQmlApplicationEngine;
@@ -213,6 +217,9 @@ class GuiTests : public QObject {
 
 private slots:
     void initTestCase() {
+        // Local app preferences (Settings) go to a test location, not ~/.config.
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings().remove("appearance");
         Appearance::setup();
         QCOMPARE(Appearance::embeddedFamilies().contains("Outfit"), true);
         QCOMPARE(Appearance::embeddedFamilies().contains("JetBrains Mono"), true);
@@ -505,6 +512,49 @@ private slots:
         QVERIFY(m_daemon->called("settings"));
         QVERIFY(m_daemon->called("devices"));
         shot("settings");
+    }
+
+    // "Transparência" nas configurações: com o blur do Hyprland, a janela é
+    // translúcida; desligar deixa opaca, e a escolha fica para a próxima vez.
+    void transparencyPreference() {
+        QTemporaryDir dir;
+        const QString command = dir.filePath("hyprctl");
+        QFile script(command);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho '{\"option\": \"decoration:rounding\", \"int\": 14}'\necho\n"
+                     "echo '{\"option\": \"decoration:blur:enabled\", \"bool\": true}'\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        m_hyprctl = command;
+        auto background = [this] { return find("windowBackground")->property("color").value<QColor>(); };
+        auto settings = [](FakeDaemon &d) {
+            unlocked(d);
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}};
+        };
+
+        open(settings);
+        QTRY_VERIFY(m_theme->blur());
+        QTRY_VERIFY(background().alphaF() < 1);
+        shot("glass-on");
+
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        auto *toggle = find("transparencySwitch");
+        QVERIFY(toggle);
+        QVERIFY(toggle->property("checked").toBool());
+        QTest::mouseClick(window(), Qt::LeftButton, {}, toggle->mapToScene(QPointF(toggle->width() / 2, toggle->height() / 2)).toPoint());
+        QTRY_VERIFY(!toggle->property("checked").toBool());
+        QTRY_COMPARE(background().alphaF(), 1.0);
+
+        // Reopened, the app remembers the choice.
+        open(settings);
+        QTRY_VERIFY(m_theme->blur());
+        QTest::qWait(100);
+        QCOMPARE(background().alphaF(), 1.0);
+        QCOMPARE(QSettings().value("appearance/transparency").toBool(), false);
+
+        QSettings().remove("appearance");
+        m_hyprctl = "/nonexistent/hyprctl";
     }
 
     void onboardingPaths() {

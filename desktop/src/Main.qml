@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 ApplicationWindow {
     id: win
@@ -11,7 +12,9 @@ ApplicationWindow {
     minimumHeight: quickMode ? 300 : 500
     visible: true
     title: quickMode ? "omapasswd — " + qsTr("Quick access") : "omapasswd"
-    color: "#0e0e10"
+    // Transparente: o fundo abaixo pinta a tinta do tema com a opacidade do
+    // vidro (o Hyprland desfoca o que está atrás) ou, no recuo, opaca.
+    color: "transparent"
 
     // Outro programa (extensão, terminal) pediu para destravar: a tela de
     // desbloqueio fica à mostra, e destravar por ela responde o pedido.
@@ -61,6 +64,12 @@ ApplicationWindow {
 
     // Idiomas da direita para a esquerda espelham a janela; o Translator
     // define a direção do aplicativo.
+    Rectangle {
+        objectName: "windowBackground"
+        anchors.fill: parent
+        color: Style.glass ? Style.withAlpha(Style.tint, Style.glassAlpha) : Style.detail
+    }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
