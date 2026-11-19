@@ -726,7 +726,7 @@ private slots:
     // o erro na própria tela até o usuário voltar a digitar.
     void unlockScreenShowsTheAccountAndErrors() {
         auto locked = [](FakeDaemon &d) {
-            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
             d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
                                                            {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
             d.errors["unlock"] = "senha incorreta";
@@ -739,6 +739,7 @@ private slots:
         QVERIFY(visibleText(find("unlockAccount")).contains("cofre.exemplo.com"));
         QVERIFY(find("unlockPassword")->hasActiveFocus());
         QVERIFY(!find("unlockError")->isVisible());
+        QVERIFY(find("unlockQuick")->isVisible());
         type("errada");
         shot("glass-unlock");
         key(Qt::Key_Return);
@@ -753,11 +754,19 @@ private slots:
         noGlass();
     }
 
+    // Sem a chave efêmera no daemon (reiniciado, ou nunca destravado com a senha
+    // mestra), o botão do login do sistema só daria erro: não aparece.
+    void unlockHidesSystemSignInWhenUnavailable() {
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", false}}; });
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        QVERIFY(!find("unlockQuick")->isVisible());
+    }
+
     // O desbloqueio do mockup no recuo opaco (o com vidro sai no teste acima).
     void mockupUnlockOpaqueScene() {
         noGlass();
         open([](FakeDaemon &d) {
-            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
             d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
                                                            {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
         });
@@ -858,7 +867,7 @@ private slots:
         QTemporaryDir dir;
         useGlass(dir);
         open([](FakeDaemon &d) {
-            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
             d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
                                                            {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
             d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};

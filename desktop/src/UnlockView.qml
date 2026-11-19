@@ -203,6 +203,8 @@ Item {
                 }
 
                 RowLayout {
+                    // Só com uma alternativa à senha mestra para mostrar.
+                    visible: backend.quickUnlockAvailable || backend.securityKey.enrolled === true
                     spacing: 12
                     Layout.fillWidth: true
                     Rectangle { implicitHeight: 1; color: Style.line; Layout.fillWidth: true }
@@ -273,6 +275,9 @@ Item {
                     variant: "ghost"
                     iconName: "fingerprint"
                     text: qsTr("Unlock with system sign-in")
+                    // O daemon só guarda a chave do desbloqueio rápido depois de uma
+                    // senha mestra; antes disso o botão só daria erro.
+                    visible: backend.quickUnlockAvailable
                     Layout.fillWidth: true
                     Layout.bottomMargin: -6
                     enabled: !backend.busy

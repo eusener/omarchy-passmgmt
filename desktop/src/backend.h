@@ -69,6 +69,7 @@ class Backend : public QObject {
     // Security keys: unlock button state (enrolled, password_required, library,
     // connected), the list in Settings and the second factor when signing in.
     Q_PROPERTY(QVariantMap securityKey READ securityKey NOTIFY stateChanged)
+    Q_PROPERTY(bool quickUnlockAvailable READ quickUnlockAvailable NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap securityKeys READ securityKeys NOTIFY securityKeysChanged)
     Q_PROPERTY(bool secondFactorNeeded READ secondFactorNeeded NOTIFY secondFactorChanged)
 
@@ -190,6 +191,7 @@ public:
     Q_INVOKABLE void acceptShare(const QString &vaultId, const QString &fingerprint);
     Q_INVOKABLE void dismissPromotion(const QString &vaultId, qint64 seq);
     QVariantMap securityKey() const { return m_securityKey; }
+    bool quickUnlockAvailable() const { return m_quickUnlock; }
     QVariantMap securityKeys() const { return m_securityKeys; }
     bool secondFactorNeeded() const { return m_secondFactorNeeded; }
     Q_INVOKABLE void unlockWithSecurityKey(const QString &pin);
@@ -385,6 +387,7 @@ private:
     QVariantList m_promotions;
     QString m_ownFingerprint;
     QVariantMap m_securityKey;
+    bool m_quickUnlock = false;
     QVariantMap m_securityKeys;
     bool m_secondFactorNeeded = false;
     void setSecondFactorNeeded(bool needed);

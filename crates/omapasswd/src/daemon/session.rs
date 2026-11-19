@@ -486,6 +486,9 @@ impl Daemon {
                     "promotions": s.accounts.values().flat_map(super::sharing::active_promotions).collect::<Vec<_>>(),
                     // Chave de segurança: botão na tela de desbloqueio e avisos.
                     "security_key": super::security_keys::status(self, &s.data_dir),
+                    // Desbloqueio pelo login do sistema: só depois de uma senha mestra
+                    // nesta execução do daemon, e enquanto não expira.
+                    "quick_unlock": s.quick.as_ref().is_some_and(|q| !q.expired(Instant::now())),
                     // Relógio desviado do servidor: os códigos 2FA podem falhar.
                     "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
                         .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))
