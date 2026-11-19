@@ -77,6 +77,20 @@ async fn relay_limits_the_extension_to_the_frame_origin() {
     let r = port.call("suggest", json!({ "url": "https://loja.example/checkout", "kind": "card" })).await;
     assert_eq!(r["result"][0]["last4"], json!("1234"));
     assert!(r["result"][0].get("number").is_none());
+    // Validade guardada como MM/AAAA: mês e ano separados para a página.
+    let card = r["result"][0].clone();
+    let filled = port
+        .call(
+            "fill",
+            json!({ "url": "https://loja.example/checkout", "kind": "card",
+                               "vault_id": card["vault_id"], "item_id": card["id"] }),
+        )
+        .await;
+    assert_eq!(
+        (filled["result"]["values"]["exp_month"].as_str(), filled["result"]["values"]["exp_year"].as_str()),
+        (Some("08"), Some("2030")),
+        "{filled}"
+    );
     let r = port.call("suggest", json!({ "url": "http://loja.example/checkout", "kind": "card" })).await;
     assert_eq!(r["result"], json!([]));
 

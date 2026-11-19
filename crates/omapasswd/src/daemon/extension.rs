@@ -137,7 +137,8 @@ pub fn fill(s: &Session, p: &Value) -> MethodResult {
     locked(s)?;
     let url = param(p, "url")?;
     let kind = kind(p)?;
-    let (_, item) = find(s, param(p, "vault_id")?, param(p, "item_id")?)?;
+    let (_, mut item) = find(s, param(p, "vault_id")?, param(p, "item_id")?)?;
+    super::vaultapi::migrate(&mut item);
     let m = matches(&item, kind, url).ok_or_else(|| err(codes::DENIED, "este item não é deste site"))?;
     let values = match (&item.data, kind) {
         (ItemData::Login(l), Kind::Login) => json!({ "username": l.username, "password": l.password }),

@@ -9,8 +9,8 @@
 
 ## 2. Daemon
 
-- [ ] 2.1 Aplicar a migração no `get`, no `fill` da extensão e ao salvar, sem reescrever o item na leitura. Verificação: teste de integração que salva uma identidade com só `document_number`, lê pelo `get` e encontra `cpf`, confirma que o armazenamento não mudou e, depois de salvar, encontra `document_number` vazio.
-- [ ] 2.2 Fazer o resumo da lista (`list_detail`) usar a bandeira detectada quando `brand` está vazio, e o `fill` de cartão entregar `exp_month` e `exp_year` a partir de `MM/AAAA`. Verificação: teste de um cartão sem bandeira com número Visa, cujo resumo é "Visa •••• 1111".
+- [x] 2.1 Aplicar a migração no `get`, no `fill` da extensão e ao salvar, sem reescrever o item na leitura. Verificação: teste de integração que salva uma identidade com só `document_number`, lê pelo `get` e encontra `cpf`, confirma que o armazenamento não mudou e, depois de salvar, encontra `document_number` vazio.
+- [x] 2.2 Fazer o resumo da lista (`list_detail`) usar a bandeira detectada quando `brand` está vazio, e o `fill` de cartão entregar `exp_month` e `exp_year` a partir de `MM/AAAA`. Verificação: teste de um cartão sem bandeira com número Visa, cujo resumo é "Visa •••• 1111".
 
 ## 3. Desktop: componentes
 

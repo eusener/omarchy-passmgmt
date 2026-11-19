@@ -6,6 +6,7 @@
 //! preenche a partir da entrada padrão, do prompt ou do gerador), nunca pela
 //! linha de comando.
 
+use omapasswd_core::vault::formats;
 use omapasswd_core::vault::generator::{self, PassphraseOptions, PasswordOptions};
 use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl, WifiSecurity};
 use omapasswd_core::vault::reference::{self, Reference};
@@ -112,7 +113,8 @@ fn list_detail(item: &Item) -> String {
             } else {
                 String::new()
             };
-            [c.brand.as_str(), last.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
+            let brand = brand_name(&c.brand, &c.number);
+            [brand.as_str(), last.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
         }
         ItemData::WifiNetwork(w) => match w.security {
             WifiSecurity::WpaPsk => "WPA2".into(),
@@ -267,7 +269,10 @@ pub(crate) fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount,
 }
 
 pub fn get(s: &Session, p: &Value) -> MethodResult {
-    let (acc, vault, item) = item_of(s, p)?;
+    let (acc, vault, mut item) = item_of(s, p)?;
+    // Identidade antiga: o documento único aparece já no campo novo, sem
+    // reescrever o item (ele só muda quando for salvo).
+    migrate(&mut item);
     let reveal = p.get("reveal").and_then(Value::as_bool).unwrap_or(false);
     let pending = acc.store.is_pending(&vault, &item.id).unwrap_or(false);
     // Anexos citados que ainda não chegaram do servidor (ou que ele perdeu).
@@ -280,14 +285,51 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
     // Força da senha (0 a 4) para o medidor do detalhe, mesmo sem revelar.
     let strength = item_password(&item).map(|pw| super::watchtower::memo_strength(acc, &item, pw) as u8);
     let password_length = item_password(&item).map(|pw| pw.chars().count());
+    // Cartão: bandeira, últimos dígitos e vencimento para a prévia, sem
+    // revelar o número.
+    let card = match &item.data {
+        ItemData::Card(c) => {
+            let digits: String = c.number.chars().filter(char::is_ascii_digit).collect();
+            let brand = if c.brand.trim().is_empty() {
+                formats::brand(&digits).to_owned()
+            } else {
+                c.brand.trim().to_ascii_lowercase()
+            };
+            json!({ "brand": brand, "last4": digits.get(digits.len().saturating_sub(4)..).unwrap_or(""),
+                    "expired": formats::expiry_expired(&c.expiry, &formats::today()) })
+        }
+        _ => Value::Null,
+    };
     Ok(json!({
         "vault_id": vault,
+        "card": card,
         "item": full(&item, reveal),
         "pending": pending,
         "missing_attachments": missing,
         "strength": strength,
         "password_length": password_length,
     }))
+}
+
+/// O nome da bandeira para mostrar: a escolhida (id conhecido vira nome, texto
+/// livre fica como está) ou, vazia, a detectada pelo número.
+pub(crate) fn brand_name(brand: &str, number: &str) -> String {
+    let id = if brand.trim().is_empty() { formats::brand(number) } else { brand.trim() };
+    match id.to_ascii_lowercase().as_str() {
+        "visa" => "Visa".into(),
+        "mastercard" => "Mastercard".into(),
+        "elo" => "Elo".into(),
+        "amex" => "Amex".into(),
+        "hipercard" => "Hipercard".into(),
+        _ => id.to_owned(),
+    }
+}
+
+/// Migrações de leitura dos dados do item (hoje, o documento da identidade).
+pub(crate) fn migrate(item: &mut Item) {
+    if let ItemData::Identity(i) = &mut item.data {
+        i.migrate_document();
+    }
 }
 
 /// A senha que o item guarda (login ou rede Wi-Fi), se não estiver vazia.
@@ -487,6 +529,8 @@ pub fn save_item(s: &mut Session, p: &Value) -> MethodResult {
     if item.title.trim().is_empty() {
         return Err(err(codes::INVALID_PARAMS, "o título não pode ficar vazio"));
     }
+    let mut item = item;
+    migrate(&mut item);
     if let ItemData::Login(Login { totp: Some(t), .. }) = &item.data {
         Totp::parse(t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
     }
