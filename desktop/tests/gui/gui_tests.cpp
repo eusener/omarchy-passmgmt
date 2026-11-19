@@ -17,6 +17,7 @@
 
 #include <cstdio>
 
+#include "appearance.h"
 #include "backend.h"
 #include "fakedaemon.h"
 #include "fakepicker.h"
@@ -212,7 +213,9 @@ class GuiTests : public QObject {
 
 private slots:
     void initTestCase() {
-        QQuickStyle::setStyle("Material");
+        Appearance::setup();
+        QCOMPARE(Appearance::embeddedFamilies().contains("Outfit"), true);
+        QCOMPARE(Appearance::embeddedFamilies().contains("JetBrains Mono"), true);
         QFile f(m_lang.path() + "/language");
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(qgetenv("OMAPASSWD_TEST_LANGUAGE").isEmpty() ? "en\n" : qgetenv("OMAPASSWD_TEST_LANGUAGE") + "\n");

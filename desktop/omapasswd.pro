@@ -5,6 +5,7 @@ TARGET = omapasswd-gui
 TEMPLATE = app
 
 HEADERS += \
+    src/appearance.h \
     src/backend.h \
     src/daemonclient.h \
     src/filepicker.h \
@@ -15,6 +16,7 @@ HEADERS += \
 
 SOURCES += \
     src/main.cpp \
+    src/appearance.cpp \
     src/backend.cpp \
     src/daemonclient.cpp \
     src/kitwriter.cpp \

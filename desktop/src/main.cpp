@@ -6,9 +6,9 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
 #include <QUrl>
 
+#include "appearance.h"
 #include "backend.h"
 #include "daemonclient.h"
 #include "portalfilepicker.h"
@@ -25,7 +25,7 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName("omapasswd");
     app.setWindowIcon(QIcon::fromTheme("omapasswd"));
 
-    QQuickStyle::setStyle("Material");
+    Appearance::setup();
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.

@@ -6,7 +6,8 @@
 # O Rust (cargo, pelo rustup) e o Node (npm) não estão em makedepends: no
 # Omarchy eles costumam vir do rustup e do mise, fora do pacman, e listá-los
 # faria o makepkg exigir pacotes duplicados. O prepare() confere os dois.
-# O Qt de compilação já está em depends, por isso makedepends fica vazio.
+# O Qt de compilação já está em depends; makedepends só traz o qsb, que
+# compila os shaders do app desktop.
 #
 # O namcap acusa o uso de $startdir: é proposital, o pacote compila a árvore
 # do repositório onde o PKGBUILD mora, sem tarball. Também diz que
@@ -34,6 +35,7 @@ optdepends=(
     'ffmpeg: ler QR codes pela câmera'
     'hyprland: travar o cofre junto com o bloqueio de tela do Omarchy'
 )
+makedepends=('qt6-shadertools')
 install=omapasswd.install
 options=('!lto' '!debug')
 
@@ -52,6 +54,7 @@ build() {
     cd "$_root"
     cargo build --release --locked -p omapasswd -p omapasswd-wifi-helper
 
+    "$_root/desktop/bin/shaders"
     mkdir -p "$srcdir/desktop"
     cd "$srcdir/desktop"
     qmake6 "$_root/desktop/omapasswd.pro"
@@ -101,4 +104,9 @@ package() {
     find "$pkgdir/usr/share/omapasswd/extension" -type f -exec chmod 644 {} +
 
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Fontes e ícones embutidos no omapasswd-gui.
+    local notice
+    for notice in desktop/src/third-party/*; do
+        install -Dm644 "$notice" "$pkgdir/usr/share/licenses/$pkgname/third-party/$(basename "$notice")"
+    done
 }

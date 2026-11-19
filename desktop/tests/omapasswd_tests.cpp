@@ -1,5 +1,7 @@
 #include <QDir>
 #include <QFile>
+#include <QImage>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -31,6 +33,15 @@ static void unlockedFake(FakeDaemon &d) {
     d.results["vaults"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}}};
     d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "i1"}, {"title", "GitHub"}, {"kind", "login"}}};
     d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "i1"}, {"title", "GitHub"}, {"data", QJsonObject{{"type", "login"}, {"password", "••••••"}}}}}};
+}
+
+static bool writeFile(const QString &path, const QByteArray &data) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+}
+
+static bool writeColors(const QString &dir, const QByteArray &colors) {
+    return QDir(dir).mkpath("theme") && writeFile(dir + "/theme/colors.toml", colors);
 }
 
 class OmapasswdTests : public QObject {
@@ -100,8 +111,116 @@ private slots:
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accent(), QString("#a4a7ff"));
         QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.palette(), Theme::defaultPalette());
+        QVERIFY(theme.dark());
+        QVERIFY(!theme.blur());
+        QCOMPARE(theme.wallpaperLuminance(), -1.0);
+    }
+
+    void themeReadsTheWholePalette()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "mode = \"dark\"\n\naccent    = \"#7AA2F7\"\nbackground = \"#1f2335\"\n"
+                                        "dark_background = \"#1a1b26\"\nbright_red = \"#f7768e\"\n"
+                                        "# legacy\ncolor0 = \"#000000\"\n"));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#7aa2f7"));
+        QCOMPARE(theme.palette().value("background").toString(), QString("#1f2335"));
+        QCOMPARE(theme.palette().value("dark_background").toString(), QString("#1a1b26"));
+        QCOMPARE(theme.palette().value("bright_red").toString(), QString("#f7768e"));
+        QVERIFY(!theme.palette().contains("color0"));
+        QVERIFY(theme.dark());
+    }
+
+    void themeReadsLightMode()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "mode = \"light\"\naccent = \"#3d4fd1\"\nbackground = \"#ffffff\"\n"));
+        Theme theme(dir.path());
+        QVERIFY(!theme.dark());
+
+        // Without a mode line, the background decides.
+        QTemporaryDir other;
+        QVERIFY(writeColors(other.path(), "background = \"#f5f5f7\"\n"));
+        QVERIFY(!Theme(other.path()).dark());
+    }
+
+    void themeFillsMissingColorsFromTheDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "accent = \"#112233\"\n"));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#112233"));
+        QCOMPARE(theme.palette().value("bright_foreground"), Theme::defaultPalette().value("bright_foreground"));
+        QCOMPARE(theme.palette().size(), Theme::defaultPalette().size());
+    }
+
+    void themeFollowsTheFileLive()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "accent = \"#112233\"\nbackground = \"#101010\"\n"));
+        Theme theme(dir.path());
+        QSignalSpy spy(&theme, &Theme::changed);
+        QVERIFY(writeColors(dir.path(), "accent = \"#445566\"\nbackground = \"#202020\"\n"));
+        QTRY_COMPARE(theme.accent(), QString("#445566"));
+        QCOMPARE(theme.palette().value("background").toString(), QString("#202020"));
+        QVERIFY(spy.count() >= 1);
+    }
+
+    void themeFollowsHyprlandBlur()
+    {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
+        QVERIFY(writeFile(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n"));
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(writeFile(response, "{\"option\": \"decoration:rounding\", \"int\": 14, \"set\": true }\n\n\n"
+                                    "{\"option\": \"decoration:blur:enabled\", \"bool\": true, \"set\": true }\n"));
+        Theme theme(dir.path(), nullptr, command);
+        QVERIFY(theme.hyprland());
+        QTRY_VERIFY(theme.blur());
+        QCOMPARE(theme.radius(), 14);
+
+        QSignalSpy spy(&theme, &Theme::changed);
+        QVERIFY(writeFile(response, "{\"option\": \"decoration:rounding\", \"int\": 14, \"set\": true }\n\n\n"
+                                    "{\"option\": \"decoration:blur:enabled\", \"bool\": false, \"set\": true }\n"));
+        QTRY_VERIFY(!theme.blur());
+        QVERIFY(spy.count() >= 1);
+
+        // Outside Hyprland there is no blur.
+        QTemporaryDir other;
+        Theme plain(other.path());
+        QVERIFY(!plain.hyprland());
+        QVERIFY(!plain.blur());
+    }
+
+    void wallpaperLuminanceUsesTheBrightestPart()
+    {
+        QTemporaryDir dir;
+        auto save = [&](const QString &name, const QImage &image) {
+            const QString path = dir.filePath(name);
+            return image.save(path) ? path : QString();
+        };
+        QImage white(320, 180, QImage::Format_RGB32), black(320, 180, QImage::Format_RGB32), half(320, 180, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        black.fill(Qt::black);
+        half.fill(Qt::black);
+        for (int y = 0; y < 180; ++y)
+            for (int x = 160; x < 320; ++x)
+                half.setPixel(x, y, qRgb(255, 255, 255));
+        QCOMPARE(Theme::luminanceOf(save("white.png", white)), 1.0);
+        QCOMPARE(Theme::luminanceOf(save("black.png", black)), 0.0);
+        QVERIFY(Theme::luminanceOf(save("half.png", half)) > 0.95);
+        QCOMPARE(Theme::luminanceOf(dir.filePath("missing.png")), -1.0);
+
+        // The theme follows the "background" link of the current state.
+        QVERIFY(QFile::link(dir.filePath("white.png"), dir.filePath("background")));
+        Theme theme(dir.path());
+        QCOMPARE(theme.wallpaperLuminance(), 1.0);
+        QFile::remove(dir.filePath("background"));
+        QVERIFY(QFile::link(dir.filePath("black.png"), dir.filePath("background")));
+        QTRY_COMPARE(theme.wallpaperLuminance(), 0.0);
     }
 
     void themeReadsAccent()

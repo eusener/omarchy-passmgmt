@@ -1,0 +1,85 @@
+import QtQuick
+import QtTest
+import "../../src/ui"
+import "../../src/ui/Tokens.js" as Tokens
+
+TestCase {
+    name: "Tokens"
+
+    function test_purpleThemeMatchesTheMockups() {
+        const t = Tokens.compute(null, true, -1)
+        compare(t.tint, "#1c071e")
+        compare(t.text, "#eee8f8")
+        compare(t.muted, "#b9b1c4")
+        compare(t.faint, "#978da4")
+        compare(t.accent, "#a4a7ff")
+        compare(t.accentHi, "#c4c6ff")
+        compare(t.accentFg, "#130114")
+        compare(t.danger, "#f9abf3")
+        compare(t.ok, "#decd62")
+        compare(t.side, "#130114")
+        compare(t.raised, "#391f3b")
+        compare(t.accA, "#3da4a7ff")
+        compare(t.avatars.length, 5)
+    }
+
+    function test_lightThemeUsesTheNormalColors() {
+        const p = { foreground: "#1b1b22", dark_foreground: "#5c5c69", red: "#c22f4b", accent: "#3d4fd1",
+                    darker_background: "#ececf0" }
+        const t = Tokens.compute(p, false, -1)
+        compare(t.text, "#1b1b22")
+        compare(t.danger, "#c22f4b")
+        compare(t.ink, "#000000")
+        compare(t.accentFg, "#ffffff")
+    }
+
+    function test_glassKeepsTheMockupOpacityOnADarkWallpaper() {
+        const t = Tokens.compute(null, true, 0.05)
+        compare(t.glassAlpha, 0.6)
+    }
+
+    function test_glassGetsOpaqueEnoughOnABrightWallpaper() {
+        for (const lum of [1, 0.6, -1]) {
+            const t = Tokens.compute(null, true, lum)
+            verify(t.glassAlpha > 0.6, "alpha " + t.glassAlpha + " for luminance " + lum)
+            const behind = lum >= 0 ? Tokens.grayOf(lum) : "#ffffff"
+            verify(Tokens.contrast(t.muted, Tokens.mix(behind, t.tint, t.glassAlpha)) >= 4.5)
+        }
+    }
+
+    function test_lightThemeGlassIsReadableOverBlack() {
+        const p = { foreground: "#1b1b22", dark_foreground: "#5c5c69", dark_background: "#f5f5f7" }
+        const t = Tokens.compute(p, false, 0.9)
+        verify(Tokens.contrast(t.muted, Tokens.mix("#000000", t.tint, t.glassAlpha)) >= 4.5)
+    }
+
+    function test_contrastHelpers() {
+        fuzzyCompare(Tokens.contrast("#ffffff", "#000000"), 21, 0.01)
+        fuzzyCompare(Tokens.luminance(Tokens.grayOf(0.5)), 0.5, 0.01)
+        compare(Tokens.alpha("#a4a7ff", 0.5), "#80a4a7ff")
+        compare(Tokens.mix("#000000", "#ffffff", 0.5), "#808080")
+    }
+
+    function test_avatarColorIsStable() {
+        compare(Tokens.fnv1a("a"), 0xe40c292c)
+        const first = Tokens.avatarIndex("0b5c3f9e-item")
+        compare(Tokens.avatarIndex("0b5c3f9e-item"), first)
+        verify(first >= 0 && first < 5)
+        compare(Style.avatarColor("0b5c3f9e-item"), Style.avatarColor("0b5c3f9e-item"))
+    }
+
+    function test_initial() {
+        compare(Tokens.initial("  github"), "G")
+        compare(Tokens.initial("élan"), "É")
+        compare(Tokens.initial(""), "?")
+        compare(Tokens.initial(undefined), "?")
+    }
+
+    function test_styleWithoutThemeUsesTheDefaults() {
+        compare(String(Style.accent), "#a4a7ff")
+        verify(!Style.glass)
+        compare(Style.size.body, 13)
+        compare(Style.radius.card, 14)
+        compare(Style.sans, "Outfit")
+    }
+}
