@@ -11,6 +11,8 @@ Item {
     onVisibleChanged: if (visible) password.forceActiveFocus()
     readonly property var account: backend.accounts.length > 0 ? backend.accounts[0] : ({})
     property bool showKey: false
+    // Na janela pequena do acesso rápido, só o essencial.
+    readonly property bool compact: typeof quickMode !== "undefined" && quickMode
 
     function submit() {
         if (password.text.length > 0) {
@@ -34,7 +36,7 @@ Item {
 
         Item {
             Layout.fillWidth: true
-            implicitHeight: card.implicitHeight + 64
+            implicitHeight: card.implicitHeight + (root.compact ? 44 : 64)
 
             // Sombra do cartão (0 24 60, preto 35%).
             RectangularShadow {
@@ -62,10 +64,11 @@ Item {
                 anchors.top: parent.top
                 anchors.leftMargin: 32
                 anchors.rightMargin: 32
-                anchors.topMargin: 36
-                spacing: 22
+                anchors.topMargin: root.compact ? 24 : 36
+                spacing: root.compact ? 14 : 22
 
                 Rectangle {
+                    visible: !root.compact
                     Layout.alignment: Qt.AlignHCenter
                     implicitWidth: 60
                     implicitHeight: 60
@@ -97,6 +100,7 @@ Item {
                         Layout.alignment: Qt.AlignHCenter
                     }
                     Text {
+                        visible: !root.compact
                         text: qsTr("Type your master password to continue.")
                         font.pixelSize: Style.size.body
                         color: Style.muted
@@ -109,7 +113,7 @@ Item {
                 // A conta (e quantas mais há neste dispositivo).
                 Rectangle {
                     objectName: "unlockAccount"
-                    visible: root.account.email !== undefined
+                    visible: root.account.email !== undefined && !root.compact
                     Layout.fillWidth: true
                     implicitHeight: accountRow.implicitHeight + 20
                     radius: Style.radius.card
@@ -277,6 +281,7 @@ Item {
         }
 
         RowLayout {
+            visible: !root.compact
             spacing: 16
             Layout.alignment: Qt.AlignHCenter
             ShortcutHint { keys: "?"; text: qsTr("shortcuts") }

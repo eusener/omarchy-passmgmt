@@ -34,7 +34,7 @@
 - [x] 5.3 `ItemDetail.qml` em modo de edição e criação: campos com `GTextField`, gerador (`GeneratorPopup.qml`), medidor que se atualiza ao digitar, desfazer e refazer, salvar e cancelar, nos mesmos cartões. Verificar com os testes de edição existentes em `gui_tests` e com um novo, de força que muda ao digitar.
 - [x] 5.4 `UnlockView.qml`: cartão de vidro 380 com conta, senha mestra, Destravar, chave de segurança e atalhos, incluindo o estado de pedido de desbloqueio vindo de outro programa. Verificar com `gui_tests` (desbloqueio pelo Enter, erro de senha visível, pedido externo) e com a captura comparada a `GlassUnlock.png`.
 - [x] 5.5 `WatchtowerPage.qml`: título, 4 blocos com contagens, seções Vazadas, Reutilizadas, Fracas e Sem 2FA em cartões, "Trocar senha" e "Corrigir", estado limpo e verificando. Verificar com `gui_tests` (grupo "Reutilizadas (3)", Corrigir abrindo o item em edição, dispensar) e com a captura comparada a `GlassWatchtower.png`.
-- [ ] 5.6 `QuickAccess.qml`: cartão de raio 22 com busca grande, rótulo de grupo, linhas com avatar e atalho na linha ativa, rodapé de atalhos, cofre travado pedindo desbloqueio antes. Verificar com `gui_tests` (Ctrl+C copia e fecha, travado mostra desbloqueio) e com a captura comparada a `GlassQuick.png`.
+- [x] 5.6 `QuickAccess.qml`: cartão de raio 22 com busca grande, rótulo de grupo, linhas com avatar e atalho na linha ativa, rodapé de atalhos, cofre travado pedindo desbloqueio antes. Verificar com `gui_tests` (Ctrl+C copia e fecha, travado mostra desbloqueio) e com a captura comparada a `GlassQuick.png`.
 - [ ] 5.7 Recuo opaco das 4 telas acima. Verificar com `gui_tests` em modo opaco comparando com `Main.png`, `Unlock.png`, `Watchtower.png` e `Quick.png`.
 
 ## 6. Demais telas no novo sistema

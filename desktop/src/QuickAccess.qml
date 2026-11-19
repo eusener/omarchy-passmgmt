@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Busca flutuante: digite, escolha com as setas e copie com um atalho.
 // A janela fecha logo depois de copiar; a área de transferência fica com o
 // daemon, então o conteúdo continua lá.
 Item {
+    id: root
     function current() { return list.currentIndex >= 0 ? backend.items[list.currentIndex] : null }
     function copyField(field) {
         const it = current()
@@ -32,13 +33,14 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 8
-        TextField {
+        spacing: 0
+
+        SearchField {
             id: query
             objectName: "quickQuery"
+            large: true
+            shortcut: "Esc"
             placeholderText: qsTr("Search your vault")
-            font.pixelSize: 18
             Layout.fillWidth: true
             Component.onCompleted: forceActiveFocus()
             onVisibleChanged: if (visible) forceActiveFocus()
@@ -52,27 +54,68 @@ Item {
                 if (e.matches(StandardKey.Copy) && selectedText === "") { copyField("password"); e.accepted = true }
             }
         }
+        Hairline { fade: 0.12; Layout.fillWidth: true }
+
+        Text {
+            text: query.text !== "" ? qsTr("Results") : qsTr("All items")
+            font.pixelSize: Style.size.caption
+            font.weight: Font.Medium
+            font.letterSpacing: Style.captionSpacing
+            font.capitalization: Font.AllUppercase
+            color: Style.faint
+            leftPadding: 20
+            topPadding: 16
+            bottomPadding: 4
+        }
         ListView {
             id: list
+            objectName: "quickList"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.bottomMargin: 8
             clip: true
+            spacing: 2
             model: backend.items
             currentIndex: 0
             highlightMoveDuration: 0
-            delegate: ItemDelegate {
+            ScrollBar.vertical: GScrollBar {}
+            delegate: ItemRow {
+                required property var modelData
+                required property int index
                 width: ListView.view.width
-                highlighted: ListView.isCurrentItem
-                text: modelData.title + (modelData.username ? "  ·  " + modelData.username : "")
-                onClicked: { list.currentIndex = index; copyField("password") }
+                implicitHeight: 52
+                topPadding: 9
+                bottomPadding: 9
+                leftPadding: 12
+                rightPadding: 12
+                itemId: modelData.id
+                title: modelData.title || ""
+                subtitle: modelData.detail || modelData.username || modelData.vault || ""
+                current: ListView.isCurrentItem
+                favorite: modelData.favorite === true
+                shortcut: "Ctrl C"
+                onClicked: { list.currentIndex = index; root.copyField("password") }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: list.count === 0
+                text: query.text !== "" ? qsTr("Nothing found") : qsTr("No items yet.")
+                font.pixelSize: Style.size.body
+                color: Style.faint
             }
         }
-        Label {
-            text: qsTr("Enter or Ctrl+C: password · Ctrl+Shift+C: username · Ctrl+Alt+C: 2FA code · Esc: close")
-            opacity: 0.5
-            font.pixelSize: 12
-            wrapMode: Text.Wrap
+
+        FooterBar {
+            objectName: "quickFooter"
+            horizontalPadding: 18
             Layout.fillWidth: true
+            ShortcutHint { keys: "Ctrl C"; text: qsTr("password") }
+            ShortcutHint { keys: "Ctrl ⇧ C"; text: qsTr("username") }
+            ShortcutHint { keys: "Ctrl Alt C"; text: qsTr("2FA code") }
+            Item { Layout.fillWidth: true }
+            ShortcutHint { keys: "↑ ↓"; text: qsTr("navigate") }
         }
     }
 }

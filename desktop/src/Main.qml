@@ -6,7 +6,7 @@ import "ui"
 
 ApplicationWindow {
     id: win
-    width: quickMode ? 640 : 1168
+    width: quickMode ? 680 : 1168
     height: quickMode ? 420 : 720
     minimumWidth: quickMode ? 480 : 760
     minimumHeight: quickMode ? 300 : 500
@@ -65,9 +65,18 @@ ApplicationWindow {
     // Idiomas da direita para a esquerda espelham a janela; o Translator
     // define a direção do aplicativo.
     Rectangle {
+        id: windowBg
         objectName: "windowBackground"
         anchors.fill: parent
         color: Style.glass ? Style.withAlpha(Style.tint, Style.glassAlpha) : Style.detail
+        // No acesso rápido, a tinta escurece um pouco de cima para baixo, como no mockup.
+        readonly property real quickAlpha: Math.max(Style.glassAlpha, 0.7)
+        gradient: quickMode && Style.glass ? quickGradient : null
+        Gradient {
+            id: quickGradient
+            GradientStop { position: 0; color: Style.withAlpha(Style.tint, windowBg.quickAlpha - 0.08) }
+            GradientStop { position: 1; color: Style.withAlpha(Style.tint, Math.min(1, windowBg.quickAlpha + 0.06)) }
+        }
         // Luz de 1 px no topo do vidro; o Hyprland arredonda os cantos e desenha a borda.
         Rectangle {
             visible: Style.glass

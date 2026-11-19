@@ -779,6 +779,30 @@ private slots:
         noGlass();
     }
 
+    // A tela do mockup GlassQuick: a busca "banco" com 4 resultados.
+    void mockupQuickScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) {
+            mockupVault(d);
+            auto item = [](const char *id, const char *title, const char *detail, const char *vault = "Pessoal") {
+                return QJsonObject{{"vault_id", "pessoal-0"}, {"vault", vault}, {"id", id}, {"title", title}, {"kind", "login"},
+                                   {"detail", detail}, {"favorite", false}};
+            };
+            d.results["search"] = QJsonArray{item("inter-2", "Banco Inter", "agência 0001 · conta corrente"),
+                                             item("bb-1", "Banco do Brasil", "voce · Família", "Família"),
+                                             item("nubank-3", "Cartão Nubank", "Mastercard •••• 4821"),
+                                             item("caixa-2", "Caixa — internet banking", "voce@exemplo.com")};
+        }, true);
+        QTRY_VERIFY(m_theme->blur());
+        window()->resize(680, 363);
+        type("banco");
+        QTRY_COMPARE(find("quickList")->property("count").toInt(), 4);
+        QTest::qWait(100);
+        shot("glass-quick");
+        noGlass();
+    }
+
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
     void mockupMainScene() {
         QTemporaryDir dir;
