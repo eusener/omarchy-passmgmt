@@ -3,6 +3,9 @@ set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
+# Every visible text has its pt-BR translation (and English plurals).
+python3 "$ROOT/tests/i18n_coverage.py"
+
 "$ROOT/bin/shaders"
 mkdir -p "$ROOT/build/tests"
 cd "$ROOT/build/tests"

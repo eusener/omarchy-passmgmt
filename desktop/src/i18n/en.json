@@ -15,6 +15,10 @@
     "one": "%n attachment",
     "other": "%n attachments"
   },
+  "%n character(s)": {
+    "one": "%n character",
+    "other": "%n characters"
+  },
   "%n configured": {
     "one": "%n configured",
     "other": "%n configured"

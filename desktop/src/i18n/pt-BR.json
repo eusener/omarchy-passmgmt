@@ -31,6 +31,11 @@
     "many": "%n anexos",
     "other": "%n anexos"
   },
+  "%n character(s)": {
+    "one": "%n caractere",
+    "many": "%n de caracteres",
+    "other": "%n caracteres"
+  },
   "%n configured": {
     "one": "%n configurada",
     "many": "%n configuradas",
@@ -116,6 +121,7 @@
   "An encrypted backup you can restore in omapasswd, or a plain JSON file to take your data anywhere.": "Um backup cifrado para restaurar no omapasswd, ou um JSON em claro para levar seus dados para qualquer lugar.",
   "An encrypted copy of your vaults, kept on this device.": "Uma cópia cifrada dos seus cofres, guardada neste dispositivo.",
   "Any file": "Qualquer arquivo",
+  "Appearance": "Aparência",
   "Ask %1 to read you their fingerprint from Settings › Sharing, in person or on a call. Accept only if it matches.": "Peça para %1 ler a impressão digital em Configurações › Compartilhamento, pessoalmente ou numa ligação. Aceite só se for igual.",
   "Ask them to open Settings › Sharing and read their fingerprint to you, in person or on a call. Share only if it matches.": "Peça para a pessoa abrir Configurações › Compartilhamento e ler a impressão digital dela para você, pessoalmente ou numa ligação. Compartilhe só se for igual.",
   "Asks for your master password again.": "Pede a senha mestra de novo.",
@@ -223,6 +229,7 @@
     "other": "%n itens exportados para o backup cifrado %1."
   },
   "Export…": "Exportar…",
+  "Fair": "Razoável",
   "Favorite": "Favorito",
   "Fingerprint": "Impressão digital",
   "Fix": "Corrigir",
@@ -236,6 +243,7 @@
   "Generate new password": "Gerar senha nova",
   "Generate password": "Gerar senha",
   "Give the item a title.": "Dê um título ao item.",
+  "Good": "Boa",
   "Hidden": "Oculta",
   "Hidden network": "Rede oculta",
   "Hide": "Ocultar",
@@ -300,6 +308,7 @@
   "Name (e.g. Notebook, GitHub)": "Nome (por exemplo, Notebook, GitHub)",
   "Name (e.g. blue YubiKey)": "Nome (por exemplo, YubiKey azul)",
   "Name, like Family or Work": "Nome, como Família ou Trabalho",
+  "Needs Hyprland with blur turned on (decoration:blur). Until then, the window stays opaque.": "Precisa do Hyprland com o blur ligado (decoration:blur). Até lá, a janela fica opaca.",
   "Network name": "Nome da rede",
   "Never compared with another device": "Nunca comparado com outro dispositivo",
   "New": "Nova",
@@ -482,6 +491,7 @@
   "Skipped, password not available: %1.": "Ficaram de fora, sem senha disponível: %1.",
   "Starting it automatically failed: %1": "A tentativa de iniciá-lo automaticamente falhou: %1",
   "State": "Estado",
+  "Strong": "Forte",
   "Swap on disk is active: keys may reach the disk. Prefer zram or encrypted swap.": "Há swap em disco ativo: chaves podem chegar ao disco. Prefira zram ou swap cifrado.",
   "Symbols": "Símbolos",
   "Sync error": "Erro de sincronização",
@@ -517,6 +527,7 @@
   "The two versions signed by the server, which don't extend each other. Select and copy them to send to whoever runs your server.": "As duas versões assinadas pelo servidor, que não se estendem uma à outra. Selecione e copie para enviar a quem administra o seu servidor.",
   "The vault locks with the Omarchy screen lock.": "O cofre trava junto com o bloqueio de tela do Omarchy.",
   "The whole account": "A conta inteira",
+  "The window shows your wallpaper blurred behind it.": "A janela mostra o papel de parede desfocado por trás.",
   "These vaults could not be updated: %1. Ask whoever manages them to remove you and share them with you again.": "Estes cofres não puderam ser atualizados: %1. Peça a quem os gerencia que remova você e compartilhe de novo.",
   "They match, accept": "São iguais, aceitar",
   "They match, create account": "São iguais, criar conta",
@@ -541,6 +552,7 @@
   "Touch the key when it blinks…": "Toque na chave quando ela piscar…",
   "Touch the key…": "Toque na chave…",
   "Touch your security key…": "Toque na chave de segurança…",
+  "Transparency": "Transparência",
   "Trash": "Lixeira",
   "Trying to connect again every second…": "Tentando conectar de novo a cada segundo…",
   "Turn on automatic time with `timedatectl set-ntp true`.": "Ligue a hora automática com `timedatectl set-ntp true`.",
