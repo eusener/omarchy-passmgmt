@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>omapasswd — vidro, desbloqueio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.85}
+button{font:inherit;color:inherit;cursor:pointer}
+.kbd{font-family:'JetBrains Mono',monospace;font-size:11px;padding:1px 6px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);white-space:nowrap}
+</style>
+</helmet>
+<div style="--text: {{c.text}}; --muted: {{c.muted}}; --faint: {{c.faint}}; --line: {{c.line}}; --accent: {{c.accent}}; position: relative; width: 1280px; height: 800px; overflow: hidden; background: {{wall}}; font-family: Outfit, system-ui, sans-serif; font-size: 13px; color: var(--text);">
+<div aria-hidden="true" style="position: absolute; left: 900px; top: 90px; width: 320px; height: 260px; border-radius: 14px; background: {{c.behind}}; border: 1px solid rgba(255,255,255,.06);"></div>
+
+<div style="position: absolute; left: 56px; top: 40px; width: 1168px; height: 720px; border-radius: 14px; overflow: hidden; background: {{tint}}; backdrop-filter: blur({{blur}}px) saturate(170%); -webkit-backdrop-filter: blur({{blur}}px) saturate(170%); border: 1px solid rgba(255,255,255,.10); box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 30px 80px rgba(0,0,0,.45); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;">
+
+<div style="width: 380px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 36px 32px 28px; border-radius: 22px; background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.04)); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.04), 0 24px 60px rgba(0,0,0,.35);">
+<div style="width: 60px; height: 60px; border-radius: 18px; background: linear-gradient(180deg, {{c.accentHi}}, {{c.accent}}); color: {{c.accentFg}}; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 10px 30px {{c.accGlow}};">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;">
+<h1 style="margin: 0; font-family: Outfit, sans-serif; font-size: 22px; font-weight: 600;">Cofre travado</h1>
+<p style="margin: 0; color: var(--muted);">Digite sua senha mestra para continuar.</p>
+</div>
+<button style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.05); text-align: start;">
+<span style="width: 32px; height: 32px; border-radius: 16px; background: linear-gradient(180deg, {{c.av2}}ee, {{c.av2}}); color: {{c.accentFg}}; display: flex; align-items: center; justify-content: center; font-weight: 700; box-shadow: inset 0 1px 0 rgba(255,255,255,.4);">V</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-weight: 500;">voce@exemplo.com</span><span style="font-size: 12px; color: var(--muted);">cofre.exemplo.com</span></span>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--muted);"><path d="m7 10 5 5 5-5"></path></svg>
+</button>
+<div style="width: 100%; display: flex; flex-direction: column; gap: 8px;">
+<label for="pw" style="font-size: 12px; color: var(--faint);">Senha mestra</label>
+<div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 14px; background: rgba(0,0,0,.22); border: 1px solid {{c.accLine}}; box-shadow: 0 0 0 4px {{c.accB}}, inset 0 1px 2px rgba(0,0,0,.25);">
+<input id="pw" type="password" value="senha-de-exemplo" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; outline: none; letter-spacing: 0.12em;">
+<span style="width: 2px; height: 20px; background: var(--accent);"></span>
+</div>
+</div>
+<button style="width: 100%; height: 44px; border: 0; border-radius: 14px; background: linear-gradient(180deg, {{c.accentHi}}, {{c.accent}}); color: {{c.accentFg}}; font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 24px {{c.accGlow}};">Destravar <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; opacity: .65;">Enter</span></button>
+<button style="width: 100%; height: 40px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.04); display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500;">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"></circle><path d="m10.7 12.3 9.3-9.3M16 7l3 3M19 4l2 2"></path></svg>Usar chave de segurança</button>
+</div>
+
+<div style="display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 12px;">
+<span><span class="kbd">?</span> atalhos</span>
+<span><span class="kbd">Q</span> sair</span>
+<a href="#" style="color: var(--muted);">Esqueci a senha mestra</a>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["roxo (tema atual)","tokyo night"],"default":"roxo (tema atual)"},"opacidade":{"editor":"range","min":0.3,"max":0.95,"step":0.05,"default":0.55},"blur":{"editor":"range","min":0,"max":60,"step":2,"unit":"px","default":28},"$preview":{"width":1280,"height":800}}'>
+var PALETTES = {
+  'roxo (tema atual)': { base:'#130114', b1:'rgba(164,167,255,.60)', b2:'rgba(249,171,243,.45)', b3:'rgba(111,229,182,.30)', tint:[28,7,30], behind:'rgba(41,18,42,.92)', text:'#eee8f8', muted:'#b9afc6', faint:'#978da4', line:'rgba(238,232,248,.12)', accent:'#a4a7ff', accentHi:'#c6c8ff', accentFg:'#130114', accB:'rgba(164,167,255,.14)', accLine:'rgba(164,167,255,.55)', accGlow:'rgba(164,167,255,.40)', av2:'#6fe5b6' },
+  'tokyo night': { base:'#16161e', b1:'rgba(122,162,247,.55)', b2:'rgba(187,154,247,.45)', b3:'rgba(125,207,255,.30)', tint:[26,27,38], behind:'rgba(36,40,59,.92)', text:'#c0caf5', muted:'#a0a8cd', faint:'#7a83ad', line:'rgba(192,202,245,.12)', accent:'#7aa2f7', accentHi:'#a3bffa', accentFg:'#16161e', accB:'rgba(122,162,247,.14)', accLine:'rgba(122,162,247,.55)', accGlow:'rgba(122,162,247,.40)', av2:'#9ece6a' }
+};
+class Component extends DCLogic {
+  renderVals() {
+    var c = PALETTES[this.props.tema] || PALETTES['roxo (tema atual)'];
+    var a = this.props.opacidade ?? 0.55;
+    var wall = 'radial-gradient(700px 480px at 20% 70%, ' + c.b1 + ', transparent 60%), radial-gradient(620px 520px at 80% 25%, ' + c.b2 + ', transparent 60%), radial-gradient(520px 380px at 50% 100%, ' + c.b3 + ', transparent 60%), ' + c.base;
+    return { c: c, wall: wall, blur: this.props.blur ?? 28, tint: 'rgba(' + c.tint.join(',') + ',' + a + ')' };
+  }
+}
+</script>
+</body>
+</html>

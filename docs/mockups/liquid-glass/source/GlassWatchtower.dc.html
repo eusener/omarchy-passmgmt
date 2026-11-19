@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>omapasswd — vidro, Watchtower</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.nav{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 10px;border:0;background:transparent;border-radius:10px;color:var(--muted);font-size:13px;text-align:start}
+.nav:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.nav.on{color:var(--text);font-weight:500;background:linear-gradient(180deg,var(--acc-a),var(--acc-b));box-shadow:inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px var(--acc-line)}
+.cap{font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:0 10px}
+.card{border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.09);overflow:hidden}
+.hair{height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12) 8%,rgba(255,255,255,.12) 92%,transparent)}
+.fix{height:30px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);font-weight:500;font-size:12px}
+.fix:hover{background:rgba(255,255,255,.12)}
+.av{flex:none;width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+</style>
+</helmet>
+<div style="--text: {{c.text}}; --muted: {{c.muted}}; --faint: {{c.faint}}; --line: {{c.line}}; --acc-a: {{c.accA}}; --acc-b: {{c.accB}}; --acc-line: {{c.accLine}}; position: relative; width: 1280px; height: 800px; overflow: hidden; background: {{wall}}; font-family: Outfit, system-ui, sans-serif; font-size: 13px; color: var(--text);">
+<div aria-hidden="true" style="position: absolute; left: 60px; top: 560px; width: 360px; height: 200px; border-radius: 14px; background: {{c.behind}}; border: 1px solid rgba(255,255,255,.06);"></div>
+
+<div style="position: absolute; left: 56px; top: 40px; width: 1168px; height: 720px; display: flex; border-radius: 14px; overflow: hidden; background: {{tint}}; backdrop-filter: blur({{blur}}px) saturate(170%); -webkit-backdrop-filter: blur({{blur}}px) saturate(170%); border: 1px solid rgba(255,255,255,.10); box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 30px 80px rgba(0,0,0,.45);">
+
+<nav aria-label="Navegação" style="width: 232px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; padding: 14px 10px; background: rgba(0,0,0,.16); border-inline-end: 1px solid var(--line);">
+<div style="display: flex; align-items: center; gap: 10px; padding: 2px 6px;">
+<div style="width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(180deg, {{c.accentHi}}, {{c.accent}}); color: {{c.accentFg}}; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 4px 12px {{c.accGlow}};">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"></circle><path d="m10.7 12.3 9.3-9.3M16 7l3 3M19 4l2 2"></path></svg>
+</div>
+<span style="font-family: Outfit, sans-serif; font-weight: 600; font-size: 16px;">omapasswd</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px;">
+<button class="nav"><span style="flex: 1;">Todos os itens</span><span style="font-size: 12px;">128</span></button>
+<button class="nav"><span style="flex: 1;">Favoritos</span><span style="font-size: 12px;">12</span></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px;">
+<div class="cap" style="margin-bottom: 4px;">Cofres</div>
+<button class="nav"><span style="flex: 1;">Pessoal</span><span style="font-size: 12px;">94</span></button>
+<button class="nav"><span style="flex: 1;">Família</span><span style="font-size: 12px;">34</span></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px;">
+<div class="cap" style="margin-bottom: 4px;">Segurança</div>
+<button class="nav on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg><span style="flex: 1;">Watchtower</span></button>
+</div>
+</nav>
+
+<main style="flex: 1; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 28px 36px;">
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<h1 style="margin: 0; font-family: Outfit, sans-serif; font-size: 26px; font-weight: 600;">Watchtower</h1>
+<p style="margin: 0; color: var(--muted);">Verificado há 5 min em 128 itens. As senhas são conferidas sem sair do seu dispositivo.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
+<button style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; border: 1px solid {{t.border}}; background: {{t.bg}}; box-shadow: inset 0 1px 0 rgba(255,255,255,.10){{t.glow}}; text-align: start;">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);"><span style="width: 8px; height: 8px; border-radius: 4px; background: {{t.color}}; box-shadow: 0 0 8px {{t.color}};"></span>{{t.label}}</span>
+<span style="font-family: Outfit, sans-serif; font-size: 30px; font-weight: 600;">{{t.n}}</span>
+</button>
+</sc-for>
+</div>
+
+<section class="card">
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px;">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{c.danger}}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"></path><path d="M12 10v4M12 17v.5"></path></svg>
+<h2 style="margin: 0; flex: 1; font-size: 14px; font-weight: 600;">Vazadas (1)</h2>
+<span style="font-size: 12px; color: var(--muted);">Apareceram em vazamentos conhecidos. Troque primeiro.</span>
+</div>
+<div class="hair"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 16px;">
+<span class="av" style="background: linear-gradient(180deg, {{c.av4}}ee, {{c.av4}}); color: {{c.accentFg}};">L</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-weight: 500;">LinkedIn</span><span style="font-size: 12px; color: var(--muted);">voce@exemplo.com · Pessoal</span></span>
+<button class="fix" style="border: 0; background: linear-gradient(180deg, {{c.accentHi}}, {{c.accent}}); color: {{c.accentFg}}; box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 6px 18px {{c.accGlow}};">Trocar senha</button>
+</div>
+</section>
+
+<section class="card">
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px;">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{c.warn}}" stroke-width="1.75" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+<h2 style="margin: 0; flex: 1; font-size: 14px; font-weight: 600;">Reutilizadas (3)</h2>
+<span style="font-size: 12px; color: var(--muted);">A mesma senha em mais de um site.</span>
+</div>
+<sc-for list="{{reused}}" as="it" hint-placeholder-count="3">
+<div class="hair"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 16px;">
+<span class="av" style="background: {{it.grad}}; color: {{c.accentFg}};">{{it.initial}}</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-weight: 500;">{{it.title}}</span><span style="font-size: 12px; color: var(--muted);">{{it.sub}}</span></span>
+<button class="fix">Corrigir</button>
+</div>
+</sc-for>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["roxo (tema atual)","tokyo night"],"default":"roxo (tema atual)"},"opacidade":{"editor":"range","min":0.3,"max":0.95,"step":0.05,"default":0.6},"blur":{"editor":"range","min":0,"max":60,"step":2,"unit":"px","default":28},"$preview":{"width":1280,"height":800}}'>
+var PALETTES = {
+  'roxo (tema atual)': { base:'#130114', b1:'rgba(164,167,255,.60)', b2:'rgba(249,171,243,.45)', b3:'rgba(111,229,182,.30)', tint:[28,7,30], behind:'rgba(41,18,42,.92)', text:'#eee8f8', muted:'#b9afc6', faint:'#978da4', line:'rgba(238,232,248,.10)', accent:'#a4a7ff', accentHi:'#c6c8ff', accentFg:'#130114', accA:'rgba(164,167,255,.24)', accB:'rgba(164,167,255,.12)', accLine:'rgba(164,167,255,.30)', accGlow:'rgba(164,167,255,.35)', danger:'#f9abf3', dangerSoft:'rgba(249,171,243,.10)', dangerLine:'rgba(249,171,243,.40)', warn:'#ffb5a8', info:'#69dcff', av2:'#6fe5b6', av3:'#f9abf3', av4:'#69dcff' },
+  'tokyo night': { base:'#16161e', b1:'rgba(122,162,247,.55)', b2:'rgba(187,154,247,.45)', b3:'rgba(125,207,255,.30)', tint:[26,27,38], behind:'rgba(36,40,59,.92)', text:'#c0caf5', muted:'#a0a8cd', faint:'#7a83ad', line:'rgba(192,202,245,.10)', accent:'#7aa2f7', accentHi:'#a3bffa', accentFg:'#16161e', accA:'rgba(122,162,247,.24)', accB:'rgba(122,162,247,.12)', accLine:'rgba(122,162,247,.30)', accGlow:'rgba(122,162,247,.35)', danger:'#f7768e', dangerSoft:'rgba(247,118,142,.10)', dangerLine:'rgba(247,118,142,.40)', warn:'#e0af68', info:'#7dcfff', av2:'#9ece6a', av3:'#bb9af7', av4:'#7dcfff' }
+};
+class Component extends DCLogic {
+  renderVals() {
+    var c = PALETTES[this.props.tema] || PALETTES['roxo (tema atual)'];
+    var a = this.props.opacidade ?? 0.6;
+    var plain = 'rgba(255,255,255,.05)';
+    var tiles = [
+      { label:'Vazadas', n:'1', color:c.danger, border:c.dangerLine, bg:c.dangerSoft, glow:', 0 0 24px ' + c.dangerSoft },
+      { label:'Reutilizadas', n:'3', color:c.warn, border:c.line, bg:plain, glow:'' },
+      { label:'Fracas', n:'2', color:c.warn, border:c.line, bg:plain, glow:'' },
+      { label:'Sem 2FA', n:'5', color:c.info, border:c.line, bg:plain, glow:'' }
+    ];
+    var reused = [
+      ['G','Gmail','voce@exemplo.com · Pessoal','av3'],
+      ['D','Docker Hub','voce · Pessoal','av4'],
+      ['S','Spotify','voce@exemplo.com · Família','av2']
+    ].map(function (x) {
+      return { initial:x[0], title:x[1], sub:x[2], grad:'linear-gradient(180deg, ' + c[x[3]] + 'ee, ' + c[x[3]] + ')' };
+    });
+    var wall = 'radial-gradient(700px 480px at 80% 20%, ' + c.b1 + ', transparent 60%), radial-gradient(620px 520px at 15% 75%, ' + c.b2 + ', transparent 60%), radial-gradient(520px 380px at 45% 5%, ' + c.b3 + ', transparent 60%), ' + c.base;
+    return { c: c, tiles: tiles, reused: reused, wall: wall, blur: this.props.blur ?? 28, tint: 'rgba(' + c.tint.join(',') + ',' + a + ')' };
+  }
+}
+</script>
+</body>
+</html>

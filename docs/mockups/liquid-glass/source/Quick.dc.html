@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>omapasswd — acesso rápido</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.kbd{font-family:'JetBrains Mono',monospace;font-size:11px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);color:var(--muted)}
+</style>
+</helmet>
+<div style="--detail: {{c.detail}}; --raised: {{c.raised}}; --border: {{c.border}}; --text: {{c.text}}; --muted: {{c.muted}}; --accent: {{c.accent}}; --sel: {{c.sel}}; --r: {{r}}px; width: 720px; height: 480px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--detail); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px; border: 2px solid var(--accent); border-radius: calc(var(--r) + 4px); overflow: hidden;">
+
+<div style="display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 20px; border-bottom: 1px solid var(--border);">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" value="banco" aria-label="Buscar" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 18px; outline: none;">
+<span class="kbd">Esc</span>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 8px;">
+<sc-for list="{{items}}" as="it" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r); background: {{it.bg}};">
+<span style="width: 34px; height: 34px; border-radius: var(--r); background: {{it.color}}; color: {{c.avFg}}; display: flex; align-items: center; justify-content: center; font-weight: 700;">{{it.initial}}</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0;"><span style="font-weight: 500;">{{it.title}}</span><span style="font-size: 12px; color: var(--muted);">{{it.sub}}</span></span>
+<sc-if value="{{it.active}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"></path><path d="M20 4v7a4 4 0 0 1-4 4H4"></path></svg></sc-if>
+</div>
+</sc-for>
+</div>
+
+<div style="display: flex; align-items: center; gap: 18px; height: 44px; padding: 0 20px; border-top: 1px solid var(--border); background: var(--raised); font-size: 12px; color: var(--muted); flex-wrap: wrap;">
+<span><span class="kbd">Ctrl C</span> senha</span>
+<span><span class="kbd">Ctrl ⇧ C</span> usuário</span>
+<span><span class="kbd">Ctrl Alt C</span> código 2FA</span>
+<span style="margin-inline-start: auto;"><span class="kbd">↑ ↓</span> navegar</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["roxo (tema atual)","tokyo night","claro"],"default":"roxo (tema atual)"},"arredondamento":{"editor":"range","min":0,"max":14,"step":1,"unit":"px","default":6},"$preview":{"width":720,"height":480}}'>
+var PALETTES = {
+  'roxo (tema atual)': { detail:'#1c071e', raised:'#130114', border:'#4a2f4c', text:'#eee8f8', muted:'#a99fb6', accent:'#a4a7ff', sel:'#393a62', av1:'#a4a7ff', av2:'#6fe5b6', av3:'#f9abf3', av4:'#69dcff', avFg:'#130114' },
+  'tokyo night': { detail:'#1a1b26', raised:'#16161e', border:'#343a55', text:'#c0caf5', muted:'#8f98c4', accent:'#7aa2f7', sel:'#2e3c64', av1:'#7aa2f7', av2:'#9ece6a', av3:'#bb9af7', av4:'#7dcfff', avFg:'#16161e' },
+  'claro': { detail:'#ffffff', raised:'#f5f5f7', border:'#dcdce2', text:'#1b1b22', muted:'#5c5c69', accent:'#3d4fd1', sel:'#dfe3fb', av1:'#3d4fd1', av2:'#1f7a5a', av3:'#a2337f', av4:'#0b6f9c', avFg:'#ffffff' }
+};
+class Component extends DCLogic {
+  renderVals() {
+    var c = PALETTES[this.props.tema] || PALETTES['roxo (tema atual)'];
+    var items = [
+      ['B','Banco Inter','agência 0001 · conta corrente','av4',true],
+      ['B','Banco do Brasil','voce · Família','av2',false],
+      ['N','Cartão Nubank','Mastercard •••• 4821','av3',false],
+      ['C','Caixa — internet banking','voce@exemplo.com','av1',false]
+    ].map(function (x) {
+      return { initial:x[0], title:x[1], sub:x[2], color:c[x[3]], active:x[4], bg: x[4] ? c.sel : 'transparent' };
+    });
+    return { c: c, r: this.props.arredondamento ?? 6, items: items };
+  }
+}
+</script>
+</body>
+</html>
