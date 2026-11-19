@@ -62,8 +62,14 @@
     const response: any = Object.create(
       kind === "create" ? AuthenticatorAttestationResponse.prototype : AuthenticatorAssertionResponse.prototype,
     );
+    // Data (id, rawId, response...) is read-only, as on the browser's own
+    // credential. Methods stay writable like the native prototype methods:
+    // libraries such as GitHub's webauthn-json assign `credential.toJSON`.
     const own = (o: any, values: Record<string, unknown>) => {
-      for (const [k, v] of Object.entries(values)) Object.defineProperty(o, k, { value: v, enumerable: true });
+      for (const [k, v] of Object.entries(values)) {
+        const method = typeof v === "function";
+        Object.defineProperty(o, k, { value: v, enumerable: true, writable: method, configurable: method });
+      }
     };
     if (kind === "create") {
       own(response, {

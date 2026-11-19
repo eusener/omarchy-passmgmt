@@ -5,6 +5,17 @@
 <script>
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const text = (buf) => new TextDecoder().decode(buf);
+// Como o @github/webauthn-json (um módulo, em modo estrito): sobrescreve os
+// métodos da credencial. Num objeto do navegador isso funciona.
+const overridable = (cred) => {
+  "use strict";
+  try {
+    cred.toJSON = cred.toJSON;
+    cred.getClientExtensionResults = cred.getClientExtensionResults;
+    if (cred.response.getTransports) cred.response.getTransports = cred.response.getTransports;
+    return true;
+  } catch (e) { return e.message; }
+};
 window.register = async (o = {}) => {
   try {
     const cred = await navigator.credentials.create({ publicKey: {
@@ -16,7 +27,7 @@ window.register = async (o = {}) => {
       authenticatorSelection: { userVerification: o.uv ?? "preferred", residentKey: "preferred" },
     } });
     return { ok: true, id: cred.id, isPKC: cred instanceof PublicKeyCredential, attachment: cred.authenticatorAttachment,
-             spki: b64(cred.response.getPublicKey()), clientData: text(cred.response.clientDataJSON) };
+             overridable: overridable(cred), spki: b64(cred.response.getPublicKey()), clientData: text(cred.response.clientDataJSON) };
   } catch (e) { return { ok: false, name: e.name, message: e.message }; }
 };
 window.login = async (o = {}) => {
@@ -25,7 +36,7 @@ window.login = async (o = {}) => {
       challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: o.rpId ?? location.hostname,
       userVerification: o.uv ?? "preferred" } });
     const r = cred.response;
-    return { ok: true, id: cred.id, authData: b64(r.authenticatorData), signature: b64(r.signature),
+    return { ok: true, id: cred.id, overridable: overridable(cred), authData: b64(r.authenticatorData), signature: b64(r.signature),
              clientData: text(r.clientDataJSON), userHandle: r.userHandle ? text(r.userHandle) : null };
   } catch (e) { return { ok: false, name: e.name, message: e.message }; }
 };

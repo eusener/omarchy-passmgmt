@@ -481,7 +481,8 @@ test("passkey: register and sign in on a relying party", async () => {
   try {
     const page = await open(env, "https://rp.example/rp");
     const reg: any = await registerWithPrompt(env, page);
-    expect(reg).toMatchObject({ ok: true, isPKC: true, attachment: "platform" });
+    // overridable: a page can replace the credential's methods, as GitHub's webauthn-json does.
+    expect(reg).toMatchObject({ ok: true, isPKC: true, attachment: "platform", overridable: true });
     expect(JSON.parse(reg.clientData)).toMatchObject({ type: "webauthn.create", origin: "https://rp.example", crossOrigin: false });
     await expect(page.locator("omapasswd-passkey")).toHaveCount(0);
     expect(calls(env, "passkey.create")[0].params).toMatchObject({ rp_id: "rp.example", url: "https://rp.example/rp" });
@@ -493,6 +494,7 @@ test("passkey: register and sign in on a relying party", async () => {
     await passkeyPrompt(page).locator("button.row").click();
     const a: any = await pending;
     expect(a.ok).toBe(true);
+    expect(a.overridable).toBe(true);
     expect(a.id).toBe(reg.id);
     expect(a.userHandle).toBe("usuario-1");
     expect(JSON.parse(a.clientData)).toMatchObject({ type: "webauthn.get", origin: "https://rp.example" });
