@@ -107,6 +107,7 @@
         <file alias="ui/MaskedField.qml">ui/MaskedField.qml</file>
         <file alias="ui/FieldPair.qml">ui/FieldPair.qml</file>
         <file alias="ui/StatePicker.qml">ui/StatePicker.qml</file>
+        <file alias="ui/CardPreview.qml">ui/CardPreview.qml</file>
         <file alias="ui/Avatar.qml">ui/Avatar.qml</file>
         <file alias="ui/Banner.qml">ui/Banner.qml</file>
         <file alias="ui/Card.qml">ui/Card.qml</file>
