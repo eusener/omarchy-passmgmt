@@ -39,7 +39,7 @@ T.ItemDelegate {
         Avatar {
             itemId: control.itemId
             title: control.title
-            glow: control.current
+            glow: control.current && Style.glass
         }
         ColumnLayout {
             spacing: 2

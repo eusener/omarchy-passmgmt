@@ -270,6 +270,15 @@ class GuiTests : public QObject {
         m_themeDir = dir.path();
     }
 
+    // Redimensiona e espera o quadro novo (offscreen, a captura viria antes).
+    // Redimensiona e espera o quadro novo. Offscreen, só diminuir funciona:
+    // aumentar deixa a cena no tamanho antigo, então as cenas usam o padrão.
+    void resizeWindow(int w, int h) {
+        window()->resize(w, h);
+        QTRY_COMPARE(window()->width(), w);
+        QTest::qWait(150);
+    }
+
     void noGlass() {
         m_hyprctl = "/nonexistent/hyprctl";
         m_themeDir.clear();
@@ -743,10 +752,36 @@ private slots:
         noGlass();
     }
 
+    // O desbloqueio do mockup no recuo opaco (o com vidro sai no teste acima).
+    void mockupUnlockOpaqueScene() {
+        noGlass();
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+        });
+        QTRY_VERIFY(find("unlockAccount") && find("unlockAccount")->isVisible());
+        type("senha-de-exemplo");
+        QTest::qWait(100);
+        shot("opaque-unlock");
+        // No recuo, nada fica translúcido.
+        QCOMPARE(find("windowBackground")->property("color").value<QColor>().alphaF(), 1.0);
+    }
+
     // A tela do mockup GlassWatchtower: 1 vazada, 3 reutilizadas, 2 fracas e 5 sem 2FA.
+    void mockupWatchtowerScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
     void mockupWatchtowerScene() {
+        QFETCH(bool, glass);
         QTemporaryDir dir;
-        useGlass(dir);
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
         open([](FakeDaemon &d) {
             mockupVault(d);
             auto ref = [](const char *id, const char *title, const char *user, const char *vault = "Pessoal") {
@@ -768,21 +803,32 @@ private slots:
                                                                                     ref("spotify-4", "Spotify", "voce@exemplo.com", "Família")}}}}},
                 {"weak", QJsonArray{weak1, weak2}}, {"no_2fa", no2fa}, {"ignored", QJsonArray{}}};
         });
-        window()->resize(1168, 720);
-        QTRY_VERIFY(m_theme->blur());
+        resizeWindow(1168, 720);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
         QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
         QTRY_VERIFY(find("watchtowerPage"));
         QTRY_COMPARE(find("watchtowerReusedTitle")->property("text").toString().contains("3"), true);
         QVERIFY(find("watchtowerFix_breached_linkedin-3")->isVisible());
         QTest::qWait(100);
-        shot("glass-watchtower");
+        shot(QString(glass ? "glass-" : "opaque-") + "watchtower");
         noGlass();
     }
 
     // A tela do mockup GlassQuick: a busca "banco" com 4 resultados.
+    void mockupQuickScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
     void mockupQuickScene() {
+        QFETCH(bool, glass);
         QTemporaryDir dir;
-        useGlass(dir);
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
         open([](FakeDaemon &d) {
             mockupVault(d);
             auto item = [](const char *id, const char *title, const char *detail, const char *vault = "Pessoal") {
@@ -794,26 +840,39 @@ private slots:
                                              item("nubank-3", "Cartão Nubank", "Mastercard •••• 4821"),
                                              item("caixa-2", "Caixa — internet banking", "voce@exemplo.com")};
         }, true);
-        QTRY_VERIFY(m_theme->blur());
-        window()->resize(680, 363);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
+        if (glass)
+            resizeWindow(680, 363);
         type("banco");
         QTRY_COMPARE(find("quickList")->property("count").toInt(), 4);
         QTest::qWait(100);
-        shot("glass-quick");
+        shot(QString(glass ? "glass-" : "opaque-") + "quick");
         noGlass();
     }
 
     // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
+    void mockupMainScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
     void mockupMainScene() {
+        QFETCH(bool, glass);
         QTemporaryDir dir;
-        useGlass(dir);
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
         open(mockupVault);
-        QTRY_VERIFY(m_theme->blur());
-        window()->resize(1168, 720);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
+        resizeWindow(1168, 720);
         QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
         m_backend->selectItem("pessoal-0", "github-6");
         QTest::qWait(100);
-        shot("glass-main");
+        shot(QString(glass ? "glass-" : "opaque-") + "main");
         noGlass();
     }
 

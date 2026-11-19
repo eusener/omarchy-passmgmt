@@ -72,7 +72,7 @@ T.Button {
             color: control._primary ? Style.accent
                  : control.variant === "secondary" ? Style.veil(control.hovered ? 0.11 : 0.07)
                  : Style.veil(0.08)
-            gradient: control._primary ? primaryGradient : null
+            gradient: control._primary && Style.glass ? primaryGradient : null
             border.width: control.visualFocus ? 2 : control.variant === "secondary" ? 1 : 0
             border.color: control.visualFocus ? (control._primary ? Style.text : Style.accent) : Style.line
             Gradient {
@@ -80,7 +80,8 @@ T.Button {
                 GradientStop { position: 0; color: control.down ? Style.accent : Style.accentHi }
                 GradientStop { position: 1; color: Style.accent }
             }
-            layer.enabled: control._primary && control.enabled
+            // Brilho e degradê só no vidro; no recuo opaco, o botão é liso.
+            layer.enabled: control._primary && control.enabled && Style.glass
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 shadowColor: Style.accGlow
@@ -90,7 +91,7 @@ T.Button {
                 shadowHorizontalOffset: 0
             }
             Rectangle {
-                visible: control.variant === "secondary" || control._primary
+                visible: Style.glass && (control.variant === "secondary" || control._primary)
                 x: parent.radius * 0.6
                 y: 1
                 width: parent.width - 2 * x
