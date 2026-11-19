@@ -1,0 +1,23 @@
+import QtQuick
+import QtQuick.Layouts
+import "."
+
+// Dois ou três campos curtos numa linha; abaixo de `minItemWidth` por campo,
+// vira uma coluna. Os filhos dividem a largura pelo Layout.preferredWidth
+// deles (com Layout.fillWidth).
+GridLayout {
+    id: root
+    property int minItemWidth: 140
+    readonly property int count: {
+        let n = 0
+        for (let i = 0; i < children.length; i++)
+            if (children[i].visible) n++
+        return n
+    }
+    readonly property bool stacked: width > 0 && width < count * minItemWidth + (count - 1) * columnSpacing
+
+    columns: stacked ? 1 : Math.max(1, count)
+    columnSpacing: 12
+    rowSpacing: 10
+    Layout.fillWidth: true
+}
