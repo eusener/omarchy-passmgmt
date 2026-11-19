@@ -49,7 +49,7 @@ Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do ite
 
 O cofre trava quando a tela do Omarchy trava (`omarchy system lock`, `Super + Ctrl + L` ou o bloqueio por inatividade). O daemon percebe o bloqueio pelo Hyprland, sem configuração. Se o Hyprland não estiver disponível, Configurações mostra "travar com a tela: inativo".
 
-O pacote também traz um hook para o evento `lock` do Omarchy, que trava o cofre na hora em que a tela trava. O Omarchy ainda não dispara esse evento: a proposta está em _(link da proposta upstream)_. Para deixar o hook pronto, crie o link uma vez:
+O pacote também traz um hook para o evento `lock` do Omarchy, que trava o cofre na hora em que a tela trava. O Omarchy ainda não dispara esse evento; se um dia disparar, o hook passa a valer sem atualizar nada. Para deixá-lo pronto, crie o link uma vez:
 
 ```sh
 mkdir -p ~/.config/omarchy/hooks/lock.d

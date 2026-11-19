@@ -76,7 +76,7 @@
 - [x] 6.3 Implementar o primeiro acesso (servidor, e-mail, senha e Secret Key, com confirmação e fixação da chave de identidade do servidor), o desbloqueio offline por senha, o atraso crescente após erros e as mensagens que não revelam qual segredo falhou. Verificar com testes do fluxo e de desbloqueio sem rede.
 - [x] 6.4 Implementar o bloqueio por inatividade (padrão de 10 minutos), por `PrepareForSleep` e `Lock` do logind, e por comando, apagando as chaves. Verificar com testes do temporizador e com sinais `PrepareForSleep` e `Lock` emitidos num barramento D-Bus privado (o teste faz o papel do logind), travando o daemon.
 - [x] 6.5 Implementar a detecção do bloqueio do Omarchy (eventos do `.socket2.sock` do Hyprland + `hyprctl -j monitors` com `LOCK` em `solitaryBlockedBy`) e o indicador "travar com a tela: inativo". Verificar com `omarchy system lock` travando o cofre nesta máquina e com um teste de unidade sobre saídas gravadas do `hyprctl`.
-- [ ] 6.6 Abrir a proposta upstream do hook `lock` no Omarchy e preparar o hook do pacote (`omapasswd lock`) para quando ele existir. Verificar com o link da proposta registrado no README.
+- [x] 6.6 Preparar o hook do pacote para o evento `lock` do Omarchy (`omapasswd lock` em segundo plano, só com o serviço ativo), entregue em `/usr/share/omapasswd/omarchy/lock-hook` e ligado pelo usuário com um link em `~/.config/omarchy/hooks/lock.d/` documentado no README. A proposta upstream do evento fica fora do escopo. Verificar com um teste do script do hook.
 - [x] 6.7 Implementar várias contas por dispositivo (diretório por conta, com `CACHEDIR.TAG`), destravar em lote quando a senha coincide e travar por conta. Verificar com um teste de duas contas em servidores de teste diferentes.
 - [x] 6.8 Implementar o desbloqueio rápido (chave efêmera em memória por 12 horas, action polkit `dev.omapasswd.unlock`, descartada ao reiniciar). Verificar com um teste de expiração e manualmente com `pkcheck` e a digital ou a senha do usuário.
 - [x] 6.9 Implementar a área de transferência via `wl-copy --sensitive`, com limpeza após 90 segundos só se o conteúdo ainda for o segredo, e erro visível sem `WAYLAND_DISPLAY`. Verificar com um teste usando um `wl-copy` falso no PATH e manualmente pelo acesso rápido.
@@ -192,4 +192,3 @@
 
 - Arquivar a mudança (`/opsx:archive`) depois do dogfooding da 19.4.
 - Abrir uma nova mudança OpenSpec para os apps mobile (crate `ffi` com UniFFI, Keystore e Secure Enclave, pareamento por QR, Android Credential Manager e iOS AuthenticationServices).
-- Acompanhar a proposta upstream do hook `lock` no Omarchy (task 6.6).

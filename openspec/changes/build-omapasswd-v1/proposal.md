@@ -55,7 +55,7 @@ Nenhuma (projeto novo, sem specs existentes).
 
 - **Código novo**: núcleo Rust (criptografia, modelo do cofre, cliente de sync, importadores), daemon local, CLI, servidor Rust, app desktop Qt/QML, extensão WebExtension em TypeScript e empacotamento (PKGBUILD para Arch/Omarchy, imagem Docker + compose para o servidor).
 - **Dependências**: Rust stable (via mise; ainda não está instalado nesta máquina), Qt 6 (já disponível), PostgreSQL 16+, bibliotecas de ML-KEM/ML-DSA, Argon2id, XChaCha20-Poly1305 e libfido2.
-- **Omarchy**: o bloqueio de tela do Omarchy (`omarchy-system-lock`) não emite o sinal `Lock` do logind, então travar o cofre junto com a tela exige um gancho no Omarchy (proposto upstream) e um fallback documentado.
+- **Omarchy**: o bloqueio de tela do Omarchy (`omarchy-system-lock`) não emite o sinal `Lock` do logind, então o daemon detecta o bloqueio pelo Hyprland e o pacote deixa pronto um hook para um evento `lock` do Omarchy, que ainda não existe.
 - **Rede local**: a comparação entre dispositivos usa DNS-SD (avahi, já ativo no Omarchy) e a porta 47630/tcp. O ufw do Omarchy bloqueia conexões de entrada, então o usuário precisa liberar a porta para a rede local; o app mostra o comando e não altera o firewall.
 - **Sistema**: unidade systemd de usuário para o daemon, manifests de native messaging para cada navegador, socket do agente SSH em `$XDG_RUNTIME_DIR`, acesso ao NetworkManager via D-Bus e, para o iwd, um helper com privilégio via polkit.
 - **Serviços externos**: API Pwned Passwords do HIBP (só prefixos de hash).
