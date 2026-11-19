@@ -1,12 +1,12 @@
 import QtQuick
-import QtQuick.Effects
 import "."
 
-// Ponto de status com brilho da própria cor.
+// Ponto de status, na cor do estado.
 Item {
     id: root
     property color color: Style.ok
-    property bool glow: true
+    // Mantida por compatibilidade; o ponto não brilha mais.
+    property bool glow: false
     property int size: 8
     property real radius: size / 2
     implicitWidth: size
@@ -17,14 +17,5 @@ Item {
         anchors.fill: parent
         radius: root.radius
         color: root.color
-        layer.enabled: root.glow
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: dot.color
-            shadowBlur: 0.35
-            blurMax: 24
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: 0
-        }
     }
 }

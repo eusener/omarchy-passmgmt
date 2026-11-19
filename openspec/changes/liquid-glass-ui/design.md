@@ -58,7 +58,8 @@ O app passa a usar o estilo `Basic` do Qt Quick Controls, com um conjunto de com
 
 - `main.cpp` pede um formato de superfície com canal alfa, e `ApplicationWindow.color` fica `transparent`. Um `Rectangle` de fundo pinta `Style.tint` com a opacidade calculada (decisão 4). O Hyprland desfoca o que está atrás, sem regra de janela.
 - `GlassPanel.qml` envolve um `ShaderEffect` com `ui/shaders/glass.frag`, que vem do `pill.frag` do launcher sem a sombra externa. Ele desenha: degradê vertical de tinta, contorno de 1 px, linha de luz no topo que some nos cantos, brilho vindo de cima até a metade, borda especular com luz de cima à esquerda e granulado preso à tela. É usado no fundo da janela, na barra lateral, nos cartões, no cartão de desbloqueio e no cartão do acesso rápido.
-- Linhas da lista, botões, campos e etiquetas são `Rectangle`s com degradê e borda, porque o shader não compensa em elementos pequenos e numerosos. Brilhos como o do avatar ativo, o do código 2FA e os pontos de status usam `MultiEffect` (`QtQuick.Effects`, já no `qt6-declarative`).
+- Linhas da lista, botões, campos e etiquetas são `Rectangle`s com degradê e borda, porque o shader não compensa em elementos pequenos e numerosos.
+- Sem brilhos coloridos: os halos dos mockups (avatar ativo, botão principal, ícone do desbloqueio, pontos de status) foram removidos a pedido do usuário. Ficam só as sombras pretas de menus, diálogos e do cartão de desbloqueio (`RectangularShadow` e `MultiEffect`).
 - *Alternativa*: desfocar dentro do app com `ShaderEffectSource`. Descartada porque não enxerga o que está fora da janela e custa caro.
 
 ### 4. Opacidade mínima calculada, não fixa

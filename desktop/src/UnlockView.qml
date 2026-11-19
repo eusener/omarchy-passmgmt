@@ -77,15 +77,6 @@ Item {
                         GradientStop { position: 0; color: Style.accentHi }
                         GradientStop { position: 1; color: Style.accent }
                     }
-                    layer.enabled: Style.glass
-                    layer.effect: MultiEffect {
-                        shadowEnabled: true
-                        shadowColor: Style.accGlow
-                        shadowBlur: 1
-                        blurMax: 30
-                        shadowVerticalOffset: 10
-                        shadowHorizontalOffset: 0
-                    }
                     Icon { anchors.centerIn: parent; name: "lock"; size: 28; color: Style.accentFg }
                 }
 

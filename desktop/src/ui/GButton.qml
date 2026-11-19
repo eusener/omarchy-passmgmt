@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import "."
@@ -80,16 +79,7 @@ T.Button {
                 GradientStop { position: 0; color: control.down ? Style.accent : Style.accentHi }
                 GradientStop { position: 1; color: Style.accent }
             }
-            // Brilho e degradê só no vidro; no recuo opaco, o botão é liso.
-            layer.enabled: control._primary && control.enabled && Style.glass
-            layer.effect: MultiEffect {
-                shadowEnabled: true
-                shadowColor: Style.accGlow
-                shadowBlur: control.large ? 0.9 : 0.6
-                blurMax: 32
-                shadowVerticalOffset: control.large ? 8 : 6
-                shadowHorizontalOffset: 0
-            }
+            // Degradê só no vidro; no recuo opaco, o botão é liso.
             Rectangle {
                 visible: Style.glass && (control.variant === "secondary" || control._primary)
                 x: parent.radius * 0.6
