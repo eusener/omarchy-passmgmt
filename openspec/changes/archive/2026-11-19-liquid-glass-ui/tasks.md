@@ -57,7 +57,7 @@
 - [x] 8.1 Integrar o `layer-shell-qt` ao build e ao `main.cpp`: no Wayland, `--quick` e `--prompt` viram superfície layer-shell (namespace `omapasswd`, overlay, topo, abaixo da barra), com `OMAPASSWD_NO_PANEL=1` para a janela comum. Verificar ao vivo no Hyprland com `hyprctl layers` que a superfície fica centrada logo abaixo da `omarchy-bar`.
 - [x] 8.2 Main em modo painel: cartão com o raio do Hyprland e borda de 2 px, descida e subida animadas, `finish()` no lugar de `Qt.quit()`, altura acompanhando o conteúdo; pedido de destravar num cartão só com Negar ao lado de Destravar; sem ícones com fundo. Verificar com as cenas `promptPanelScene` e `quickPanelScene` em `gui_tests` e com a captura ao vivo do acesso rápido.
 - [x] 8.3 Pacote e documentação: `layer-shell-qt` em `depends`, a regra do Hyprland em `/usr/share/omapasswd/hypr/omapasswd.lua` e o README explicando o painel e a regra. Verificar com `makepkg -f` e `pacman -Qlp`.
-- [ ] 8.4 Verificar com o usuário, no Omarchy real e com a regra de blur aplicada, o acesso rápido e um pedido de destravar vindo da extensão.
+- [ ] 8.4 Verificar com o usuário, no Omarchy real e com a regra de blur aplicada, o acesso rápido e um pedido de destravar vindo da extensão. (Deixada de lado a pedido do usuário em 2026-11-19, no arquivamento.)
 
 ## Workflow follow-up
 
