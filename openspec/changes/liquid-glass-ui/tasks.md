@@ -49,7 +49,7 @@
 ## 7. Verificação integrada
 
 - [x] 7.1 Rodar `just check` (Rust, desktop e extensão) e verificar que tudo passa.
-- [ ] 7.2 Verificar no Omarchy real, com o pacote instalado: trocar o tema com o app aberto (roxo, outro escuro e um claro), desligar e religar o blur do Hyprland e trocar o papel de parede por um claro. Conferir o recuo opaco e a legibilidade em cada caso, e guardar as capturas em `docs/mockups/liquid-glass/real/`.
+- [x] 7.2 Verificar no Omarchy real, com o pacote instalado: trocar o tema com o app aberto (roxo, outro escuro e um claro), desligar e religar o blur do Hyprland e trocar o papel de parede por um claro. Conferir o recuo opaco e a legibilidade em cada caso, e guardar as capturas em `docs/mockups/liquid-glass/real/`.
 - [x] 7.3 Atualizar as capturas do README com `OMAPASSWD_GRAB` e documentar a preferência "Transparência" e a dependência do blur do Hyprland. Verificar que as imagens do README mostram o visual novo.
 
 ## 8. Painéis que descem da barra
