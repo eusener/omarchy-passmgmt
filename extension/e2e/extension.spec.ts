@@ -410,6 +410,10 @@ test("popup: locked vault offers unlocking, then lists the site's logins", async
     const popup = await env.context.newPage();
     await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
     await expect(popup.locator("#state")).toContainText("locked");
+    // Nome e versão instalada no cabeçalho.
+    const version = JSON.parse(readFileSync(resolve(__dirname, "../package.json"), "utf8")).version;
+    await expect(popup.locator(".brand")).toContainText("Omapasswd");
+    await expect(popup.locator("#version")).toHaveText(`v${version}`);
     await popup.setViewportSize({ width: 340, height: 220 });
     await shot(popup, "popup-locked");
     await popup.locator("#state button").click();

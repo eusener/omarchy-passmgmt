@@ -107,6 +107,9 @@ async function render(): Promise<void> {
   draw();
 }
 
+// A versão instalada, ao lado do nome (ajuda a conferir se a extensão foi atualizada).
+$("version").textContent = `v${browser.runtime.getManifest().version}`;
+
 $("lock").onclick = async () => {
   await browser.runtime.sendMessage({ type: "lock" });
   void render();
