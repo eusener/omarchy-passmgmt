@@ -45,9 +45,11 @@ async function start(state: Record<string, unknown> = {}): Promise<Env> {
   const context = await (await import("@playwright/test")).chromium.launchPersistentContext(profile, {
     executablePath: CHROMIUM,
     headless: true,
-    locale: "en-US",
+    // Os testes conferem os textos em inglês; OMAPASSWD_E2E_LOCALE=pt-BR serve aos prints do README.
+    locale: process.env.OMAPASSWD_E2E_LOCALE ?? "en-US",
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
-    env: { ...process.env, LANGUAGE: "en_US", LANG: "en_US.UTF-8", OMAPASSWD_FAKE_DIR: dir } as Record<string, string>,
+    env: { ...process.env, LANGUAGE: (process.env.OMAPASSWD_E2E_LOCALE ?? "en-US").replace("-", "_"),
+           LANG: `${(process.env.OMAPASSWD_E2E_LOCALE ?? "en-US").replace("-", "_")}.UTF-8`, OMAPASSWD_FAKE_DIR: dir } as Record<string, string>,
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   // Sites are served by the test, under their real-looking HTTPS addresses.
