@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>omapasswd — desbloqueio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.85}
+button{font:inherit;color:inherit;cursor:pointer}
+.kbd{font-family:'JetBrains Mono',monospace;font-size:11px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);color:var(--muted)}
+</style>
+</helmet>
+<div style="--side: {{c.side}}; --detail: {{c.detail}}; --raised: {{c.raised}}; --border: {{c.border}}; --text: {{c.text}}; --muted: {{c.muted}}; --accent: {{c.accent}}; --accent-fg: {{c.accentFg}}; --r: {{r}}px; width: 100%; min-height: 760px; box-sizing: border-box; padding: 48px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--side); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px;">
+
+<div style="width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 36px 32px 28px; border-radius: calc(var(--r) + 6px); background: var(--detail); border: 1px solid var(--border);">
+<div style="width: 56px; height: 56px; border-radius: calc(var(--r) + 6px); background: var(--accent); color: var(--accent-fg); display: flex; align-items: center; justify-content: center;">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.015em;">Cofre travado</h1>
+<p style="margin: 0; color: var(--muted);">Digite sua senha mestra para continuar.</p>
+</div>
+
+<button style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--border); background: var(--raised); text-align: start;">
+<span style="width: 32px; height: 32px; border-radius: 16px; background: {{c.av2}}; color: {{c.avFg}}; display: flex; align-items: center; justify-content: center; font-weight: 700;">V</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+<span style="font-weight: 500;">voce@exemplo.com</span>
+<span style="font-size: 12px; color: var(--muted);">cofre.exemplo.com</span>
+</span>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"></path></svg>
+</button>
+
+<div style="width: 100%; display: flex; flex-direction: column; gap: 8px;">
+<label for="pw" style="font-size: 12px; color: var(--muted);">Senha mestra</label>
+<div style="display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: var(--r); background: var(--raised); border: 2px solid var(--accent);">
+<input id="pw" type="password" value="senha-de-exemplo" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; outline: none; letter-spacing: 0.1em;">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+</div>
+</div>
+
+<button style="width: 100%; height: 42px; border: 0; border-radius: var(--r); background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 10px;">Destravar <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; opacity: .7;">Enter</span></button>
+
+<div style="width: 100%; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px;">
+<span style="flex: 1; height: 1px; background: var(--border);"></span>ou<span style="flex: 1; height: 1px; background: var(--border);"></span>
+</div>
+<button style="width: 100%; height: 40px; border-radius: var(--r); border: 1px solid var(--border); background: transparent; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500;">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"></circle><path d="m10.7 12.3 9.3-9.3M16 7l3 3M19 4l2 2"></path></svg>
+Usar chave de segurança
+</button>
+</div>
+
+<div style="display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 12px; flex-wrap: wrap; justify-content: center;">
+<span><span class="kbd">?</span> atalhos</span>
+<span><span class="kbd">Q</span> sair</span>
+<a href="#" style="color: var(--muted);">Esqueci a senha mestra</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["roxo (tema atual)","tokyo night","claro"],"default":"roxo (tema atual)"},"arredondamento":{"editor":"range","min":0,"max":14,"step":1,"unit":"px","default":6},"$preview":{"width":1280,"height":760}}'>
+var PALETTES = {
+  'roxo (tema atual)': { side:'#130114', detail:'#1c071e', raised:'#29122a', border:'#4a2f4c', text:'#eee8f8', muted:'#a99fb6', accent:'#a4a7ff', accentFg:'#130114', av2:'#6fe5b6', avFg:'#130114' },
+  'tokyo night': { side:'#16161e', detail:'#1f2335', raised:'#292e42', border:'#343a55', text:'#c0caf5', muted:'#8f98c4', accent:'#7aa2f7', accentFg:'#16161e', av2:'#9ece6a', avFg:'#16161e' },
+  'claro': { side:'#ececf0', detail:'#ffffff', raised:'#f7f7f9', border:'#dcdce2', text:'#1b1b22', muted:'#5c5c69', accent:'#3d4fd1', accentFg:'#ffffff', av2:'#1f7a5a', avFg:'#ffffff' }
+};
+class Component extends DCLogic {
+  renderVals() {
+    return { c: PALETTES[this.props.tema] || PALETTES['roxo (tema atual)'], r: this.props.arredondamento ?? 6 };
+  }
+}
+</script>
+</body>
+</html>

@@ -67,7 +67,7 @@
 - [x] 5A.2 Implementar o canal autenticado (handshake X25519 + ML-KEM-768 com transcript assinado pelas chaves de dispositivo, AEAD) e o protocolo de troca de cabeças e entradas intermediárias. Verificar com testes de par legítimo, de dispositivo revogado (recusado) e de dispositivo de outra conta (recusado).
 - [x] 5A.3 Disparar a comparação ao descobrir um par, depois de sync (no máximo a cada 15 minutos por par), sob demanda e no fim do pareamento por QR. Verificar com dois daemons no loopback, comparando sozinhos depois de um sync.
 - [ ] 5A.4 Detectar o bloqueio pelo firewall (anúncio visto sem par alcançável, ou `ufw status` legível) e mostrar o comando `ufw` exato, sem alterar o firewall, além da opção de desativar a comparação. Verificar nesta máquina com o ufw ativo: a mensagem aparece, e depois de aplicar a regra a comparação entre desktop e notebook acontece.
-- [ ] 5A.5 Mostrar em "Integridade" a data da última comparação por cofre, o alerta de fork com a prova e o aviso de detecção indisponível para contas com um só dispositivo, e documentar a comparação em `docs/sync.md`. Verificar pelo harness com estados simulados (consistente, fork, nunca comparado, um só dispositivo).
+- [x] 5A.5 Mostrar em "Integridade" a data da última comparação por cofre, o alerta de fork com a prova e o aviso de detecção indisponível para contas com um só dispositivo, e documentar a comparação em `docs/sync.md`. Verificar pelo harness com estados simulados (consistente, fork, nunca comparado, um só dispositivo).
 
 ## 6. Daemon local e sessão (vault-unlock)
 
@@ -75,10 +75,10 @@
 - [x] 6.2 Aplicar a proteção de memória: `PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0` (e `LimitCORE=0` na unit) e aviso de swap em disco. Verificar com `kill -ABRT` no daemon sem novo core dump em `coredumpctl list` (um `SIGSEGV` mandado por `kill` é engolido pelo tratador de estouro de pilha do Rust), e com a leitura de `/proc/<pid>/mem` pelo mesmo usuário sendo negada.
 - [x] 6.3 Implementar o primeiro acesso (servidor, e-mail, senha e Secret Key, com confirmação e fixação da chave de identidade do servidor), o desbloqueio offline por senha, o atraso crescente após erros e as mensagens que não revelam qual segredo falhou. Verificar com testes do fluxo e de desbloqueio sem rede.
 - [x] 6.4 Implementar o bloqueio por inatividade (padrão de 10 minutos), por `PrepareForSleep` e `Lock` do logind, e por comando, apagando as chaves. Verificar com testes do temporizador e com sinais `PrepareForSleep` e `Lock` emitidos num barramento D-Bus privado (o teste faz o papel do logind), travando o daemon.
-- [ ] 6.5 Implementar a detecção do bloqueio do Omarchy (eventos do `.socket2.sock` do Hyprland + `hyprctl -j monitors` com `LOCK` em `solitaryBlockedBy`) e o indicador "travar com a tela: inativo". Verificar com `omarchy system lock` travando o cofre nesta máquina e com um teste de unidade sobre saídas gravadas do `hyprctl`.
-- [ ] 6.6 Abrir a proposta upstream do hook `lock` no Omarchy e preparar o hook do pacote (`omapasswd lock`) para quando ele existir. Verificar com o link da proposta registrado no README.
+- [x] 6.5 Implementar a detecção do bloqueio do Omarchy (eventos do `.socket2.sock` do Hyprland + `hyprctl -j monitors` com `LOCK` em `solitaryBlockedBy`) e o indicador "travar com a tela: inativo". Verificar com `omarchy system lock` travando o cofre nesta máquina e com um teste de unidade sobre saídas gravadas do `hyprctl`.
+- [x] 6.6 Preparar o hook do pacote para o evento `lock` do Omarchy (`omapasswd lock` em segundo plano, só com o serviço ativo), entregue em `/usr/share/omapasswd/omarchy/lock-hook` e ligado pelo usuário com um link em `~/.config/omarchy/hooks/lock.d/` documentado no README. A proposta upstream do evento fica fora do escopo. Verificar com um teste do script do hook.
 - [x] 6.7 Implementar várias contas por dispositivo (diretório por conta, com `CACHEDIR.TAG`), destravar em lote quando a senha coincide e travar por conta. Verificar com um teste de duas contas em servidores de teste diferentes.
-- [ ] 6.8 Implementar o desbloqueio rápido (chave efêmera em memória por 12 horas, action polkit `dev.omapasswd.unlock`, descartada ao reiniciar). Verificar com um teste de expiração e manualmente com `pkcheck` e a digital ou a senha do usuário.
+- [x] 6.8 Implementar o desbloqueio rápido (chave efêmera em memória por 12 horas, action polkit `dev.omapasswd.unlock`, descartada ao reiniciar). Verificar com um teste de expiração e manualmente com `pkcheck` e a digital ou a senha do usuário.
 - [x] 6.9 Implementar a área de transferência via `wl-copy --sensitive`, com limpeza após 90 segundos só se o conteúdo ainda for o segredo, e erro visível sem `WAYLAND_DISPLAY`. Verificar com um teste usando um `wl-copy` falso no PATH e manualmente pelo acesso rápido.
 - [x] 6.10 Implementar o mecanismo de prompts (GUI aberta ou `systemd-run --user --collect omapasswd-gui --prompt <id>`) e o fluxo de eventos para os clientes. Verificar com um teste usando um cliente de prompt falso e com um teste de que reiniciar o daemon não fecha a janela do prompt.
 - [x] 6.11 Criar a unit systemd de usuário com ativação por socket. Verificar com `systemctl --user start omapasswd.socket` e uma conexão que inicia o daemon.
@@ -111,7 +111,7 @@
 
 - [x] 9.1 Escrever `pkgbuild/PKGBUILD`, que compila o workspace Rust, o desktop e a extensão e instala os binários, o `.desktop`, o ícone, as units systemd, as actions polkit (unlock e wifi-helper) e os manifests de native messaging (Chromium, Chrome, Brave e Firefox). Verificar com `namcap` e `makepkg -f`.
 - [x] 9.2 Criar `bin/install` (`makepkg -fsi`) e o hook que ativa `omapasswd.socket` para o usuário. Verificar que, depois do `bin/install`, o app aparece no lançador (Super + Space) e `omapasswd status` responde.
-- [ ] 9.3 Configurar o repositório pacman próprio (CI que gera o pacote e o banco assinados com GPG nas releases do GitHub) e documentar a linha do `pacman.conf`. Verificar instalando a partir do repositório numa VM ou contêiner Arch limpo.
+- [ ] 9.3 Configurar o repositório pacman próprio (CI que gera o pacote e o banco assinados com GPG nas releases do GitHub) e documentar a linha do `pacman.conf`. Na mesma release, publicar o `.xpi` da extensão assinado no AMO (canal unlisted) e o `updates.json` que o `update_url` do Firefox consulta. Verificar instalando a partir do repositório numa VM ou contêiner Arch limpo, instalando o `.xpi` assinado num perfil limpo do Firefox e confirmando que ele encontra uma versão nova pelo `update_url`.
 
 ## 10. Cofres compartilhados (vault-sharing)
 
@@ -124,7 +124,7 @@
 
 - [x] 11.1 Implementar o TOTP (RFC 6238, SHA-1, SHA-256 e SHA-512, de 6 a 8 dígitos, período configurável) e o parser de `otpauth://`. Verificar com os vetores de teste da RFC 6238.
 - [x] 11.2 Implementar os códigos de recuperação com a marcação de usados. Verificar com testes do modelo.
-- [ ] 11.3 Implementar a leitura de QR da tela (`grim` + `slurp` + `rqrr`) e de arquivo de imagem, com erro claro quando faltar ferramenta. Verificar com um teste de decodificação de imagem fixa e manualmente pela GUI.
+- [x] 11.3 Implementar a leitura de QR da tela (`grim` + `slurp` + `rqrr`) e de arquivo de imagem, com erro claro quando faltar ferramenta. Verificar com um teste de decodificação de imagem fixa e manualmente pela GUI.
 - [x] 11.4 Implementar o alerta de desvio de relógio maior que 30 segundos, a partir do cabeçalho `Date` do servidor. Verificar com um teste que usa um relógio injetado.
 - [x] 11.5 Exibir na GUI o código com o indicador de tempo e o comando `omapasswd totp`. Verificar pelo harness e com um teste do CLI.
 
@@ -136,21 +136,21 @@
 
 ## 13. Extensão de navegador (browser-extension)
 
-- [ ] 13.1 Implementar `omapasswd native-host` (conexão de papel `native-host`) e a porta `connectNative`, com os estados "app ausente", "navegador em Flatpak" e "cofre travado". Verificar com um teste do relé e carregando a extensão no Chromium e no Firefox.
+- [x] 13.1 Implementar `omapasswd native-host` (conexão de papel `native-host`) e a porta `connectNative`, com os estados "app ausente", "navegador em Flatpak" e "cofre travado". Verificar com um teste do relé e carregando a extensão no Chromium e no Firefox.
 - [x] 13.2 Implementar no daemon a correspondência por eTLD+1 com a PSL embutida, o host exato por item e por padrão para cartão e TOTP, e o HTTP só com "permitir HTTP". Verificar com testes unitários de `github.com`, `github.com.login-seguro.example`, iframe de outra origem e `http://192.168.0.1` com e sem a opção.
 - [x] 13.3 Implementar a detecção de campos de login, cadastro, troca de senha, cartão, identidade e 2FA. Verificar com testes vitest sobre páginas de exemplo (fixtures HTML).
 - [x] 13.4 Implementar o menu inline (iframe da extensão no top layer via `popover`) com checagem de visibilidade do campo e do menu, e o atalho Ctrl+Shift+L. Verificar com testes Playwright no Chromium, incluindo páginas de ataque com o menu transparente, encoberto por um banner e com o campo de opacidade zero, em que nada é preenchido.
 - [x] 13.5 Implementar a confirmação extra, em janela da extensão, para cartão e TOTP. Verificar com um teste Playwright em que o clique na página sozinho não preenche o cartão.
 - [x] 13.6 Implementar salvar login novo, "Nunca para este site" e atualizar senha alterada (guardando a anterior no histórico). Verificar com testes Playwright de cadastro e de troca de senha.
 - [x] 13.7 Implementar a senha gerada em campos de nova senha (com rascunho) e o preenchimento de cartão, identidade e TOTP. Verificar com testes Playwright.
-- [ ] 13.8 Fazer o popup (busca da origem atual, copiar, travar, status) seguindo o visual do app, configurar `update_url` do Firefox e documentar a instalação e a atualização no README. Verificar seguindo a documentação num perfil limpo de cada navegador.
+- [x] 13.8 Fazer o popup (busca da origem atual, copiar, travar, status) seguindo o visual do app, configurar `update_url` do Firefox e documentar a instalação e a atualização no README. Verificar seguindo a documentação num perfil limpo de cada navegador.
 
 ## 14. Provedor de passkeys (passkey-provider)
 
 - [x] 14.1 Implementar no `core` a criação de credencial (P-256 e Ed25519), `authenticatorData` (UP, BE e BS, contador 0, AAGUID), atestação `none` em CBOR e a asserção, com UV só para desbloqueio completo há menos de 5 minutos. Verificar com testes que validam a saída com `webauthn-rs` como RP e com um teste de UV com relógio injetado.
 - [x] 14.2 Implementar o shim no MAIN world, a validação do RP ID contra a origem e a PSL no background, `crossOrigin`/`topOrigin` e a Permissions Policy em iframes. Verificar com testes que recusam RP ID de outro domínio, RP ID `com.br` e iframe sem permissão.
 - [x] 14.3 Implementar a confirmação na própria aba (top layer, com checagem de visibilidade), a reverificação quando o site exige UV, a opção "Usar outro dispositivo" e as passkeys no menu inline. Verificar com testes Playwright contra uma página RP local: cadastro, login, fallback sem `NotAllowedError` e reverificação.
-- [ ] 14.4 Verificar manualmente o cadastro e o login com passkey em pelo menos dois sites reais (por exemplo, github.com e webauthn.io) e registrar o resultado no README.
+- [x] 14.4 Verificar manualmente o cadastro e o login com passkey em pelo menos dois sites reais (por exemplo, github.com e webauthn.io) e registrar o resultado no README.
 
 ## 15. Agente SSH (ssh-agent)
 
@@ -192,4 +192,3 @@
 
 - Arquivar a mudança (`/opsx:archive`) depois do dogfooding da 19.4.
 - Abrir uma nova mudança OpenSpec para os apps mobile (crate `ffi` com UniFFI, Keystore e Secure Enclave, pareamento por QR, Android Credential Manager e iOS AuthenticationServices).
-- Acompanhar a proposta upstream do hook `lock` no Omarchy (task 6.6).

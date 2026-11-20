@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 use support::PASSWORD;
 use support::native::Port;
 
+async fn connected(gui: &mut Client) -> bool {
+    gui.call("status", json!(null)).await.unwrap()["extension_connected"].as_bool().unwrap()
+}
+
 fn error_code(r: &Value) -> i64 {
     r["error"]["code"].as_i64().unwrap_or_else(|| panic!("esperava erro: {r}"))
 }
@@ -49,6 +53,30 @@ async fn relay_limits_the_extension_to_the_frame_origin() {
     .await
     .unwrap();
 
+    // Sem a extensão, não conectada; com a porta aberta, conectada mesmo sem
+    // nenhum pedido em andamento; fechada a porta, volta a não conectada.
+    assert!(!connected(&mut gui).await);
+    let idle = Port::open(socket.clone());
+    let mut ok = false;
+    for _ in 0..50 {
+        if connected(&mut gui).await {
+            ok = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(ok, "a porta aberta deveria contar como extensão conectada");
+    drop(idle);
+    let mut gone = false;
+    for _ in 0..50 {
+        if !connected(&mut gui).await {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(gone, "fechar a porta deveria desconectar");
+
     let mut port = Port::open(socket.clone());
 
     // Só os logins do site do frame, sem segredos.
@@ -77,6 +105,20 @@ async fn relay_limits_the_extension_to_the_frame_origin() {
     let r = port.call("suggest", json!({ "url": "https://loja.example/checkout", "kind": "card" })).await;
     assert_eq!(r["result"][0]["last4"], json!("1234"));
     assert!(r["result"][0].get("number").is_none());
+    // Validade guardada como MM/AAAA: mês e ano separados para a página.
+    let card = r["result"][0].clone();
+    let filled = port
+        .call(
+            "fill",
+            json!({ "url": "https://loja.example/checkout", "kind": "card",
+                               "vault_id": card["vault_id"], "item_id": card["id"] }),
+        )
+        .await;
+    assert_eq!(
+        (filled["result"]["values"]["exp_month"].as_str(), filled["result"]["values"]["exp_year"].as_str()),
+        (Some("08"), Some("2030")),
+        "{filled}"
+    );
     let r = port.call("suggest", json!({ "url": "http://loja.example/checkout", "kind": "card" })).await;
     assert_eq!(r["result"], json!([]));
 

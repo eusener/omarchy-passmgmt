@@ -4,7 +4,12 @@ CONFIG += c++17 release
 TARGET = omapasswd-gui
 TEMPLATE = app
 
+# A versão do app é a do VERSION na raiz do repositório.
+OMAPASSWD_VERSION = $$cat($$PWD/../VERSION)
+DEFINES += OMAPASSWD_VERSION=\\\"$$OMAPASSWD_VERSION\\\"
+
 HEADERS += \
+    src/appearance.h \
     src/backend.h \
     src/daemonclient.h \
     src/filepicker.h \
@@ -15,6 +20,7 @@ HEADERS += \
 
 SOURCES += \
     src/main.cpp \
+    src/appearance.cpp \
     src/backend.cpp \
     src/daemonclient.cpp \
     src/kitwriter.cpp \
@@ -23,3 +29,6 @@ SOURCES += \
     src/translator.cpp
 
 RESOURCES += src/resources.qrc
+
+# Acesso rápido e pedidos como superfície layer-shell (pacote layer-shell-qt).
+LIBS += -lLayerShellQtInterface

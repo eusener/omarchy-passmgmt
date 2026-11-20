@@ -25,8 +25,8 @@ const ITEMS = [
   { id: "visa", type: "card", title: "Visa", brand: "Visa", last4: "1234",
     values: { holder: "ANA SOUZA", number: "4111 1111 1111 1234", exp_month: "08", exp_year: "2030", cvv: "123" } },
   { id: "eu", type: "identity", title: "Ana Souza", username: "Ana Souza",
-    values: { full_name: "Ana Souza", document_number: "123.456.789-09", phone: "(11) 91234-5678", postal_code: "01310-100",
-              address_line1: "Av. Paulista, 1000", city: "São Paulo", state: "SP" } },
+    values: { full_name: "Ana Souza", cpf: "123.456.789-09", phone: "(11) 91234-5678", postal_code: "01310-100",
+              address_line1: "Av. Paulista", address_number: "1000", neighborhood: "Bela Vista", city: "São Paulo", state: "SP" } },
 ];
 
 async function start(state: Record<string, unknown> = {}): Promise<Env> {
@@ -45,9 +45,11 @@ async function start(state: Record<string, unknown> = {}): Promise<Env> {
   const context = await (await import("@playwright/test")).chromium.launchPersistentContext(profile, {
     executablePath: CHROMIUM,
     headless: true,
-    locale: "en-US",
+    // Os testes conferem os textos em inglês; OMAPASSWD_E2E_LOCALE=pt-BR serve aos prints do README.
+    locale: process.env.OMAPASSWD_E2E_LOCALE ?? "en-US",
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
-    env: { ...process.env, LANGUAGE: "en_US", LANG: "en_US.UTF-8", OMAPASSWD_FAKE_DIR: dir } as Record<string, string>,
+    env: { ...process.env, LANGUAGE: (process.env.OMAPASSWD_E2E_LOCALE ?? "en-US").replace("-", "_"),
+           LANG: `${(process.env.OMAPASSWD_E2E_LOCALE ?? "en-US").replace("-", "_")}.UTF-8`, OMAPASSWD_FAKE_DIR: dir } as Record<string, string>,
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   // Sites are served by the test, under their real-looking HTTPS addresses.
@@ -291,6 +293,9 @@ test("an address form is filled from an identity, without a confirmation window"
     await expect(page.locator('[name="nome"]')).toHaveValue("Ana Souza");
     await expect(page.locator('[name="cpf"]')).toHaveValue("123.456.789-09");
     await expect(page.locator('[name="cep"]')).toHaveValue("01310-100");
+    await expect(page.locator('[name="logradouro"]')).toHaveValue("Av. Paulista");
+    await expect(page.locator('[name="numero"]')).toHaveValue("1000");
+    await expect(page.locator('[name="bairro"]')).toHaveValue("Bela Vista");
     await expect(page.locator('[name="cidade"]')).toHaveValue("São Paulo");
     await expect(page.locator('[name="uf"]')).toHaveValue("SP");
     expect(calls(env, "fill")[0].params.kind).toBe("identity");
@@ -407,12 +412,73 @@ test("popup: locked vault offers unlocking, then lists the site's logins", async
     const popup = await env.context.newPage();
     await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
     await expect(popup.locator("#state")).toContainText("locked");
+    // Nome e versão instalada no cabeçalho.
+    const version = JSON.parse(readFileSync(resolve(__dirname, "../package.json"), "utf8")).version;
+    await expect(popup.locator(".brand")).toContainText("Omapasswd");
+    await expect(popup.locator("#version")).toHaveText(`v${version}`);
     await popup.setViewportSize({ width: 340, height: 220 });
     await shot(popup, "popup-locked");
     await popup.locator("#state button").click();
     await expect(popup.locator("#vault")).toBeVisible();
     await shot(popup, "popup");
     void page;
+  } finally {
+    await stop(env);
+  }
+});
+
+test("popup: searches the current site's logins, copies a password and locks", async () => {
+  const env = await start();
+  try {
+    const page = await open(env, "https://github.example/login");
+    const popup = await env.context.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    // The popup reads the active tab: the site goes back to the front, as when the toolbar popup opens over it.
+    await page.bringToFront();
+    await popup.reload();
+    await expect(popup.locator("#site")).toContainText("github.example");
+    await expect(popup.locator("#items .row")).toHaveCount(1);
+    await expect(popup.locator("#items .row .title")).toHaveText("GitHub");
+
+    // Search filters the site's logins; nothing matches, then the login comes back.
+    await popup.locator("#search").fill("zzz");
+    await expect(popup.locator("#items .row .title")).toHaveCount(0);
+    await popup.locator("#search").fill("ana");
+    await expect(popup.locator("#items .row .title")).toHaveText("GitHub");
+
+    // Copy goes through the host's fill for this site and item.
+    await popup.locator("#items .row button.copy").nth(1).click();
+    await expect(popup.locator("#copied")).not.toBeEmpty();
+    const fill = calls(env, "fill").at(-1)!;
+    expect(fill.params).toMatchObject({ url: "https://github.example/login", item_id: "gh" });
+    await popup.setViewportSize({ width: 340, height: 260 });
+    await shot(popup, "popup-site");
+
+    // Lock asks the host to lock and the popup shows the locked state.
+    await popup.locator("#lock").click();
+    await expect.poll(() => calls(env, "lock").length).toBe(1);
+    await expect(popup.locator("#state")).toContainText("locked");
+  } finally {
+    await stop(env);
+  }
+});
+
+test("popup: also lists the site's passkeys, with nothing to copy", async () => {
+  const env = await start({
+    items: [],
+    passkeys: [{ id: "pk1", rp_id: "github.example", user_name: "ana", credential_id: "c1" }],
+  });
+  try {
+    const page = await open(env, "https://github.example/login");
+    const popup = await env.context.newPage();
+    await popup.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await page.bringToFront();
+    await popup.reload();
+    await expect(popup.locator("#items .row .title")).toHaveText("github.example (ana)");
+    await expect(popup.locator("#items .row .tag")).toHaveText("Passkey");
+    await expect(popup.locator("#items .row button.copy")).toHaveCount(0);
+    await popup.setViewportSize({ width: 340, height: 220 });
+    await shot(popup, "popup-passkey");
   } finally {
     await stop(env);
   }
@@ -445,7 +511,8 @@ test("passkey: register and sign in on a relying party", async () => {
   try {
     const page = await open(env, "https://rp.example/rp");
     const reg: any = await registerWithPrompt(env, page);
-    expect(reg).toMatchObject({ ok: true, isPKC: true, attachment: "platform" });
+    // overridable: a page can replace the credential's methods, as GitHub's webauthn-json does.
+    expect(reg).toMatchObject({ ok: true, isPKC: true, attachment: "platform", overridable: true });
     expect(JSON.parse(reg.clientData)).toMatchObject({ type: "webauthn.create", origin: "https://rp.example", crossOrigin: false });
     await expect(page.locator("omapasswd-passkey")).toHaveCount(0);
     expect(calls(env, "passkey.create")[0].params).toMatchObject({ rp_id: "rp.example", url: "https://rp.example/rp" });
@@ -457,6 +524,7 @@ test("passkey: register and sign in on a relying party", async () => {
     await passkeyPrompt(page).locator("button.row").click();
     const a: any = await pending;
     expect(a.ok).toBe(true);
+    expect(a.overridable).toBe(true);
     expect(a.id).toBe(reg.id);
     expect(a.userHandle).toBe("usuario-1");
     expect(JSON.parse(a.clientData)).toMatchObject({ type: "webauthn.get", origin: "https://rp.example" });

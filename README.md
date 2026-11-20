@@ -9,6 +9,68 @@ agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 > Em desenvolvimento. O plano completo está em
 > `openspec/changes/build-omapasswd-v1/`.
 
+| | |
+|---|---|
+| ![Detalhe de um cartão, com a prévia desenhada, o número agrupado, validade, código de segurança, tipo e banco](docs/images/cartao.png) | ![Detalhe de uma identidade, com as seções Pessoal, Documentos (CPF, RG, CNH e passaporte) e Endereço](docs/images/identidade.png) |
+| **Cartão:** prévia, bandeira detectada pelo número e validade MM/AA | **Identidade:** CPF, RG, CNH e passaporte, com endereço brasileiro |
+| ![O acesso rápido descendo da barra, com a busca "banco" e os atalhos de copiar](docs/images/acesso-rapido.png) | ![A Watchtower, com senhas vazadas, reutilizadas, fracas e logins sem 2FA](docs/images/watchtower.png) |
+| **Acesso rápido:** desce da barra do Omarchy | **Watchtower:** vazadas, reutilizadas, fracas e sem 2FA |
+| ![A tela de desbloqueio com a senha mestra e o login do sistema](docs/images/desbloqueio.png) | ![O popup da extensão no Chromium, com o login do site e os botões de copiar](docs/images/extensao.png) |
+| **Desbloqueio:** senha mestra, chave de segurança ou digital | **Extensão:** logins, cartões, endereços e passkeys |
+
+Os prints usam dados fictícios e saem de `desktop/tools/readme-shot.sh`.
+
+## Instalação
+
+São duas partes: o **app**, em cada computador (Arch ou Omarchy, com Hyprland), e o **servidor** de sincronização, numa VPS ou no homelab. Os dados viajam e ficam no servidor só cifrados pelos seus dispositivos.
+
+### 1. Servidor
+
+Escolha um:
+
+- **Dokploy:** crie um serviço Compose com este repositório e o Compose Path `./deploy/compose.dokploy.yaml`, defina `DOMAIN` e `POSTGRES_PASSWORD` em Environment e ligue o domínio ao serviço `server`, porta 8080, com HTTPS. Passo a passo em [docs/self-hosting.md › Dokploy](docs/self-hosting.md#dokploy).
+- **Docker Compose com Caddy:** numa máquina com as portas 80 e 443 abertas:
+
+  ```sh
+  git clone https://github.com/eusener/omarchy-passmgmt.git omapasswd
+  cd omapasswd/deploy
+  cp .env.example .env && $EDITOR .env    # DOMAIN e POSTGRES_PASSWORD
+  docker compose up -d
+  ```
+
+Depois, crie o convite da sua conta:
+
+```sh
+docker compose exec server omapasswd-server admin invite create --ttl 7d --note "eu"
+```
+
+### 2. App desktop
+
+```sh
+git clone https://github.com/eusener/omarchy-passmgmt.git omapasswd
+cd omapasswd
+bin/install        # makepkg -fsi e ativa o omapasswd.socket na sessão
+```
+
+`bin/install` compila o pacote `omapasswd` (CLI, daemon, app, host da extensão, regras do polkit e serviço do systemd) e o instala com o pacman. Para atualizar, `git pull && bin/install`. Cada build sobe a versão sozinho (veja [Versões](#versões)).
+
+Abra o **Omapasswd** pelo lançador (`Super + Espaço`), escolha "Criar conta", informe o endereço do servidor, o convite e uma senha mestra, e confira a impressão digital do servidor com a que aparece em `omapasswd-server admin identity show`. **Imprima ou guarde o Emergency Kit:** ele tem a Secret Key, que, com a senha mestra, é a única forma de entrar num dispositivo novo ou abrir um backup.
+
+### 3. Integração com o Omarchy (opcional)
+
+- **Acesso rápido num atalho:** acrescente em `~/.config/hypr/bindings.lua`:
+
+  ```lua
+  o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
+  ```
+
+- **Vidro no painel que desce da barra:** a regra de blur da camada `omapasswd`, em [Acesso rápido](#acesso-rápido).
+- **Destravar com a digital:** `omarchy setup security fingerprint` e, no app, Configurações › Desbloqueio rápido.
+
+### 4. Extensão do navegador
+
+No Chromium, Chrome ou Brave, carregue `/usr/share/omapasswd/extension/chromium` em `chrome://extensions` (modo do desenvolvedor › Carregar sem compactação). Detalhes e Firefox em [Extensão de navegador › Instalar](#instalar).
+
 ## Estrutura
 
 | Caminho | O que é |
@@ -20,12 +82,16 @@ agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 | `crates/wifi-helper` | Helper privilegiado para perfis do iwd |
 | `desktop/` | App desktop Qt/QML |
 | `extension/` | Extensão para Chromium e Firefox |
-| `deploy/` | Docker Compose do servidor |
+| `deploy/` | Docker Compose do servidor (com Caddy, ou para o Dokploy) |
 | `docs/` | Modelo de ameaça, protocolo criptográfico, sync, auto-hospedagem |
 
 ## App desktop
 
-`omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue a cor de destaque e o arredondamento do tema do Omarchy, e o idioma escolhido em Configuração › Idioma, ao vivo.
+`omapasswd open` abre a janela principal (ou `omapasswd` no lançador, Super + Espaço). A janela segue as cores do tema do Omarchy (fundos, textos, destaque e modo claro ou escuro), o arredondamento do Hyprland e o idioma escolhido em Configuração › Idioma, tudo ao vivo.
+
+A janela é de vidro: translúcida, com o papel de parede e as janelas de trás desfocados pelo blur do Hyprland (`decoration:blur`, ligado no Omarchy). A opacidade sobe sozinha com papéis de parede claros, para o texto continuar legível. Sem Hyprland, com o blur desligado ou com "Transparência" desligada em Configurações › Aparência, a janela fica opaca, nas mesmas camadas do tema. A barra lateral filtra por favoritos e por categoria (logins, cartões, notas, identidades, redes Wi-Fi, chaves SSH), com a contagem de cada uma; o detalhe do item mostra a força da senha e o que a Watchtower achou nele.
+
+Cartões e identidades têm formulários próprios. O cartão mostra uma prévia desenhada, com a bandeira e os últimos dígitos (nunca o número inteiro), agrupa o número conforme a bandeira, que é detectada pelo número (Visa, Mastercard, Elo, Amex e Hipercard), e confere o Luhn. Também usa validade e "válido desde" MM/AA, código de segurança de 3 ou 4 dígitos, tipo e banco. A identidade tem as seções Pessoal, Documentos (CPF com dígito verificador, RG com órgão e UF, CNH com categoria e validade, passaporte) e Endereço (CEP, número, bairro e UF numa lista, sem consulta na rede). Os avisos de formato nunca impedem salvar. Documentos vencidos aparecem marcados.
 
 Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do item). O anexo é cifrado com a chave do cofre, sobe ao servidor no sync antes do item que o cita e é baixado pelos outros dispositivos e membros do cofre. "Salvar…" grava uma cópia decifrada (modo 0600) onde você escolher.
 
@@ -45,20 +111,35 @@ Qualquer item aceita anexos de até 50 MB ("Anexar arquivo…" na página do ite
 | `?` | Mostrar os atalhos |
 | `Q` | Sair (pergunta antes se houver edição não salva) |
 
+### Travar junto com a tela
+
+O cofre trava quando a tela do Omarchy trava (`omarchy system lock`, `Super + Ctrl + L` ou o bloqueio por inatividade). O daemon percebe o bloqueio pelo Hyprland, sem configuração. Se o Hyprland não estiver disponível, Configurações mostra "travar com a tela: inativo".
+
+O pacote também traz um hook para o evento `lock` do Omarchy, que trava o cofre na hora em que a tela trava. O Omarchy ainda não dispara esse evento; se um dia disparar, o hook passa a valer sem atualizar nada. Para deixá-lo pronto, crie o link uma vez:
+
+```sh
+mkdir -p ~/.config/omarchy/hooks/lock.d
+ln -s /usr/share/omapasswd/omarchy/lock-hook ~/.config/omarchy/hooks/lock.d/omapasswd
+```
+
+O hook não atrasa o bloqueio da tela e não inicia o serviço só para travar. Para desligar, apague o link.
+
 ### Acesso rápido
 
-`omapasswd quick` abre uma busca flutuante: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). A janela fecha logo depois de copiar; com o cofre travado, ela pede o desbloqueio primeiro. Ela tem o app id `omapasswd-quick`, separado da janela principal, para receber regras próprias.
+`omapasswd quick` abre a busca num painel que desce da barra do Omarchy: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). O painel sobe de volta depois de copiar, com `Esc` ou ao clicar fora; com o cofre travado, ele pede o desbloqueio primeiro. Os pedidos de outros programas (destravar para a extensão ou o terminal, aprovar um terminal, uma assinatura SSH ou uma passkey) descem da barra do mesmo jeito.
 
-Para abri-la com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
+O painel é uma superfície layer-shell (pacote `layer-shell-qt`) com o namespace `omapasswd`. Para ele ter o blur do vidro, como o menu e o dock, acrescente em `~/.config/hypr/looknfeel.lua` a regra que o pacote instala em `/usr/share/omapasswd/hypr/omapasswd.lua`:
+
+```lua
+hl.layer_rule({ match = { namespace = "^omapasswd$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })
+```
+
+Sem a regra, o painel fica com a tinta mais forte, quase opaco. Fora do Wayland, ou com `OMAPASSWD_NO_PANEL=1`, ele abre como janela comum, com o app id `omapasswd-quick`.
+
+Para abrir a busca com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
-```
-
-E, para ela flutuar no centro e ficar fora de compartilhamentos de tela, em `~/.config/hypr/looknfeel.lua`:
-
-```lua
-o.window("^omapasswd-quick$", { float = true, center = true, size = { 640, 420 }, no_screen_share = true })
 ```
 
 ## Terminal
@@ -83,7 +164,7 @@ O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segr
 | `omapasswd generate [--length N] [--no-symbols] [--words N] [--pin N]` | Gera senha, frase-senha ou PIN |
 | `omapasswd run [--env-file .env] [--env NOME=opw://…] -- comando` | Executa com segredos em variáveis de ambiente, escondidos na saída |
 | `omapasswd skill install` | Instala a skill para agentes de código |
-| `omapasswd open` / `quick` | Abre a janela principal ou a busca flutuante |
+| `omapasswd open` / `quick` | Abre a janela principal ou a busca que desce da barra |
 
 Senhas nunca entram por argumento (elas ficariam no histórico do shell): use `--password-stdin`, o prompt ou `--generate-password`.
 
@@ -167,6 +248,8 @@ Quando um site pede para criar uma passkey, a extensão pergunta, na própria ab
 - O RP ID tem de ser o host do site ou um domínio registrável dele, nunca um sufixo público como `com.br`. Num iframe, a página precisa permitir `publickey-credentials-get`/`create`.
 - A verificação do usuário (UV) só é informada ao site até 5 minutos depois de um desbloqueio completo (senha, chave FIDO2 ou autenticação do sistema). Se o site exigir UV depois disso, o omapasswd pede a autenticação do sistema antes de assinar.
 
+**Testado em sites reais** (Chromium, novembro de 2026): cadastro e login com passkey funcionam em [webauthn.io](https://webauthn.io) e em [github.com](https://github.com). O GitHub sobrescreve os métodos da credencial (`toJSON`), o que o omapasswd passou a permitir depois desse teste.
+
 ### Instalar
 
 O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox e copia a extensão para `/usr/share/omapasswd/extension/`.
@@ -207,9 +290,22 @@ npm run test:e2e   # Chromium do sistema com um host nativo falso (Playwright)
 
 - `just check`: formatação, clippy e todos os testes (Rust, desktop e extensão). Os testes do daemon e do servidor usam o PostgreSQL de teste em `127.0.0.1:55432` (ou `TEST_DATABASE_URL`). Eles incluem a suíte de servidor adversário (`crates/omapasswd/tests/adversarial.rs`) e a conferência do `pg_dump` sem texto em claro (`security_review.rs`).
 - `tests/e2e.sh`: sobe o `deploy/compose.yaml` num projeto à parte (portas 18080 e 18443) e roda dois clientes e uma segunda conta contra ele. Cobre convite, pareamento por QR, sync em segundo plano, conflito offline, compartilhamento, remoção de membro, revogação e o TLS com X25519MLKEM768. No fim, derruba tudo, inclusive os volumes.
+- `tests/e2e-dokploy.sh`: o mesmo, com o `deploy/compose.dokploy.yaml` atrás de um Traefik chamado `dokploy-traefik`, com as labels que o Dokploy injeta (porta 19443).
 - Opcionais, com rede: `cargo test -p omapasswd-core -- --ignored real_api interop` (API de senhas vazadas e TLS híbrido com a Cloudflare).
 
 O resultado da revisão de segurança está em `docs/threat-model.md`.
+
+## Versões
+
+A versão mora no arquivo `VERSION` e segue o versionamento semântico. Cada build do pacote (`makepkg` ou `bin/install`) roda `bin/version-bump`, que olha os commits desde a última tag `vX.Y.Z`:
+
+| Commit | Sobe |
+|---|---|
+| `tipo!: ...` no título, ou `BREAKING CHANGE:` no corpo | major (1.4.2 → 2.0.0) |
+| `feat: ...` ou `feat(escopo): ...` | minor (1.4.2 → 1.5.0) |
+| qualquer outro (`fix:`, `docs:`, `chore:`...) | patch (1.4.2 → 1.4.3) |
+
+Sem commits novos, a versão fica. A versão nova vai para o `Cargo.toml`, o `Cargo.lock`, a extensão e o `PKGBUILD`, num commit `chore(release): X.Y.Z` com a tag `vX.Y.Z`; outras mudanças em andamento ficam fora dele. `bin/version-bump --dry-run` mostra a próxima versão sem gravar, e `OMAPASSWD_NO_BUMP=1 makepkg -f` refaz o pacote sem subir.
 
 ## Licença
 

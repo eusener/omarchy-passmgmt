@@ -91,7 +91,7 @@ Um dispositivo novo que encontra buracos no log verifica pelo checkpoint:
 - mesma sequência com hash diferente é fork;
 - sequências diferentes exigem as entradas intermediárias, e se elas não estendem a cabeça menor também é fork.
 
-O fork congela o cofre e guarda as duas cabeças assinadas como prova, que o servidor não tem como negar.
+O fork congela o cofre e guarda as duas cabeças assinadas como prova, que o servidor não tem como negar. A tela "Integridade" mostra o alerta e, em "Mostrar prova", as duas cabeças em JSON (cofre, log, sequência, hash, data e assinatura), para enviar a quem administra o servidor. Para cada cofre ela mostra também a data da última comparação ou "nunca comparado".
 
 **Limites:**
 - A detecção não é contínua. Ela acontece quando dois dispositivos comparam, e o app sugere uma conferência depois de 30 dias sem comparação.

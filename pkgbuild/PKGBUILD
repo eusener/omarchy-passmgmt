@@ -6,7 +6,8 @@
 # O Rust (cargo, pelo rustup) e o Node (npm) não estão em makedepends: no
 # Omarchy eles costumam vir do rustup e do mise, fora do pacman, e listá-los
 # faria o makepkg exigir pacotes duplicados. O prepare() confere os dois.
-# O Qt de compilação já está em depends, por isso makedepends fica vazio.
+# O Qt de compilação já está em depends; makedepends só traz o qsb, que
+# compila os shaders do app desktop.
 #
 # O namcap acusa o uso de $startdir: é proposital, o pacote compila a árvore
 # do repositório onde o PKGBUILD mora, sem tarball. Também diz que
@@ -16,7 +17,7 @@
 # também aparece assim: o daemon a carrega só quando uma chave de segurança é usada.
 
 pkgname=omapasswd
-pkgver=0.1.0
+pkgver=0.6.2
 pkgrel=1
 pkgdesc="Gerenciador de senhas auto-hospedado com criptografia pós-quântica"
 arch=('x86_64')
@@ -24,7 +25,7 @@ url="https://github.com/eusener/omapasswd"
 license=('MIT')
 depends=(
     'bash' 'glibc' 'libgcc' 'libstdc++'
-    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'libfido2'
+    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'layer-shell-qt' 'libfido2'
     'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
 )
 optdepends=(
@@ -34,13 +35,22 @@ optdepends=(
     'ffmpeg: ler QR codes pela câmera'
     'hyprland: travar o cofre junto com o bloqueio de tela do Omarchy'
 )
+makedepends=('qt6-shadertools')
 install=omapasswd.install
 options=('!lto' '!debug')
 
 # Constrói direto da árvore do repositório, onde este PKGBUILD mora.
 _root="$(realpath "$startdir/..")"
 
+# A versão vem do VERSION na raiz. Cada build sobe a versão pelos commits desde
+# a última (bin/version-bump: feat -> minor, quebra -> major, o resto -> patch),
+# com commit e tag próprios. OMAPASSWD_NO_BUMP=1 refaz o pacote sem subir.
+pkgver() {
+    cat "$_root/VERSION"
+}
+
 prepare() {
+    "$_root/bin/version-bump"
     export PATH="$HOME/.cargo/bin:$PATH"
     command -v cargo >/dev/null || { echo "cargo não encontrado: instale o Rust (rustup ou pacote rust)"; return 1; }
     command -v npm >/dev/null || { echo "npm não encontrado: instale o Node (mise ou pacote npm)"; return 1; }
@@ -52,6 +62,7 @@ build() {
     cd "$_root"
     cargo build --release --locked -p omapasswd -p omapasswd-wifi-helper
 
+    "$_root/desktop/bin/shaders"
     mkdir -p "$srcdir/desktop"
     cd "$srcdir/desktop"
     qmake6 "$_root/desktop/omapasswd.pro"
@@ -68,6 +79,10 @@ package() {
     install -Dm755 "$srcdir/desktop/omapasswd-gui" "$pkgdir/usr/bin/omapasswd-gui"
     install -Dm755 "$srcdir/target/release/omapasswd-wifi-helper" "$pkgdir/usr/lib/omapasswd/omapasswd-wifi-helper"
     install -Dm755 pkgbuild/native-host "$pkgdir/usr/lib/omapasswd/native-host"
+    # Hook "lock" do Omarchy: o usuário liga com um link em ~/.config/omarchy/hooks/lock.d/.
+    install -Dm755 pkgbuild/omarchy-lock-hook "$pkgdir/usr/share/omapasswd/omarchy/lock-hook"
+    # Regra do Hyprland para o painel (blur e sem a animação do compositor).
+    install -Dm644 pkgbuild/hypr/omapasswd.lua "$pkgdir/usr/share/omapasswd/hypr/omapasswd.lua"
 
     install -Dm644 pkgbuild/omapasswd.desktop "$pkgdir/usr/share/applications/omapasswd.desktop"
     install -Dm644 pkgbuild/omapasswd-quick.desktop "$pkgdir/usr/share/applications/omapasswd-quick.desktop"
@@ -88,10 +103,10 @@ package() {
     )
     local dir
     for dir in "${chromium_dirs[@]}"; do
-        install -Dm644 pkgbuild/native-messaging/chromium.json "$pkgdir/$dir/dev.omapasswd.native.json"
+        install -Dm644 pkgbuild/native-messaging/chromium.json "$pkgdir/$dir/dev.omapasswd.json"
     done
     install -Dm644 pkgbuild/native-messaging/firefox.json \
-        "$pkgdir/usr/lib/mozilla/native-messaging-hosts/dev.omapasswd.native.json"
+        "$pkgdir/usr/lib/mozilla/native-messaging-hosts/dev.omapasswd.json"
 
     # A extensão, para carregar no navegador (Chromium: "Carregar sem compactação").
     install -d "$pkgdir/usr/share/omapasswd/extension"
@@ -99,4 +114,9 @@ package() {
     find "$pkgdir/usr/share/omapasswd/extension" -type f -exec chmod 644 {} +
 
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Fontes e ícones embutidos no omapasswd-gui.
+    local notice
+    for notice in desktop/src/third-party/*; do
+        install -Dm644 "$notice" "$pkgdir/usr/share/licenses/$pkgname/third-party/$(basename "$notice")"
+    done
 }

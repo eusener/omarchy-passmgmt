@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Primeiro acesso neste dispositivo, por um de três caminhos: entrar com o
 // Emergency Kit, criar a conta com um convite ou receber a conta de outro
@@ -52,9 +52,11 @@ Item {
     }
 
     Flickable {
+        id: pageFlick
         anchors.fill: parent
         contentHeight: column.implicitHeight + 96
         clip: true
+        SmoothWheel { flickable: pageFlick }
         ColumnLayout {
             id: column
             anchors.horizontalCenter: parent.horizontalCenter
@@ -62,17 +64,17 @@ Item {
             width: Math.min(root.width - 64, 480)
             spacing: 12
 
-            Label { text: qsTr("Welcome to omapasswd"); font.pixelSize: 24 }
+            Text { text: qsTr("Welcome to omapasswd"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
 
-            TabBar {
+            GTabBar {
                 id: tabs
                 Layout.fillWidth: true
                 enabled: root.fingerprint === "" && root.pairingId === "" && !backend.busy
                 currentIndex: root.mode === "signin" ? 0 : root.mode === "register" ? 1 : 2
                 onCurrentIndexChanged: { root.mode = ["signin", "register", "pair"][currentIndex]; root.reset() }
-                TabButton { text: qsTr("Sign in") }
-                TabButton { text: qsTr("Create account") }
-                TabButton { text: qsTr("Use another device") }
+                GTabButton { text: qsTr("Sign in") }
+                GTabButton { text: qsTr("Create account") }
+                GTabButton { text: qsTr("Use another device") }
             }
 
             Label {
@@ -93,13 +95,13 @@ Item {
                 spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
-                    Button { text: qsTr("Scan with camera"); enabled: !backend.busy; onClicked: root.scan("pair", "camera") }
-                    Button { text: qsTr("Select on screen"); enabled: !backend.busy; flat: true; onClicked: root.scan("pair", "screen") }
+                    GButton { text: qsTr("Scan with camera"); enabled: !backend.busy; onClicked: root.scan("pair", "camera") }
+                    GButton { text: qsTr("Select on screen"); enabled: !backend.busy; flat: true; onClicked: root.scan("pair", "screen") }
                 }
-                TextField {
+                GTextField {
                     id: pairCode
                     placeholderText: qsTr("Or paste the pairing code")
-                    font.family: "monospace"
+                    font.family: Style.mono
                     Layout.fillWidth: true
                     onAccepted: if (text) backend.joinPairing(text)
                 }
@@ -109,10 +111,10 @@ Item {
                 text: qsTr("Signing in as %1 on %2").arg(root.pairedEmail).arg(root.pairedServer)
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                color: theme.accent
+                color: Style.accent
             }
 
-            TextField {
+            GTextField {
                 id: server
                 visible: root.mode !== "pair"
                 placeholderText: qsTr("Server address (https://…)")
@@ -120,15 +122,15 @@ Item {
                 Layout.fillWidth: true
                 enabled: root.fingerprint === ""
             }
-            TextField {
+            GTextField {
                 id: invite
                 visible: root.mode === "register"
                 placeholderText: qsTr("Invite code")
-                font.family: "monospace"
+                font.family: Style.mono
                 Layout.fillWidth: true
                 enabled: root.fingerprint === ""
             }
-            TextField {
+            GTextField {
                 id: email
                 visible: root.mode !== "pair"
                 placeholderText: qsTr("Email")
@@ -136,7 +138,7 @@ Item {
                 Layout.fillWidth: true
                 enabled: root.fingerprint === ""
             }
-            TextField {
+            GTextField {
                 id: password
                 visible: root.mode !== "pair" || root.pairingId !== ""
                 placeholderText: root.mode === "register" ? qsTr("New master password") : qsTr("Master password")
@@ -144,7 +146,7 @@ Item {
                 Layout.fillWidth: true
                 onAccepted: if (submitButton.enabled) root.submit()
             }
-            TextField {
+            GTextField {
                 id: confirmPassword
                 visible: root.mode === "register"
                 placeholderText: qsTr("Repeat the master password")
@@ -157,27 +159,27 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 font.pixelSize: 12
-                color: "#d9a441"
+                color: Style.warn
             }
             RowLayout {
                 visible: root.mode === "signin"
                 Layout.fillWidth: true
-                TextField {
+                GTextField {
                     id: secretKey
                     placeholderText: qsTr("Secret Key (OP1-…)")
                     echoMode: TextInput.Password
-                    font.family: "monospace"
+                    font.family: Style.mono
                     Layout.fillWidth: true
                 }
-                Button {
+                GButton {
                     text: qsTr("Scan Kit")
                     flat: true
                     enabled: !backend.busy && root.fingerprint === ""
                     onClicked: kitScanMenu.open()
-                    Menu {
+                    GMenu {
                         id: kitScanMenu
-                        MenuItem { text: qsTr("With the camera"); onTriggered: root.scan("kit", "camera") }
-                        MenuItem { text: qsTr("Select on screen"); onTriggered: root.scan("kit", "screen") }
+                        GMenuItem { text: qsTr("With the camera"); onTriggered: root.scan("kit", "camera") }
+                        GMenuItem { text: qsTr("Select on screen"); onTriggered: root.scan("kit", "screen") }
                     }
                 }
             }
@@ -187,9 +189,9 @@ Item {
                 visible: root.fingerprint !== ""
                 Layout.fillWidth: true
                 implicitHeight: fpColumn.implicitHeight + 24
-                radius: Math.min(8, theme.radius)
-                color: "#1d1d22"
-                border.color: theme.accent
+                radius: Style.radius.row
+                color: Style.surface
+                border.color: Style.accent
                 ColumnLayout {
                     id: fpColumn
                     anchors.fill: parent
@@ -203,9 +205,9 @@ Item {
                     }
                     Label {
                         text: root.fingerprint
-                        font.family: "monospace"
+                        font.family: Style.mono
                         font.pixelSize: 15
-                        color: theme.accent
+                        color: Style.accent
                         wrapMode: Text.WrapAnywhere
                         Layout.fillWidth: true
                     }
@@ -218,9 +220,9 @@ Item {
                 visible: backend.secondFactorNeeded && root.mode !== "register"
                 Layout.fillWidth: true
                 implicitHeight: keyColumn.implicitHeight + 24
-                radius: Math.min(8, theme.radius)
-                color: "#1d1d22"
-                border.color: theme.accent
+                radius: Style.radius.row
+                color: Style.surface
+                border.color: Style.accent
                 ColumnLayout {
                     id: keyColumn
                     anchors.fill: parent
@@ -232,12 +234,11 @@ Item {
                         Layout.fillWidth: true
                         opacity: 0.8
                     }
-                    TextField {
+                    GTextField {
                         id: keyPin
                         objectName: "secondFactorPin"
                         placeholderText: qsTr("Security key PIN (empty for fingerprint keys)")
                         echoMode: TextInput.Password
-                        Material.containerStyle: Material.Filled
                         Layout.fillWidth: true
                         onAccepted: if (submitButton.enabled) root.submit()
                         onVisibleChanged: if (visible) forceActiveFocus()
@@ -247,15 +248,15 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                Button {
+                GButton {
                     visible: root.fingerprint !== "" || root.pairingId !== ""
                     text: qsTr("Cancel")
                     flat: true
                     onClicked: { root.fingerprint = ""; root.pairingId = "" }
                 }
-                BusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
+                GBusyIndicator { running: backend.busy; visible: running; implicitWidth: 32; implicitHeight: 32 }
                 Item { Layout.fillWidth: true }
-                Button {
+                GButton {
                     id: submitButton
                     visible: root.mode !== "pair" || root.pairingId !== ""
                     highlighted: true

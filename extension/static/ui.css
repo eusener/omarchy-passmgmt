@@ -22,7 +22,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .username, .muted { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Messages about the connection state are sentences: they wrap instead of being cut. */
+#state .muted { white-space: normal; }
 .vault { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+.tag { flex: none; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; }
 .frame { color: var(--warn); font-size: 11px; }
 .warn { color: var(--warn); }
 .error { color: var(--danger); }

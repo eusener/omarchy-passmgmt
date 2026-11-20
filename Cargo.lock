@@ -2883,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "omapasswd"
-version = "0.1.0"
+version = "0.6.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "omapasswd-core"
-version = "0.1.0"
+version = "0.6.2"
 dependencies = [
  "argon2 0.6.0",
  "axum",
@@ -2978,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "omapasswd-proto"
-version = "0.1.0"
+version = "0.6.2"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2987,7 +2987,7 @@ dependencies = [
 
 [[package]]
 name = "omapasswd-server"
-version = "0.1.0"
+version = "0.6.2"
 dependencies = [
  "argon2 0.6.0",
  "axum",
@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "omapasswd-wifi-helper"
-version = "0.1.0"
+version = "0.6.2"
 dependencies = [
  "libc",
  "serde",

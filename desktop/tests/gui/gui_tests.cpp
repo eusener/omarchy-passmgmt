@@ -3,8 +3,10 @@
 // it also saves a screenshot of every state it reaches.
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QDir>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
@@ -12,11 +14,14 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include <cstdio>
 
+#include "appearance.h"
 #include "backend.h"
 #include "fakedaemon.h"
 #include "fakepicker.h"
@@ -83,6 +88,55 @@ void biaReadOnly(FakeDaemon &d) {
 
 }  // namespace
 
+
+// O cofre dos mockups (docs/mockups/liquid-glass): 128 itens, os 9 primeiros
+// como na tela. Os ids foram escolhidos para os avatares saírem nas mesmas
+// cores do mockup (a cor vem do hash do id).
+void mockupVault(FakeDaemon &d) {
+    d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}, {"wayland", true}, {"screen_lock_integration", true}};
+    d.results["vaults"] = QJsonArray{
+        QJsonObject{{"vault_id", "pessoal-0"}, {"name", "Pessoal"}, {"permission", "manage"}, {"items", 94}},
+        QJsonObject{{"vault_id", "familia-2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}, {"items", 34}}};
+    auto item = [](const char *id, const char *title, const char *kind, const char *detail, bool favorite = false) {
+        return QJsonObject{{"vault_id", "pessoal-0"}, {"vault", "Pessoal"}, {"id", id}, {"title", title}, {"kind", kind},
+                           {"detail", detail}, {"favorite", favorite}, {"pending", false}};
+    };
+    QJsonArray list{
+        item("github-6", "GitHub", "login", "voce@exemplo.com"),
+        item("inter-2", "Banco Inter", "login", "agência 0001 · conta corrente"),
+        item("nubank-3", "Cartão Nubank", "card", "Mastercard •••• 4821"),
+        item("wifi-3", "Wi-Fi Casa", "wifi_network", "WPA2 · 5 GHz"),
+        item("vps-0", "servidor-vps", "ssh_key", "ed25519 · SHA256:9f2c…"),
+        item("gmail-1", "Gmail", "login", "voce@exemplo.com"),
+        item("receita-3", "Receita Federal", "login", "gov.br"),
+        item("codigos-5", "Códigos de recuperação", "secure_note", "nota segura"),
+        item("docker-0", "Docker Hub", "login", "voce")};
+    // Até as contagens do mockup: 71 logins, 6 cartões, 18 notas, 3 identidades,
+    // 9 redes, 4 chaves e o resto em passkeys; 12 favoritos.
+    const QList<QPair<const char *, int>> rest{{"login", 71 - 5}, {"card", 6 - 1}, {"secure_note", 18 - 1}, {"identity", 3},
+                                               {"wifi_network", 9 - 1}, {"ssh_key", 4 - 1}, {"passkey", 17}};
+    int n = 0;
+    for (const auto &[kind, count] : rest)
+        for (int i = 0; i < count; ++i, ++n) {
+            const QByteArray id = "extra-" + QByteArray::number(n);
+            list.append(item(id.constData(), "Item", kind, "", n < 12));
+        }
+    d.results["list"] = list;
+    d.results["get"] = QJsonObject{{"vault_id", "pessoal-0"}, {"pending", false}, {"strength", 4}, {"password_length", 20},
+        {"item", QJsonObject{{"id", "github-6"}, {"title", "GitHub"}, {"favorite", true}, {"tags", QJsonArray{"dev", "trabalho"}},
+                             {"updated_at", double(QDateTime::currentMSecsSinceEpoch() - 2 * 86400000LL)},
+                             {"data", QJsonObject{{"type", "login"}, {"username", "voce@exemplo.com"}, {"password", "••••••"}, {"totp", "••••••"},
+                                                  {"urls", QJsonArray{QJsonObject{{"url", "https://github.com"}}}}}}}}};
+    d.results["totp"] = QJsonObject{{"code", "482913"}, {"remaining", 18}, {"period", 30}};
+    QJsonObject breached{{"vault_id", "pessoal-0"}, {"id", "extra-90"}, {"count", 3}};
+    d.results["watchtower"] = QJsonObject{
+        {"breached", QJsonArray{breached, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-91"}}, QJsonObject{{"vault_id", "pessoal-0"}, {"id", "extra-92"}}}},
+        {"reused", QJsonArray{QJsonObject{{"total", 2}, {"items", QJsonArray{QJsonObject{{"vault_id", "pessoal-0"}, {"id", "gmail-1"}},
+                                                                              QJsonObject{{"vault_id", "pessoal-0"}, {"id", "docker-0"}}}}}}},
+        {"weak", QJsonArray{}}, {"no_2fa", QJsonArray{}}, {"ignored", QJsonArray{}}};
+    d.results["sync"] = QJsonObject{};
+}
+
 class GuiTests : public QObject {
     Q_OBJECT
 
@@ -96,6 +150,8 @@ class GuiTests : public QObject {
     bool m_quit = false;
     // Omarchy's current-theme directory: `theme` is a symlink a theme switch replaces.
     QString m_themeDir;
+    // hyprctl used by the Theme; a fake one can report blur on.
+    QString m_hyprctl = "/nonexistent/hyprctl";
 
     QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(m_engine->rootObjects().first()); }
 
@@ -116,15 +172,30 @@ class GuiTests : public QObject {
         return qobject_cast<T *>(walk(window()->contentItem()));
     }
 
+    // Joins the `text` of every visible item under `root`, to assert on what is on screen.
+    QString visibleText(QQuickItem *root) const {
+        QStringList parts;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (!item->isVisible())
+                return;
+            const QVariant t = item->property("text");
+            if (t.typeId() == QMetaType::QString && !t.toString().isEmpty())
+                parts << t.toString();
+            for (QQuickItem *child : item->childItems()) walk(child);
+        };
+        walk(root);
+        return parts.join('\n');
+    }
+
     // Loads Main.qml with a fresh fake daemon prepared by `setup`.
-    void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}) {
+    void open(std::function<void(FakeDaemon &)> setup, bool quick = false, const QString &promptOnly = {}, bool panel = false) {
         close();
         m_daemon = new FakeDaemon;
         setup(*m_daemon);
-        m_backend = new Backend(m_daemon);
+        m_backend = new Backend(m_daemon, nullptr, promptOnly);
         m_picker = new FakePicker;
         m_backend->setFilePicker(m_picker);
-        m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, "/nonexistent/hyprctl");
+        m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, m_hyprctl);
         m_translator = new Translator(m_lang.path() + "/language");
         QCoreApplication::installTranslator(m_translator);
         m_engine = new QQmlApplicationEngine;
@@ -136,6 +207,7 @@ class GuiTests : public QObject {
         ctx->setContextProperty("backend", m_backend);
         ctx->setContextProperty("quickMode", quick);
         ctx->setContextProperty("promptOnly", promptOnly);
+        ctx->setContextProperty("panelMode", panel);
         m_engine->load(QUrl("qrc:/Main.qml"));
         QVERIFY(!m_engine->rootObjects().isEmpty());
         window()->show();
@@ -181,6 +253,38 @@ class GuiTests : public QObject {
         window()->grabWindow().save(dir + "/" + name + ".png");
     }
 
+    // Vidro ligado: um hyprctl falso com o blur ligado e um papel de parede
+    // escuro (a opacidade do vidro fica na do mockup, 0,60).
+    void useGlass(const QTemporaryDir &dir) {
+        const QString command = dir.filePath("hyprctl");
+        QFile script(command);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho '{\"option\": \"decoration:rounding\", \"int\": 14}'\necho\n"
+                     "echo '{\"option\": \"decoration:blur:enabled\", \"bool\": true}'\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QImage wallpaper(64, 36, QImage::Format_RGB32);
+        wallpaper.fill(QColor("#130114"));
+        QVERIFY(wallpaper.save(dir.filePath("background.png")));
+        QVERIFY(QFile::link(dir.filePath("background.png"), dir.filePath("background")));
+        m_hyprctl = command;
+        m_themeDir = dir.path();
+    }
+
+    // Redimensiona e espera o quadro novo (offscreen, a captura viria antes).
+    // Redimensiona e espera o quadro novo. Offscreen, só diminuir funciona:
+    // aumentar deixa a cena no tamanho antigo, então as cenas usam o padrão.
+    void resizeWindow(int w, int h) {
+        window()->resize(w, h);
+        QTRY_COMPARE(window()->width(), w);
+        QTest::qWait(150);
+    }
+
+    void noGlass() {
+        m_hyprctl = "/nonexistent/hyprctl";
+        m_themeDir.clear();
+    }
+
     QJsonValue lastParams(const QString &method) const {
         for (auto it = m_daemon->calls.crbegin(); it != m_daemon->calls.crend(); ++it)
             if (it->first == method)
@@ -197,7 +301,12 @@ class GuiTests : public QObject {
 
 private slots:
     void initTestCase() {
-        QQuickStyle::setStyle("Material");
+        // Local app preferences (Settings) go to a test location, not ~/.config.
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings().remove("appearance");
+        Appearance::setup();
+        QCOMPARE(Appearance::embeddedFamilies().contains("Outfit"), true);
+        QCOMPARE(Appearance::embeddedFamilies().contains("JetBrains Mono"), true);
         QFile f(m_lang.path() + "/language");
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(qgetenv("OMAPASSWD_TEST_LANGUAGE").isEmpty() ? "en\n" : qgetenv("OMAPASSWD_TEST_LANGUAGE") + "\n");
@@ -254,9 +363,20 @@ private slots:
         open(unlocked);
         m_backend->selectItem("v1", "i2");
         QTest::qWait(50);
+        // O cabeçalho se alinha por uma linha só: avatar e botões no centro do
+        // título, lendo e editando.
+        auto centerY = [this](const char *name) {
+            QQuickItem *i = find(name);
+            return qRound(i->mapToScene(QPointF(0, i->height() / 2)).y());
+        };
+        QTRY_COMPARE(centerY("editButton"), centerY("detailAvatar"));
         find("itemList")->forceActiveFocus();
         key(Qt::Key_E, Qt::ControlModifier);
         auto *title = find("titleField");
+        QTRY_COMPARE(centerY("saveEdit"), centerY("titleField"));
+        QCOMPARE(centerY("cancelEdit"), centerY("titleField"));
+        QCOMPARE(centerY("favoriteToggle"), centerY("titleField"));
+        QCOMPARE(centerY("detailAvatar"), centerY("titleField"));
         QVERIFY(title->isVisible());
         title->forceActiveFocus();
         key(Qt::Key_End);
@@ -324,11 +444,112 @@ private slots:
     void promptOnlyWindowQuitsAfterAnswering() {
         open([](FakeDaemon &d) {
             unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}};
         }, false, "p1");
         QMetaObject::invokeMethod(find("promptDeny"), "clicked");
         QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
         QVERIFY(m_quit);
+    }
+
+    // A extensão pediu para destravar: a janela do pedido mostra a tela de
+    // desbloqueio, e destravar por ela responde o pedido e fecha a janela.
+    void promptOnlyUnlockRequestShowsTheUnlockScreen() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["prompt.get"] = QJsonObject{
+                {"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};
+        }, false, "p1");
+        QTRY_VERIFY(find("promptPanel")->isVisible());
+        QVERIFY(find("unlockPassword")->isVisible());
+        QVERIFY(find("promptDeny")->isVisible());
+        QVERIFY(!find("promptAllow")->isVisible());
+        shot("prompt-unlock");
+        find("unlockPassword")->forceActiveFocus();
+        type("senha");
+        key(Qt::Key_Return);
+        QTRY_VERIFY(m_daemon->called("unlock"));
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("senha"));
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p1"));
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), true);
+        QTRY_VERIFY(m_quit);
+
+        // Negar também fecha, sem destravar.
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "unlock"}, {"details", QJsonObject{}}};
+        }, false, "p2");
+        QTRY_VERIFY(find("promptDeny")->isVisible());
+        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
+        QVERIFY(!m_daemon->called("unlock"));
+        QVERIFY(m_quit);
+    }
+
+    // A janela aberta por `--prompt <id>` mostra o próprio pedido, mesmo com outro pendente.
+    void promptOnlyWindowShowsItsOwnRequest() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}};
+        }, false, "p2");
+        QCOMPARE(lastParams("prompt.get").toObject().value("id").toString(), QString("p2"));
+        QVERIFY(!m_daemon->called("prompt.pending"));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
+        QVERIFY(find("promptPanel")->isVisible());
+    }
+
+    // O pedido já foi respondido em outra janela ou expirou: a janela fecha.
+    void promptOnlyWindowQuitsWhenTheRequestIsGone() {
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.errors["prompt.get"] = "pedido não existe mais";
+            d.errorCodes["prompt.get"] = -32006;
+        }, false, "p9");
+        QVERIFY(m_backend->promptGone());
+        QTRY_VERIFY(m_quit);
+    }
+
+    // Um segundo pedido espera atrás do primeiro, em vez de tomar o lugar dele.
+    void secondRequestWaitsBehindTheFirst() {
+        open(unlocked);
+        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}); // repetido
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p1"));
+        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p1"));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
+        QTest::qWait(50);
+        QVERIFY(find("promptPanel")->isVisible());
+        QMetaObject::invokeMethod(find("promptAllow"), "clicked");
+        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p2"));
+        QVERIFY(m_backend->prompt().isEmpty());
+        QCOMPARE(count("prompt.answer"), 2);
+    }
+
+    // Destravar responde todos os pedidos de destravar, os da fila também,
+    // pela senha ou pela autenticação do sistema.
+    void unlockingAnswersEveryUnlockRequest() {
+        auto answered = [this] {
+            QStringList ids;
+            for (const auto &c : m_daemon->calls)
+                if (c.first == "prompt.answer" && c.second.toObject().value("answer").toObject().value("approved").toBool())
+                    ids << c.second.toObject().value("id").toString();
+            return ids;
+        };
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
+        m_daemon->notify("prompt", QJsonObject{{"id", "u1"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "c1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}});
+        m_daemon->notify("prompt", QJsonObject{{"id", "u2"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_backend->unlock("senha");
+        QCOMPARE(answered(), (QStringList{"u2", "u1"}));
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("c1"));
+
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
+        m_daemon->notify("prompt", QJsonObject{{"id", "u3"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_backend->unlockQuick();
+        QCOMPARE(answered(), QStringList{"u3"});
+        QVERIFY(m_backend->prompt().isEmpty());
     }
 
     void quickAccessCopiesAndCloses() {
@@ -388,6 +609,683 @@ private slots:
         shot("settings");
     }
 
+    // Barra lateral: filtros por categoria e favoritos, com contagens; a busca
+    // vale dentro do filtro; categoria vazia oferece criar.
+    // Cliques de mouse de verdade na barra lateral trocam a visualização.
+    void sidebarMouseClicksSwitchTheView() {
+        open(mockupVault);
+        auto *list = find("itemList");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        auto click = [this](const char *name) {
+            QQuickItem *i = find(name);
+            QVERIFY2(i && i->isVisible(), name);
+            QTest::mouseClick(window(), Qt::LeftButton, {}, i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint());
+        };
+        click("filter_card");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        click("navWatchtower");
+        QTRY_VERIFY(find("watchtowerPage") && find("watchtowerPage")->isVisible());
+        click("filter_login");
+        QTRY_COMPARE(list->property("count").toInt(), 71);
+        QTRY_VERIFY(list->isVisible());
+        click("navIntegrity");
+        QTRY_VERIFY(!list->isVisible());
+        click("navAll");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QTRY_VERIFY(list->isVisible());
+        // Clicar num cofre com uma categoria escolhida volta a mostrar tudo dele.
+        click("filter_card");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        click("vault_Pessoal");
+        QTRY_COMPARE(m_backend->property("filter").toString(), QString("all"));
+        QVERIFY(!find("filter_card")->property("active").toBool());
+    }
+
+    // Aberta depois de uma sync em segundo plano, a GUI mostra a hora dela.
+    void syncStatusComesFromTheDaemon() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1},
+                                              {"last_sync_at", double(QDateTime::currentMSecsSinceEpoch() - 60000)}};
+        });
+        QTRY_VERIFY(find("syncStatus")->property("text").toString().startsWith("Synced at"));
+    }
+
+    // Cartão novo: número agrupado, bandeira detectada, prévia, CVV pela
+    // bandeira e aviso de número inválido que não impede salvar.
+    void cardFormGuidesTheInput() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["item.save"] = QJsonObject{{"vault_id", "v1"}, {"id", "c1"}};
+        });
+        QMetaObject::invokeMethod(find("itemDetail"), "startNew", Q_ARG(QVariant, QString("card")));
+        QTRY_VERIFY(find("cardFields") && find("cardFields")->isVisible());
+        auto input = [this](const char *name) { return find(name)->property("field").value<QQuickItem *>(); };
+        find("titleField")->forceActiveFocus();
+        type("Meu Visa");
+        input("edit_number")->forceActiveFocus();
+        type("4111111111111111");
+        QCOMPARE(input("edit_number")->property("text").toString(), QString("4111 1111 1111 1111"));
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Visa"));
+        QCOMPARE(find("previewBrand")->property("text").toString(), QString("Visa"));
+        QVERIFY(find("previewNumber")->property("text").toString().endsWith("1111"));
+        input("edit_expiry")->forceActiveFocus();
+        type("0830");
+        QCOMPARE(input("edit_expiry")->property("text").toString(), QString("08/30"));
+        input("edit_holder")->forceActiveFocus();
+        type("Ana Souza");
+        shot("card-edit");
+
+        // Amex: grupos 4-6-5 e código de 4 dígitos.
+        input("edit_number")->setProperty("text", "");
+        input("edit_number")->forceActiveFocus();
+        input("edit_number")->setProperty("text", "");
+        type("378282246310005");
+        QCOMPARE(input("edit_number")->property("text").toString(), QString("3782 822463 10005"));
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Amex"));
+        input("edit_cvv")->forceActiveFocus();
+        type("12345");
+        QCOMPARE(input("edit_cvv")->property("text").toString(), QString("1234"));
+
+        // Bandeira escolhida à mão não é sobrescrita pelo número.
+        const QVariantList brandPath{QString("data"), QString("brand")};
+        QMetaObject::invokeMethod(find("itemDetail"), "change", Q_ARG(QVariant, QVariant(brandPath)), Q_ARG(QVariant, QString("elo")));
+        input("edit_number")->forceActiveFocus();
+        input("edit_number")->setProperty("text", "");
+        type("4111111111111112");
+        QCOMPARE(find("choice_brand")->property("displayText").toString(), QString("Elo"));
+        // Número inválido: aviso, e salvar continua possível.
+        QTRY_VERIFY(find("edit_numberWarning") && find("edit_numberWarning")->isVisible());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        const QJsonObject saved = lastParams("item.save").toObject().value("item").toObject().value("data").toObject();
+        QCOMPARE(saved.value("number").toString(), QString("4111111111111112"));
+        QCOMPARE(saved.value("expiry").toString(), QString("08/2030"));
+        QCOMPARE(saved.value("cvv").toString(), QString("1234"));
+    }
+
+    // Lendo um cartão: a prévia vem do daemon sem o número; vencido aparece.
+    void cardDetailShowsThePreview() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "c1"}, {"title", "Cartão antigo"}, {"kind", "card"}, {"detail", "Mastercard •••• 4444"}}};
+            d.results["get"] = QJsonObject{
+                {"vault_id", "v1"},
+                {"card", QJsonObject{{"brand", "mastercard"}, {"last4", "4444"}, {"expired", true}}},
+                {"item", QJsonObject{{"id", "c1"}, {"title", "Cartão antigo"},
+                                     {"data", QJsonObject{{"type", "card"}, {"holder", "ANA SOUZA"}, {"number", "••••••"},
+                                                          {"expiry", "01/2020"}, {"cvv", "••••••"}, {"pin", ""}, {"brand", ""},
+                                                          {"kind", "debit"}, {"issuer", "Nubank"}}}}}};
+        });
+        m_backend->selectItem("v1", "c1");
+        QTRY_VERIFY(find("cardPreview") && find("cardPreview")->isVisible());
+        QCOMPARE(find("previewBrand")->property("text").toString(), QString("Mastercard"));
+        QVERIFY(find("previewNumber")->property("text").toString().endsWith("4444"));
+        QVERIFY(find("previewExpired")->isVisible());
+        QVERIFY(find("badge_expiry")->isVisible());
+        QCOMPARE(find("value_issuer")->property("text").toString(), QString("Nubank"));
+        QCOMPARE(find("value_kind")->property("text").toString(), QString("Debit"));
+        // Campos vazios não aparecem na leitura.
+        QVERIFY(!find("field_pin")->isVisible());
+        QVERIFY(!find("field_valid_from")->isVisible());
+        shot("card-read");
+    }
+
+    // Identidade nova: CPF com máscara e dígito verificador, datas e CEP.
+    void identityFormGuidesTheInput() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["item.save"] = QJsonObject{{"vault_id", "v1"}, {"id", "p1"}};
+        });
+        QMetaObject::invokeMethod(find("itemDetail"), "startNew", Q_ARG(QVariant, QString("identity")));
+        QTRY_VERIFY(find("identityFields") && find("identityFields")->isVisible());
+        auto input = [this](const char *name) { return find(name)->property("field").value<QQuickItem *>(); };
+        QVERIFY(find("sectionPersonal")->isVisible());
+        QVERIFY(find("sectionDocuments")->isVisible());
+        QVERIFY(find("sectionAddress")->isVisible());
+        find("titleField")->forceActiveFocus();
+        type("Eu");
+        input("edit_cpf")->forceActiveFocus();
+        type("52998224725");
+        QCOMPARE(input("edit_cpf")->property("text").toString(), QString("529.982.247-25"));
+        QVERIFY(!find("edit_cpfWarning")->isVisible());
+        input("edit_birth_date")->forceActiveFocus();
+        type("31011990");
+        QCOMPARE(input("edit_birth_date")->property("text").toString(), QString("31/01/1990"));
+        input("edit_phone")->forceActiveFocus();
+        type("11912345678");
+        QCOMPARE(input("edit_phone")->property("text").toString(), QString("(11) 91234-5678"));
+        input("edit_postal_code")->forceActiveFocus();
+        type("01310100");
+        QCOMPARE(input("edit_postal_code")->property("text").toString(), QString("01310-100"));
+        input("edit_cnh_expiry")->forceActiveFocus();
+        type("01012020");
+        shot("identity-edit");
+        // CPF com dígito errado: aviso, e salva assim mesmo.
+        input("edit_cpf")->forceActiveFocus();
+        input("edit_cpf")->setProperty("text", "");
+        type("52998224724");
+        QTRY_VERIFY(find("edit_cpfWarning")->isVisible());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(m_daemon->called("item.save"));
+        const QJsonObject saved = lastParams("item.save").toObject().value("item").toObject().value("data").toObject();
+        QCOMPARE(saved.value("cpf").toString(), QString("529.982.247-24"));
+        QCOMPARE(saved.value("birth_date").toString(), QString("1990-01-31"));
+        QCOMPARE(saved.value("postal_code").toString(), QString("01310-100"));
+        QCOMPARE(saved.value("cnh_expiry").toString(), QString("2020-01-01"));
+    }
+
+    // Lendo: só as seções com dados; CNH vencida marcada.
+    void identityDetailHidesEmptySections() {
+        auto withData = [](QJsonObject data) {
+            return [data](FakeDaemon &d) {
+                d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+                d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "p1"}, {"title", "Eu"}, {"kind", "identity"}}};
+                QJsonObject full = data;
+                full["type"] = "identity";
+                d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "p1"}, {"title", "Eu"}, {"data", full}}}};
+            };
+        };
+        open(withData(QJsonObject{{"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"}}));
+        m_backend->selectItem("v1", "p1");
+        QTRY_VERIFY(find("sectionPersonal") && find("sectionPersonal")->isVisible());
+        QVERIFY(!find("sectionDocuments")->isVisible());
+        QVERIFY(!find("sectionAddress")->isVisible());
+        QVERIFY(!find("field_phone")->isVisible());
+        QVERIFY(find("field_email")->isVisible());
+
+        open(withData(QJsonObject{{"full_name", "Ana Souza"}, {"cpf", "529.982.247-25"}, {"cnh_number", "01234567890"},
+                                  {"cnh_category", "AB"}, {"cnh_expiry", "2020-01-01"}, {"birth_date", "1990-01-31"},
+                                  {"address_line1", "Av. Paulista"}, {"address_number", "1000"}, {"neighborhood", "Bela Vista"},
+                                  {"city", "São Paulo"}, {"state", "SP"}, {"postal_code", "01310-100"}}));
+        m_backend->selectItem("v1", "p1");
+        QTRY_VERIFY(find("sectionDocuments") && find("sectionDocuments")->isVisible());
+        QVERIFY(find("badge_cnh_expiry")->isVisible());
+        QCOMPARE(find("value_birth_date")->property("text").toString(), QString("31/01/1990"));
+        QVERIFY(find("sectionAddress")->isVisible());
+        QVERIFY(find("copy_cpf")->isVisible());
+        shot("identity-read");
+    }
+
+    // Cartão e identidade cheios, lendo e editando, no vidro e no opaco, em
+    // 1168×720: nada se sobrepõe nem sai do painel (revisão visual pelas capturas).
+    void cardAndIdentityScenes_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
+    void cardAndIdentityScenes() {
+        QFETCH(bool, glass);
+        QTemporaryDir dir;
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
+        const QJsonObject card{{"type", "card"}, {"holder", "ANA SOUZA"}, {"number", "5555555555554444"}, {"expiry", "08/2030"},
+                               {"valid_from", "08/2024"}, {"cvv", "123"}, {"pin", "1234"}, {"brand", "mastercard"},
+                               {"kind", "credit"}, {"issuer", "Banco Inter"}};
+        const QJsonObject person{{"type", "identity"}, {"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"},
+                                 {"phone", "(11) 91234-5678"}, {"birth_date", "1990-01-31"}, {"cpf", "529.982.247-25"},
+                                 {"rg", "12.345.678-9"}, {"rg_issuer", "SSP"}, {"rg_state", "SP"}, {"cnh_number", "01234567890"},
+                                 {"cnh_category", "AB"}, {"cnh_expiry", "2031-05-10"}, {"passport_number", "FX123456"},
+                                 {"passport_expiry", "2020-03-01"}, {"address_line1", "Av. Paulista"}, {"address_number", "1000"},
+                                 {"address_line2", "apto 12"}, {"neighborhood", "Bela Vista"}, {"city", "São Paulo"},
+                                 {"state", "SP"}, {"postal_code", "01310-100"}, {"country", "Brasil"}};
+        for (const auto &[id, title, data] : {std::tuple{QString("c1"), QString("Cartão Inter"), card},
+                                              std::tuple{QString("p1"), QString("Ana Souza"), person}}) {
+            open([id, title, data](FakeDaemon &d) {
+                d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+                d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", id}, {"title", title}, {"kind", data.value("type")}}};
+                d.results["get"] = QJsonObject{{"vault_id", "v1"},
+                                               {"card", QJsonObject{{"brand", "mastercard"}, {"last4", "4444"}, {"expired", false}}},
+                                               {"item", QJsonObject{{"id", id}, {"title", title}, {"data", data}}}};
+                d.results["reveal"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", id}, {"title", title}, {"data", data}}}};
+            });
+            m_backend->selectItem("v1", id);
+            const QString kind = data.value("type").toString();
+            QTRY_VERIFY(find(kind == "card" ? "cardFields" : "identityFields") && find(kind == "card" ? "cardFields" : "identityFields")->isVisible());
+            shot(QString("%1-%2-read").arg(glass ? "glass" : "opaque", kind));
+            QMetaObject::invokeMethod(find("itemDetail"), "startEdit");
+            QTRY_VERIFY(find("saveEdit")->isVisible());
+            shot(QString("%1-%2-edit").arg(glass ? "glass" : "opaque", kind));
+            // Nada passa da borda direita do painel.
+            QQuickItem *detail = find("itemDetail");
+            const qreal right = detail->mapToScene(QPointF(detail->width(), 0)).x();
+            for (const char *name : {"edit_holder", "edit_cpf", "state_state", "edit_country", "edit_issuer"}) {
+                QQuickItem *f = find(name);
+                if (f && f->isVisible())
+                    QVERIFY2(f->mapToScene(QPointF(f->width(), 0)).x() <= right, name);
+            }
+        }
+        noGlass();
+    }
+
+    // Rolagem direta: um clique da roda anda 96 px em pouco tempo (sem o
+    // arremesso com desaceleração do Qt), e o touchpad segue os pixels.
+    void wheelScrollsDirectly() {
+        QJsonObject person{{"type", "identity"}, {"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"}, {"phone", "(11) 91234-5678"},
+                           {"cpf", "529.982.247-25"}, {"rg", "12.345.678-9"}, {"cnh_number", "01234567890"}, {"passport_number", "FX1"},
+                           {"other_document", "x"}, {"address_line1", "Av. Paulista"}, {"address_number", "1000"},
+                           {"neighborhood", "Bela Vista"}, {"city", "São Paulo"}, {"state", "SP"}, {"postal_code", "01310-100"}};
+        open([person](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}};
+            d.results["list"] = QJsonArray{QJsonObject{{"vault_id", "v1"}, {"id", "p1"}, {"title", "Eu"}, {"kind", "identity"}}};
+            d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "p1"}, {"title", "Eu"}, {"notes", "linha\nlinha\nlinha"}, {"data", person}}}};
+        });
+        m_backend->selectItem("v1", "p1");
+        auto *flick = find("detailScroll");
+        QTRY_VERIFY(flick && flick->isVisible() && flick->property("contentHeight").toReal() > flick->height() + 200);
+        const QPointF at = flick->mapToScene(QPointF(flick->width() / 2, flick->height() / 2));
+        auto wheel = [this, at](QPoint pixel, QPoint angle, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            QWheelEvent e(at, window()->mapToGlobal(at), pixel, angle, Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(window(), &e);
+        };
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+        wheel(QPoint(), QPoint(0, -120));
+        QTest::qWait(200);
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 96);
+        // Dois cliques seguidos somam.
+        wheel(QPoint(), QPoint(0, -120));
+        wheel(QPoint(), QPoint(0, -120));
+        QTest::qWait(200);
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 288);
+        // Touchpad: o gesto com ganho de 2,5 (compensa o scroll_factor 0,4
+        // do Omarchy), na hora.
+        wheel(QPoint(0, 20), QPoint(0, 20));
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 238);
+        // Não passa do topo.
+        wheel(QPoint(0, 5000), QPoint(0, 5000));
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 0);
+        // Soltar os dedos no meio de um gesto rápido: continua deslizando.
+        wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollBegin);
+        for (int i = 0; i < 4; ++i) {
+            QTest::qWait(16);
+            wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollUpdate);
+        }
+        const qreal released = flick->property("contentY").toReal();
+        QCOMPARE(qRound(released), 100);
+        wheel(QPoint(), QPoint(), Qt::ScrollEnd);
+        QTRY_VERIFY(flick->property("contentY").toReal() > released + 40);
+    }
+
+    void sidebarFiltersTheList() {
+        open(mockupVault);
+        auto *list = find("itemList");
+        QTRY_COMPARE(list->property("count").toInt(), 128);
+        QCOMPARE(find("navAll")->property("count").toString(), QString("128"));
+        QCOMPARE(find("filter_card")->property("count").toString(), QString("6"));
+        QCOMPARE(find("filter_login")->property("count").toString(), QString("71"));
+        QCOMPARE(find("navFavorites")->property("count").toString(), QString("12"));
+        QCOMPARE(find("vault_Pessoal")->property("count").toString(), QString("94"));
+
+        QMetaObject::invokeMethod(find("filter_card"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 6);
+        QVERIFY(find("filter_card")->property("active").toBool());
+        QCOMPARE(find("listCaption")->property("text").toString(), QString("Cards"));
+
+        QMetaObject::invokeMethod(find("navFavorites"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 12);
+
+        // Busca dentro do filtro "Logins".
+        m_daemon->results["search"] = QJsonArray{m_daemon->results["list"].toArray()[1], m_daemon->results["list"].toArray()[2]};
+        QMetaObject::invokeMethod(find("filter_login"), "clicked");
+        key(Qt::Key_F, Qt::ControlModifier);
+        type("banco");
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QCOMPARE(m_backend->items().first().toMap().value("title").toString(), QString("Banco Inter"));
+        find("search")->setProperty("text", "");
+
+        // Categoria vazia: contagem 0, lista vazia e a ação de criar.
+        QJsonArray noKeys;
+        for (const auto &v : m_daemon->results["list"].toArray())
+            if (v.toObject().value("kind").toString() != "ssh_key")
+                noKeys.append(v);
+        m_daemon->results["list"] = noKeys;
+        m_backend->selectVault("");
+        QMetaObject::invokeMethod(find("filter_ssh_key"), "clicked");
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        QCOMPARE(find("filter_ssh_key")->property("count").toString(), QString("0"));
+        QVERIFY(find("emptyListCreate")->isVisible());
+        QMetaObject::invokeMethod(find("emptyListCreate"), "clicked");
+        QTRY_VERIFY(find<QObject>("sshKeyDialog")->property("opened").toBool());
+    }
+
+    // Detalhe em leitura: atalho ao lado de copiar, força da senha e o que a
+    // Watchtower achou, com "Corrigir" abrindo a edição; dispensado, sem faixa.
+    void itemDetailShowsStrengthShortcutsAndWatchtower() {
+        open(mockupVault);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        auto fieldOf = [](QQuickItem *item) {
+            while (item && !item->property("shortcut").isValid())
+                item = item->parentItem();
+            return item;
+        };
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTRY_VERIFY(find("value_password"));
+        QCOMPARE(fieldOf(find("value_password"))->property("shortcut").toString(), QString("Ctrl C"));
+        QCOMPARE(fieldOf(find("value_username"))->property("shortcut").toString(), QString::fromUtf8("Ctrl \u21e7 C"));
+        QTRY_VERIFY(find("strengthMeter")->isVisible());
+        QCOMPARE(find("strengthMeter")->property("label").toString(), QString("Strong · 20 characters"));
+        QTRY_VERIFY(find("watchtowerBanner")->isVisible());
+        QCOMPARE(find("watchtowerBanner")->property("text").toString(), QString("No problems found by Watchtower."));
+        QCOMPARE(find("modifiedAt")->property("text").toString(), QString("Modified 2 days ago"));
+
+        // Senha reutilizada: a faixa diz em quantos outros itens, e Corrigir edita.
+        auto get = m_daemon->results["get"].toObject();
+        auto item = get["item"].toObject();
+        item["id"] = "gmail-1";
+        item["title"] = "Gmail";
+        get["item"] = item;
+        m_daemon->results["get"] = get;
+        m_backend->selectItem("pessoal-0", "gmail-1");
+        QTRY_COMPARE(find("watchtowerBanner")->property("kind").toString(), QString("warn"));
+        QCOMPARE(find("watchtowerBanner")->property("text").toString(), QString("This password is also used in 1 other item."));
+        QMetaObject::invokeMethod(find("watchtowerBannerFix"), "clicked");
+        QTRY_VERIFY(find("titleField") && find("titleField")->isVisible());
+        QMetaObject::invokeMethod(find("cancelEdit"), "clicked");
+        QTRY_VERIFY(!find("titleField")->isVisible());
+
+        // Dispensado na Watchtower: sem faixa.
+        auto w = m_daemon->results["watchtower"].toObject();
+        w["ignored"] = QJsonArray{QJsonObject{{"vault_id", "pessoal-0"}, {"id", "gmail-1"}}};
+        m_daemon->results["watchtower"] = w;
+        m_backend->loadWatchtower();
+        QTRY_VERIFY(!find("watchtowerBanner")->isVisible());
+    }
+
+    // Edição: o medidor acompanha a senha digitada (o daemon estima), e a
+    // senha gerada entra no campo.
+    void editingUpdatesTheStrengthWhileTyping() {
+        open(mockupVault);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTRY_VERIFY(find("editButton"));
+        key(Qt::Key_E, Qt::ControlModifier);
+        auto *password = find("edit_password");
+        QTRY_VERIFY(password && password->isVisible());
+
+        m_daemon->results["strength"] = QJsonObject{{"score", 1}, {"length", 6}};
+        password->setProperty("text", "");
+        password->forceActiveFocus();
+        type("abc123");
+        QTRY_COMPARE(find("strengthMeter")->property("score").toInt(), 1);
+        QVERIFY(find("strengthMeter")->property("label").toString().contains(" 6 "));
+        QCOMPARE(lastParams("strength").toObject().value("password").toString(), QString("abc123"));
+
+        m_daemon->results["strength"] = QJsonObject{{"score", 4}, {"length", 12}};
+        type("!Zq#9x");
+        QTRY_COMPARE(find("strengthMeter")->property("score").toInt(), 4);
+        QVERIFY(find("strengthMeter")->property("label").toString().contains(" 12 "));
+        shot("main-editing-strength");
+
+        // O gerador preenche o campo.
+        m_daemon->results["generate"] = QJsonValue("Gerada-Pelo-Daemon-42");
+        QObject *generator = find<QObject>("generatorPopup");
+        auto *generate = find("generate_password");
+        generate->forceActiveFocus(); // como no clique, o foco sai do campo
+        QMetaObject::invokeMethod(generate, "clicked");
+        QTRY_VERIFY(generator->property("opened").toBool());
+        shot("generator");
+        QMetaObject::invokeMethod(find("useGenerated"), "clicked");
+        QTRY_COMPARE(password->property("text").toString(), QString("Gerada-Pelo-Daemon-42"));
+    }
+
+    // Desbloqueio: a conta aparece, o Enter destrava, e a senha errada mostra
+    // o erro na própria tela até o usuário voltar a digitar.
+    void unlockScreenShowsTheAccountAndErrors() {
+        auto locked = [](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+            d.errors["unlock"] = "senha incorreta";
+        };
+        QTemporaryDir dir;
+        useGlass(dir);
+        open(locked);
+        QTRY_VERIFY(find("unlockAccount") && find("unlockAccount")->isVisible());
+        QVERIFY(visibleText(find("unlockAccount")).contains("voce@exemplo.com"));
+        QVERIFY(visibleText(find("unlockAccount")).contains("cofre.exemplo.com"));
+        QVERIFY(find("unlockPassword")->hasActiveFocus());
+        QVERIFY(!find("unlockError")->isVisible());
+        QVERIFY(find("unlockQuick")->isVisible());
+        type("errada");
+        shot("glass-unlock");
+        key(Qt::Key_Return);
+        QTRY_VERIFY(m_daemon->called("unlock"));
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("errada"));
+        QTRY_VERIFY(find("unlockError")->isVisible());
+        QCOMPARE(find("unlockError")->property("text").toString(), QString("senha incorreta"));
+        QVERIFY(find("unlockPassword")->property("invalid").toBool());
+        shot("unlock-error");
+        type("x");
+        QTRY_VERIFY(!find("unlockError")->isVisible());
+        noGlass();
+    }
+
+    // Sem a chave efêmera no daemon (reiniciado, ou nunca destravado com a senha
+    // mestra), o botão do login do sistema só daria erro: não aparece.
+    void unlockHidesSystemSignInWhenUnavailable() {
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", false}}; });
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        QVERIFY(!find("unlockQuick")->isVisible());
+    }
+
+    // Digital cadastrada e pronta no polkit: o botão fala da digital, e antes da
+    // primeira senha mestra uma dica explica a ordem.
+    void unlockOffersTheFingerprint() {
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", false}};
+        });
+        QTRY_VERIFY(find("fingerprintHint") && find("fingerprintHint")->isVisible());
+        QVERIFY(find("fingerprintHint")->property("text").toString().contains("Settings"));
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", false},
+                                              {"quick_unlock_enabled", true}};
+        });
+        QTRY_VERIFY(find("fingerprintHint") && find("fingerprintHint")->property("text").toString().contains("master password once"));
+        QVERIFY(!find("unlockQuick")->isVisible());
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"fingerprint", true}, {"quick_unlock", true}};
+        });
+        QTRY_VERIFY(find("unlockQuick") && find("unlockQuick")->isVisible());
+        QCOMPARE(find("unlockQuick")->property("text").toString(), QString("Unlock with fingerprint"));
+        QVERIFY(!find("fingerprintHint")->isVisible());
+    }
+
+    // O desbloqueio do mockup no recuo opaco (o com vidro sai no teste acima).
+    void mockupUnlockOpaqueScene() {
+        noGlass();
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+        });
+        QTRY_VERIFY(find("unlockAccount") && find("unlockAccount")->isVisible());
+        type("senha-de-exemplo");
+        QTest::qWait(100);
+        shot("opaque-unlock");
+        // No recuo, nada fica translúcido.
+        QCOMPARE(find("windowBackground")->property("color").value<QColor>().alphaF(), 1.0);
+    }
+
+    // A tela do mockup GlassWatchtower: 1 vazada, 3 reutilizadas, 2 fracas e 5 sem 2FA.
+    void mockupWatchtowerScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
+    void mockupWatchtowerScene() {
+        QFETCH(bool, glass);
+        QTemporaryDir dir;
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
+        open([](FakeDaemon &d) {
+            mockupVault(d);
+            auto ref = [](const char *id, const char *title, const char *user, const char *vault = "Pessoal") {
+                return QJsonObject{{"vault_id", "pessoal-0"}, {"id", id}, {"title", title}, {"username", user}, {"vault", vault}};
+            };
+            QJsonObject leaked = ref("linkedin-3", "LinkedIn", "voce@exemplo.com");
+            leaked["count"] = 4;
+            QJsonObject weak1 = ref("w1", "Roteador", "admin"), weak2 = ref("w2", "Fórum", "voce");
+            weak1["strength"] = 0;
+            weak2["strength"] = 1;
+            QJsonArray no2fa;
+            for (const char *t : {"Amazon", "Dropbox", "Twitter", "Steam", "PayPal"})
+                no2fa.append(ref(t, t, "voce@exemplo.com"));
+            d.results["watchtower"] = QJsonObject{
+                {"breach_check", true}, {"last_check", double(QDateTime::currentMSecsSinceEpoch() - 5 * 60000)}, {"unchecked", 0},
+                {"breached", QJsonArray{leaked}},
+                {"reused", QJsonArray{QJsonObject{{"total", 3}, {"items", QJsonArray{ref("gmail-1", "Gmail", "voce@exemplo.com"),
+                                                                                    ref("docker-0", "Docker Hub", "voce"),
+                                                                                    ref("spotify-4", "Spotify", "voce@exemplo.com", "Família")}}}}},
+                {"weak", QJsonArray{weak1, weak2}}, {"no_2fa", no2fa}, {"ignored", QJsonArray{}}};
+        });
+        resizeWindow(1168, 720);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
+        QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
+        QTRY_VERIFY(find("watchtowerPage"));
+        QTRY_COMPARE(find("watchtowerReusedTitle")->property("text").toString().contains("3"), true);
+        QVERIFY(find("watchtowerFix_breached_linkedin-3")->isVisible());
+        QTest::qWait(100);
+        shot(QString(glass ? "glass-" : "opaque-") + "watchtower");
+        noGlass();
+    }
+
+    // A tela do mockup GlassQuick: a busca "banco" com 4 resultados.
+    void mockupQuickScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
+    void mockupQuickScene() {
+        QFETCH(bool, glass);
+        QTemporaryDir dir;
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
+        open([](FakeDaemon &d) {
+            mockupVault(d);
+            auto item = [](const char *id, const char *title, const char *detail, const char *vault = "Pessoal") {
+                return QJsonObject{{"vault_id", "pessoal-0"}, {"vault", vault}, {"id", id}, {"title", title}, {"kind", "login"},
+                                   {"detail", detail}, {"favorite", false}};
+            };
+            d.results["search"] = QJsonArray{item("inter-2", "Banco Inter", "agência 0001 · conta corrente"),
+                                             item("bb-1", "Banco do Brasil", "voce · Família", "Família"),
+                                             item("nubank-3", "Cartão Nubank", "Mastercard •••• 4821"),
+                                             item("caixa-2", "Caixa — internet banking", "voce@exemplo.com")};
+        }, true);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
+        if (glass)
+            resizeWindow(680, 363);
+        type("banco");
+        QTRY_COMPARE(find("quickList")->property("count").toInt(), 4);
+        QTest::qWait(100);
+        shot(QString(glass ? "glass-" : "opaque-") + "quick");
+        noGlass();
+    }
+
+    // Painel que desce da barra (layer-shell no app real): o pedido de
+    // destravar e o desbloqueio num cartão só, sem ícone com fundo.
+    void promptPanelScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+            d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};
+        }, false, "p1", true);
+        QTRY_VERIFY(find("promptPanelFlat") && find("promptPanelFlat")->isVisible());
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        QVERIFY(window()->height() < 420);
+        shot("panel-prompt");
+        noGlass();
+    }
+
+    void quickPanelScene() {
+        QTemporaryDir dir;
+        useGlass(dir);
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; }, true, {}, true);
+        QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
+        shot("panel-quick-locked");
+        noGlass();
+    }
+
+    // A tela do mockup GlassMain, para comparar (tools/compare-mockup.sh).
+    void mockupMainScene_data() {
+        QTest::addColumn<bool>("glass");
+        QTest::newRow("glass") << true;
+        QTest::newRow("opaque") << false;
+    }
+
+    void mockupMainScene() {
+        QFETCH(bool, glass);
+        QTemporaryDir dir;
+        if (glass)
+            useGlass(dir);
+        else
+            noGlass();
+        open(mockupVault);
+        if (glass)
+            QTRY_VERIFY(m_theme->blur());
+        resizeWindow(1168, 720);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTest::qWait(100);
+        shot(QString(glass ? "glass-" : "opaque-") + "main");
+        noGlass();
+    }
+
+    // "Transparência" nas configurações: com o blur do Hyprland, a janela é
+    // translúcida; desligar deixa opaca, e a escolha fica para a próxima vez.
+    void transparencyPreference() {
+        QTemporaryDir dir;
+        const QString command = dir.filePath("hyprctl");
+        QFile script(command);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho '{\"option\": \"decoration:rounding\", \"int\": 14}'\necho\n"
+                     "echo '{\"option\": \"decoration:blur:enabled\", \"bool\": true}'\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        m_hyprctl = command;
+        auto background = [this] { return find("windowBackground")->property("color").value<QColor>(); };
+        auto settings = [](FakeDaemon &d) {
+            unlocked(d);
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}};
+        };
+
+        open(settings);
+        QTRY_VERIFY(m_theme->blur());
+        QTRY_VERIFY(background().alphaF() < 1);
+        shot("glass-on");
+
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        auto *toggle = find("transparencySwitch");
+        QVERIFY(toggle);
+        QVERIFY(toggle->property("checked").toBool());
+        QTest::mouseClick(window(), Qt::LeftButton, {}, toggle->mapToScene(QPointF(toggle->width() / 2, toggle->height() / 2)).toPoint());
+        QTRY_VERIFY(!toggle->property("checked").toBool());
+        QTRY_COMPARE(background().alphaF(), 1.0);
+
+        // Reopened, the app remembers the choice.
+        open(settings);
+        QTRY_VERIFY(m_theme->blur());
+        QTest::qWait(100);
+        QCOMPARE(background().alphaF(), 1.0);
+        QCOMPARE(QSettings().value("appearance/transparency").toBool(), false);
+
+        QSettings().remove("appearance");
+        m_hyprctl = "/nonexistent/hyprctl";
+    }
+
     void onboardingPaths() {
         open([](FakeDaemon &d) {
             d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
@@ -421,20 +1319,82 @@ private slots:
         shot("add-device");
     }
 
-    void integrityShowsForkAlert() {
-        open([](FakeDaemon &d) {
+    void integrityStates_data() {
+        QTest::addColumn<bool>("singleDevice");
+        QTest::addColumn<QJsonObject>("vault");
+        QTest::addColumn<QStringList>("expected");
+        QTest::addColumn<QStringList>("absent");
+
+        const QJsonObject head{{"vault_id", "v1"}, {"log", "items"}, {"timestamp", qint64(1730000000000)},
+                               {"signature", "c2lnbmF0dXJh"}};
+        QJsonObject mine = head, theirs = head;
+        mine["seq"] = 41;
+        mine["hash"] = "bWluaGE=";
+        theirs["seq"] = 39;
+        theirs["hash"] = "ZGVsZXM=";
+
+        QTest::newRow("consistent")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
+                           {"needs_comparison", false}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"4KQ-7ZP", "Last compared"}
+            << QStringList{"Alert:", "Never compared", "only device", "Compare this code"};
+        QTest::newRow("fork")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
+                           {"needs_comparison", false},
+                           {"fork", QJsonObject{{"mine_seq", 41}, {"theirs_seq", 39},
+                                                {"proof", QJsonObject{{"mine", mine}, {"theirs", theirs}}}}},
+                           {"frozen", true}}
+            << QStringList{"Alert:", "(41 and 39)", "Show proof"}
+            << QStringList{"Never compared", "only device"};
+        QTest::newRow("never-compared")
+            << false
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", QJsonValue()},
+                           {"needs_comparison", true}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"Never compared with another device", "Compare this code"}
+            << QStringList{"Alert:", "Last compared", "only device"};
+        QTest::newRow("single-device")
+            << true
+            << QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", QJsonValue()},
+                           {"needs_comparison", true}, {"fork", QJsonValue()}, {"frozen", false}}
+            << QStringList{"This is your only device", "Never compared"}
+            << QStringList{"Alert:", "Last compared"};
+    }
+
+    void integrityStates() {
+        QFETCH(bool, singleDevice);
+        QFETCH(QJsonObject, vault);
+        QFETCH(QStringList, expected);
+        QFETCH(QStringList, absent);
+        open([&](FakeDaemon &d) {
             unlocked(d);
             d.results["integrity"] = QJsonArray{QJsonObject{
-                {"account_id", "a1"}, {"single_device", false},
-                {"lan", QJsonObject{{"enabled", true}, {"listening", true}, {"peers_seen", 1}}},
-                {"vaults", QJsonArray{QJsonObject{{"vault_id", "v1"}, {"code", "4KQ-7ZP"}, {"last_compared", qint64(1730000000000)},
-                                                  {"fork", QJsonObject{{"mine_seq", 41}, {"theirs_seq", 39}}}, {"frozen", true}}}}}};
+                {"account_id", "a1"}, {"single_device", singleDevice},
+                {"lan", QJsonObject{{"enabled", true}, {"listening", true}, {"peers_seen", singleDevice ? 0 : 1}}},
+                {"vaults", QJsonArray{vault}}}};
         });
         QMetaObject::invokeMethod(find("navIntegrity"), "clicked");
         QTest::qWait(100);
         QVERIFY(m_daemon->called("integrity"));
         QCOMPARE(m_backend->integrity().size(), 1);
-        shot("integrity");
+        const QString text = visibleText(window()->contentItem());
+        for (const QString &e : expected) QVERIFY2(text.contains(e), qPrintable(e + " ausente em:\n" + text));
+        for (const QString &a : absent) QVERIFY2(!text.contains(a), qPrintable(a + " não deveria aparecer em:\n" + text));
+
+        if (vault.value("fork").isObject()) {
+            // A prova começa escondida e mostra as duas cabeças assinadas.
+            QVERIFY(!find("forkProof")->isVisible());
+            QMetaObject::invokeMethod(find("forkProofToggle"), "clicked");
+            QTest::qWait(50);
+            QVERIFY(find("forkProof")->isVisible());
+            const QString proof = find("forkProof")->property("text").toString();
+            for (const char *part : {"\"mine\"", "\"theirs\"", "bWluaGE=", "ZGVsZXM=", "c2lnbmF0dXJh"})
+                QVERIFY2(proof.contains(part), qPrintable(proof));
+            shot("integrity");
+        } else {
+            shot(QString("integrity-") + QTest::currentDataTag());
+        }
     }
 
     void themeSwitchRecolorsTheOpenWindow() {
@@ -596,7 +1556,11 @@ private slots:
                                               {"security_key", QJsonObject{{"enrolled", true}, {"password_required", false},
                                                                            {"library", true}, {"connected", true}}}};
         });
-        QTRY_VERIFY(find("unlockWithKey") && find("unlockWithKey")->isVisible());
+        // "Usar chave de segurança" mostra o PIN e o botão da chave.
+        QTRY_VERIFY(find("showKeyUnlock") && find("showKeyUnlock")->isVisible());
+        QVERIFY(!find("unlockWithKey")->isVisible());
+        QMetaObject::invokeMethod(find("showKeyUnlock"), "clicked");
+        QTRY_VERIFY(find("unlockWithKey")->isVisible());
         QVERIFY(!find("securityKeyNotice")->isVisible());
         find("unlockKeyPin")->forceActiveFocus();
         type("1234");
@@ -759,7 +1723,7 @@ private slots:
         };
         open(vault);
         // O número de vazadas aparece na barra lateral desde o desbloqueio.
-        QTRY_VERIFY(find("navWatchtower")->property("text").toString().contains("(1)"));
+        QTRY_COMPARE(find("navWatchtower")->property("badge").toInt(), 1);
         QMetaObject::invokeMethod(find("navWatchtower"), "clicked");
         QTRY_VERIFY(find("watchtowerPage"));
         QTRY_VERIFY(find("watchtowerBreachedTitle")->isVisible());
@@ -851,15 +1815,18 @@ private slots:
         shot("watchtower-off");
     }
 
-    // The README picture: the default accent (no Omarchy theme) and made-up
-    // data. With OMAPASSWD_README_SHOT=<file.png> it saves the window there.
+    // The README picture: the default theme, glass on and made-up data. With
+    // OMAPASSWD_README_SHOT=<file.png> it saves the (translucent) window there;
+    // tools/readme-shot.sh puts it over a wallpaper.
     void readmeScreenshot() {
+        QTemporaryDir dir;
+        useGlass(dir);
         open([](FakeDaemon &d) {
             unlocked(d);
             d.results["vaults"] = QJsonArray{
-                QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}},
-                QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}},
-                QJsonObject{{"vault_id", "v3"}, {"name", "Trabalho"}, {"permission", "write"}, {"shared", true}}};
+                QJsonObject{{"vault_id", "v1"}, {"name", "Pessoal"}, {"permission", "manage"}, {"items", 5}},
+                QJsonObject{{"vault_id", "v2"}, {"name", "Família"}, {"permission", "manage"}, {"shared", true}, {"items", 1}},
+                QJsonObject{{"vault_id", "v3"}, {"name", "Trabalho"}, {"permission", "write"}, {"shared", true}, {"items", 1}}};
             auto row = [](const char *id, const char *title, const char *user, const char *kind) {
                 QJsonObject o = summary(id, title, user);
                 o["kind"] = kind;
@@ -888,11 +1855,13 @@ private slots:
         QCOMPARE(find("itemList")->property("currentIndex").toInt(), 1);
         QTRY_VERIFY(find("totpCountdown") && find("totpCountdown")->isVisible());
         QTRY_VERIFY(find("navWatchtower"));
+        QTRY_VERIFY(m_theme->blur());
         const QString path = qEnvironmentVariable("OMAPASSWD_README_SHOT");
         if (!path.isEmpty()) {
             QTest::qWait(200);
             QVERIFY(window()->grabWindow().save(path));
         }
+        noGlass();
     }
 
     void attachmentsAddSaveAndRemove() {

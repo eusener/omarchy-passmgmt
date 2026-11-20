@@ -84,6 +84,23 @@ async fn passkeys_are_created_used_reverified_and_synced() {
     assert!(pk.get("private_key").is_none());
     let none = port.call("passkey.list", json!({ "url": "https://outro.example/", "rp_id": "outro.example" })).await;
     assert_eq!(none["result"], json!([]));
+
+    // O popup da extensão também mostra a passkey do site (sem chave privada),
+    // mas `fill` não entrega nada dela.
+    let sg = port.call("suggest", json!({ "url": "https://app.exemplo.com/login", "kind": "passkey" })).await;
+    assert_eq!(sg["result"][0]["passkey"], json!(true), "{sg}");
+    assert_eq!(sg["result"][0]["username"], json!("ana"));
+    assert!(sg["result"][0].get("private_key").is_none());
+    let sg = port.call("suggest", json!({ "url": "https://outro.example/", "kind": "passkey" })).await;
+    assert_eq!(sg["result"], json!([]));
+    let f = port
+        .call(
+            "fill",
+            json!({ "url": "https://exemplo.com/", "kind": "passkey",
+                                      "vault_id": pk["vault_id"], "item_id": pk["id"] }),
+        )
+        .await;
+    assert!(f.get("error").is_some(), "{f}");
     let get = |uv: bool| {
         json!({ "url": "https://exemplo.com/login", "rp_id": "exemplo.com", "vault_id": pk["vault_id"],
                                 "item_id": pk["id"], "client_data_hash": cdh("login"), "uv_required": uv })

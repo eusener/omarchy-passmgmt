@@ -98,7 +98,10 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
     let req = |fp: Option<&str>| json!({ "server_url": s.url, "invite": invite, "email": "ana@exemplo.com", "password": PASSWORD, "fingerprint": fp });
     let fp = c.call("account.register", req(None)).await.unwrap()["fingerprint"].as_str().unwrap().to_owned();
     c.call("account.register", req(Some(&fp))).await.unwrap();
+    let before = c.call("status", json!(null)).await.unwrap()["last_sync_at"].as_i64().unwrap();
     c.call("sync", json!(null)).await.unwrap();
+    // O status guarda a hora da última sincronização (a GUI aberta depois a mostra).
+    assert!(c.call("status", json!(null)).await.unwrap()["last_sync_at"].as_i64().unwrap() > before.max(0));
     let personal = c.call("vaults", json!(null)).await.unwrap()[0]["vault_id"].clone();
     let account_id = c.call("accounts", json!(null)).await.unwrap()[0]["account_id"].as_str().unwrap().to_owned();
 
@@ -114,12 +117,46 @@ async fn breach_check_sends_only_prefixes_and_feeds_the_watchtower() {
         .call("item.save", json!({ "vault": personal, "item": login("Roteador", "http://192.168.0.1", LEAKED, false) }))
         .await
         .unwrap();
-    c.call(
-        "item.save",
-        json!({ "vault": personal, "item": login("E-mail", "https://mail.exemplo.com", STRONG, false) }),
-    )
-    .await
-    .unwrap();
+    let email = c
+        .call(
+            "item.save",
+            json!({ "vault": personal, "item": login("E-mail", "https://mail.exemplo.com", STRONG, false) }),
+        )
+        .await
+        .unwrap();
+
+    // Força no detalhe: o daemon estima com o zxcvbn, mesmo sem revelar a senha;
+    // sem senha, nada. O método `strength` serve à edição.
+    let strength_of = |id: &Value| json!({ "vault": personal, "item": id });
+    assert!(c.call("get", strength_of(&router["id"])).await.unwrap()["strength"].as_u64().unwrap() <= 1);
+    assert_eq!(c.call("get", strength_of(&email["id"])).await.unwrap()["strength"], json!(4));
+    let detail = c.call("get", strength_of(&email["id"])).await.unwrap();
+    assert_eq!((detail["strength"].clone(), detail["password_length"].clone()), (json!(4), json!(17)));
+    let note = c
+        .call("item.save", json!({ "vault": personal, "item": { "title": "Nota", "data": { "type": "secure_note" } } }))
+        .await
+        .unwrap();
+    assert!(c.call("get", strength_of(&note["id"])).await.unwrap()["strength"].is_null());
+    // A barra lateral mostra quantos itens cada cofre tem.
+    assert_eq!(c.call("vaults", json!(null)).await.unwrap()[0]["items"], json!(6));
+    // O subtítulo da lista não traz segredo: de um cartão, só os 4 últimos dígitos.
+    let card = json!({ "title": "Nubank", "data": { "type": "card", "number": "5555 4444 3333 4821", "brand": "Mastercard", "cvv": "123" } });
+    c.call("item.save", json!({ "vault": personal, "item": card })).await.unwrap();
+    let wifi =
+        json!({ "title": "Casa", "data": { "type": "wifi_network", "ssid": "Casa", "password": "senha-wifi-longa" } });
+    c.call("item.save", json!({ "vault": personal, "item": wifi })).await.unwrap();
+    let list = c.call("list", json!({ "vault": personal })).await.unwrap();
+    let detail = |title: &str| list.as_array().unwrap().iter().find(|i| i["title"] == title).unwrap()["detail"].clone();
+    assert_eq!(detail("Nubank"), json!("Mastercard •••• 4821"));
+    assert_eq!(detail("Casa"), json!("WPA2"));
+    assert_eq!(detail("E-mail"), json!("ana@exemplo.com"));
+    assert_eq!(detail("Nota"), json!(""));
+    assert!(!list.to_string().contains("5555 4444"));
+    let r = c.call("strength", json!({ "password": STRONG })).await.unwrap();
+    assert_eq!((r["score"].clone(), r["length"].clone()), (json!(4), json!(17)));
+    let r = c.call("strength", json!({ "password": "ana2024", "context": ["ana"] })).await.unwrap();
+    assert!(r["score"].as_u64().unwrap() <= 1, "{r}");
+    assert_eq!(code(c.call("strength", json!({})).await), codes::INVALID_PARAMS);
 
     // Desligada: nenhuma requisição, nem pela checagem, nem ao salvar, nem pela semanal.
     let mut settings = c.call("settings", json!(null)).await.unwrap();

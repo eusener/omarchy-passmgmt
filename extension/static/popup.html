@@ -8,10 +8,11 @@
   code { display: block; background: var(--panel); padding: 6px 8px; border-radius: 6px; user-select: all; white-space: pre-wrap; }
   .site { padding: 4px 12px; color: var(--muted); font-size: 11px; }
   .copy { flex: none; padding: 4px 8px; font-size: 11px; }
+  .version { font-weight: 400; font-size: 11px; color: var(--muted); }
   #copied { padding: 6px 12px; color: var(--accent); min-height: 1em; }
 </style></head>
 <body>
-  <header><div class="brand"><span class="logo"></span>omapasswd</div><button class="flat" id="lock" data-i18n="lock" hidden></button></header>
+  <header><div class="brand"><span class="logo"></span>Omapasswd<span class="version" id="version"></span></div><button class="flat" id="lock" data-i18n="lock" hidden></button></header>
   <div id="state" hidden></div>
   <div id="vault" hidden>
     <input type="search" id="search" data-i18n-placeholder="searchSite">

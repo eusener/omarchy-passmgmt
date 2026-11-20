@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Preenchimento, salvamento e passkeys do omapasswd, seu gerenciador de senhas auto-hospedado"
+    "message": "Preenchimento, salvamento e passkeys do Omapasswd, seu gerenciador de senhas auto-hospedado"
   },
   "fillLoginCommand": {
     "message": "Preencher o login desta página"
@@ -9,13 +9,13 @@
     "message": "Nada foi preenchido: o campo ou este menu não estava totalmente visível."
   },
   "unlockToFill": {
-    "message": "Destrave o omapasswd para preencher"
+    "message": "Destrave o Omapasswd para preencher"
   },
   "appMissingShort": {
-    "message": "O omapasswd para desktop não está instalado."
+    "message": "O Omapasswd para desktop não está instalado."
   },
   "appNotRunningShort": {
-    "message": "O omapasswd não está rodando."
+    "message": "O Omapasswd não está rodando."
   },
   "useGenerated": {
     "message": "Usar senha gerada"
@@ -25,6 +25,12 @@
   },
   "useDraft": {
     "message": "Usar a senha gerada antes"
+  },
+  "passkeyTag": {
+    "message": "Passkey"
+  },
+  "passkeyHint": {
+    "message": "Escolha entrar com passkey no site para usá-la."
   },
   "nothingForSite": {
     "message": "Nenhum login para $1"
@@ -99,13 +105,13 @@
     "message": "Já instalou? Navegadores instalados por Flatpak ou Snap não conseguem falar com apps do sistema. Instale o navegador pelo pacman."
   },
   "appMissing": {
-    "message": "É preciso o omapasswd para desktop. Instale a partir da pasta do código do omapasswd:"
+    "message": "É preciso o Omapasswd para desktop. Instale a partir da pasta do código do Omapasswd:"
   },
   "appMissingAfter": {
-    "message": "Depois abra o app omapasswd uma vez e recarregue esta página."
+    "message": "Depois abra o app Omapasswd uma vez e recarregue esta página."
   },
   "appNotRunning": {
-    "message": "O omapasswd não está rodando. Abra o app ou inicie o serviço:"
+    "message": "O Omapasswd não está rodando. Abra o app ou inicie o serviço:"
   },
   "unlock": {
     "message": "Destravar"
@@ -132,7 +138,7 @@
     "message": "Passkey"
   },
   "passkeyLocked": {
-    "message": "Destrave o omapasswd para usar passkeys em $1."
+    "message": "Destrave o Omapasswd para usar passkeys em $1."
   },
   "passkeySaveHeading": {
     "message": "Salvar uma passkey de $1 em $2?"

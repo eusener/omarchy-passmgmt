@@ -1,0 +1,28 @@
+#!/bin/sh
+# Compila os shaders de src/ui/shaders/*.frag para .qsb, que o resources.qrc
+# embute. Usado por bin/build, bin/test e pelo PKGBUILD. Precisa do qsb, do
+# pacote qt6-shadertools.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+QSB="${QSB:-}"
+if [ -z "$QSB" ]; then
+    for candidate in /usr/lib/qt6/bin/qsb "$(command -v qsb6 2>/dev/null || true)" "$(command -v qsb 2>/dev/null || true)"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            QSB="$candidate"
+            break
+        fi
+    done
+fi
+if [ -z "$QSB" ]; then
+    echo "qsb não encontrado: instale o pacote qt6-shadertools (sudo pacman -S qt6-shadertools)" >&2
+    exit 1
+fi
+
+for src in "$ROOT"/src/ui/shaders/*.frag; do
+    out="$src.qsb"
+    if [ ! -e "$out" ] || [ "$src" -nt "$out" ]; then
+        "$QSB" --qt6 -o "$out" "$src"
+    fi
+done

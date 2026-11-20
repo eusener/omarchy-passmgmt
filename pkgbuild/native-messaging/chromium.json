@@ -1,5 +1,5 @@
 {
-  "name": "dev.omapasswd.native",
+  "name": "dev.omapasswd",
   "description": "omapasswd",
   "path": "/usr/lib/omapasswd/native-host",
   "type": "stdio",

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Sobe a versão do omapasswd pelos commits desde a última versão (tag vX.Y.Z).
+
+Regras (Conventional Commits):
+  - "BREAKING CHANGE:" no corpo, ou "tipo!:" no título  -> major
+  - "feat:" (ou "feat(escopo):")                        -> minor
+  - qualquer outro commit                                -> patch
+Sem commits novos desde a última tag, a versão não muda. Os commits de versão
+("chore(release): ...") não contam.
+
+A versão nova vai para VERSION (a fonte única), Cargo.toml do workspace e as
+dependências internas, Cargo.lock, extension/package.json e package-lock.json
+e o pkgver do PKGBUILD. Esses arquivos ganham um commit só deles
+("chore(release): X.Y.Z") e a tag vX.Y.Z. Roda no prepare() do PKGBUILD, a
+cada build do pacote.
+
+Uso: version-bump [--dry-run]
+  --dry-run   só mostra a versão que viria, sem gravar nada
+Com OMAPASSWD_NO_BUMP=1, não faz nada (útil para rebuilds).
+"""
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RELEASE_PREFIX = "chore(release):"
+
+
+def git(*args, check=True):
+    result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        sys.exit(f"version-bump: git {' '.join(args)} falhou: {result.stderr.strip()}")
+    return result
+
+
+def last_tag():
+    result = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def commits_since(tag):
+    revs = f"{tag}..HEAD" if tag else "HEAD"
+    out = git("log", "--format=%s%x00%b%x1e", revs).stdout
+    commits = []
+    for record in out.split("\x1e"):
+        record = record.strip("\n")
+        if not record:
+            continue
+        subject, _, body = record.partition("\x00")
+        if subject.startswith(RELEASE_PREFIX):
+            continue
+        commits.append((subject, body))
+    return commits
+
+
+def level_of(commits):
+    """0 = patch, 1 = minor, 2 = major."""
+    level = 0
+    for subject, body in commits:
+        if re.match(r"^\w+(\([^)]*\))?!:", subject) or re.search(r"^BREAKING[ -]CHANGE:", body, re.M):
+            return 2
+        if re.match(r"^feat(\([^)]*\))?:", subject):
+            level = 1
+    return level
+
+
+def bump(version, level):
+    major, minor, patch = (int(p) for p in version.split("."))
+    if level == 2:
+        return f"{major + 1}.0.0"
+    if level == 1:
+        return f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def replace(path, pattern, repl, count=0, flags=0):
+    full = os.path.join(ROOT, path)
+    with open(full, encoding="utf-8") as f:
+        text = f.read()
+    new, n = re.subn(pattern, repl, text, count=count, flags=flags)
+    if n == 0:
+        sys.exit(f"version-bump: não achei a versão em {path}")
+    with open(full, "w", encoding="utf-8") as f:
+        f.write(new)
+    return path
+
+
+def write_version(old, new):
+    changed = []
+    with open(os.path.join(ROOT, "VERSION"), "w", encoding="utf-8") as f:
+        f.write(new + "\n")
+    changed.append("VERSION")
+    # Workspace: [workspace.package] version, e as dependências internas por caminho.
+    changed.append(replace("Cargo.toml", r'(\[workspace\.package\][^\[]*?\nversion = ")[^"]+(")', rf"\g<1>{new}\2", 1, re.S))
+    for crate in sorted(os.listdir(os.path.join(ROOT, "crates"))):
+        path = os.path.join("crates", crate, "Cargo.toml")
+        if not os.path.exists(os.path.join(ROOT, path)):
+            continue
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            if re.search(r'omapasswd-(core|proto) = \{ version = "', f.read()):
+                changed.append(replace(path, r'(omapasswd-(?:core|proto) = \{ version = ")[^"]+(")', rf"\g<1>{new}\2"))
+    # Cargo.lock: os pacotes do workspace (o build usa --locked).
+    changed.append(replace("Cargo.lock", r'(name = "omapasswd[\w-]*"\nversion = ")[^"]+(")', rf"\g<1>{new}\2"))
+    # Extensão: package.json e as duas primeiras ocorrências do package-lock (raiz e "").
+    changed.append(replace("extension/package.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\2", 1))
+    changed.append(replace("extension/package-lock.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\2", 2))
+    changed.append(replace("pkgbuild/PKGBUILD", r"^pkgver=.*$", f"pkgver={new}", 1, re.M))
+    replace("pkgbuild/PKGBUILD", r"^pkgrel=.*$", "pkgrel=1", 1, re.M)
+    return sorted(set(changed))
+
+
+def main():
+    if os.environ.get("OMAPASSWD_NO_BUMP") == "1":
+        print("version-bump: OMAPASSWD_NO_BUMP=1, versão mantida")
+        return
+    dry = "--dry-run" in sys.argv[1:]
+    with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as f:
+        current = f.read().strip()
+    tag = last_tag()
+    commits = commits_since(tag)
+    if not commits:
+        print(f"version-bump: nenhum commit novo desde {tag or 'o início'}, versão {current}")
+        return
+    new = bump(current, level_of(commits))
+    kind = ["patch", "minor", "major"][level_of(commits)]
+    print(f"version-bump: {current} -> {new} ({kind}, {len(commits)} commit(s) desde {tag or 'o início'})")
+    if dry:
+        return
+    changed = write_version(current, new)
+    # Dentro do makepkg, o git pode não achar user.name/user.email: usa a
+    # identidade do último commit.
+    identity = []
+    if git("config", "user.email", check=False).returncode != 0:
+        name, email = git("log", "-1", "--format=%an%x00%ae").stdout.strip().split("\x00")
+        identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
+    git("add", "--", *changed)
+    # Só os arquivos de versão entram no commit, mesmo com outras mudanças em andamento.
+    result = git(*identity, "commit", "--quiet", "-m", f"{RELEASE_PREFIX} {new}", "--only", "--", *changed, check=False)
+    if result.returncode != 0:
+        # Sem o commit, a versão volta: o próximo build não pode subir duas vezes.
+        git("restore", "--staged", "--worktree", "--", *changed, check=False)
+        sys.exit(f"version-bump: o commit da versão falhou, nada mudou: {result.stderr.strip()}")
+    git("tag", f"v{new}")
+
+
+if __name__ == "__main__":
+    main()

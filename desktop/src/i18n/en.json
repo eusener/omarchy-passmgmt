@@ -1,4 +1,8 @@
 {
+  "%1 · and %n more account(s)": {
+    "one": "%1 · and %n more account",
+    "other": "%1 · and %n more accounts"
+  },
   "%1: last backup %2 · %n copy(ies) · last verified %3": {
     "one": "%1: last backup %2 · %n copy · last verified %3",
     "other": "%1: last backup %2 · %n copies · last verified %3"
@@ -15,9 +19,25 @@
     "one": "%n attachment",
     "other": "%n attachments"
   },
+  "%n character(s)": {
+    "one": "%n character",
+    "other": "%n characters"
+  },
   "%n configured": {
     "one": "%n configured",
     "other": "%n configured"
+  },
+  "%n day(s) ago": {
+    "one": "%n day ago",
+    "other": "%n days ago"
+  },
+  "%n digit(s)": {
+    "one": "%n digit",
+    "other": "%n digits"
+  },
+  "%n hour(s) ago": {
+    "one": "%n hour ago",
+    "other": "%n hours ago"
   },
   "%n item(s) already exist in this vault (same title, website and username):": {
     "one": "%n item already exists in this vault (same title, website and username):",
@@ -26,6 +46,10 @@
   "%n item(s) will be imported:": {
     "one": "%n item will be imported:",
     "other": "%n items will be imported:"
+  },
+  "%n minute(s) ago": {
+    "one": "%n minute ago",
+    "other": "%n minutes ago"
   },
   "%n minutes": {
     "one": "%n minute",
@@ -66,6 +90,10 @@
   "Back up %n network(s)": {
     "one": "Back up %n network",
     "other": "Back up %n networks"
+  },
+  "Checked %1 across %n item(s).": {
+    "one": "Checked %1 across %n item.",
+    "other": "Checked %1 across %n items."
   },
   "Exported %n item(s) as plain JSON to %1. Delete it when you are done.": {
     "one": "Exported %n item as plain JSON to %1. Delete it when you are done.",
@@ -114,5 +142,13 @@
   "This CSV has %n row(s). Choose what each column holds; passwords are hidden in the sample.": {
     "one": "This CSV has %n row. Choose what each column holds; passwords are hidden in the sample.",
     "other": "This CSV has %n rows. Choose what each column holds; passwords are hidden in the sample."
+  },
+  "This password appears in %n known data breach(es). Change it.": {
+    "one": "This password appears in %n known data breach. Change it.",
+    "other": "This password appears in %n known data breaches. Change it."
+  },
+  "This password is also used in %n other item(s).": {
+    "one": "This password is also used in %n other item.",
+    "other": "This password is also used in %n other items."
   }
 }

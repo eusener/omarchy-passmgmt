@@ -17,6 +17,40 @@ use omapasswd_core::crypto::{Envelope, Purpose, SymmetricKey};
 
 use super::accounts::DeviceFile;
 
+/// O polkit aceita a digital (pam_fprintd no `/etc/pam.d/polkit-1`, como o
+/// `omarchy setup security fingerprint` deixa) e o usuário tem um dedo
+/// cadastrado no fprintd? Com isso, a tela de desbloqueio oferece a digital.
+/// A consulta ao fprintd fica guardada por 30 s (o status é consultado sempre).
+pub fn fingerprint_ready() -> bool {
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, v)) = *cache
+        && at.elapsed() < Duration::from_secs(30)
+    {
+        return v;
+    }
+    let v = polkit_uses_fingerprint(&std::fs::read_to_string("/etc/pam.d/polkit-1").unwrap_or_default())
+        && std::env::var("USER").ok().is_some_and(|user| {
+            std::process::Command::new("fprintd-list")
+                .arg(&user)
+                .output()
+                .is_ok_and(|o| o.status.success() && has_enrolled_finger(&String::from_utf8_lossy(&o.stdout)))
+        });
+    *cache = Some((Instant::now(), v));
+    v
+}
+
+/// Uma linha `auth` ativa com pam_fprintd.so.
+pub fn polkit_uses_fingerprint(pam: &str) -> bool {
+    pam.lines().map(str::trim).any(|l| !l.starts_with('#') && l.starts_with("auth") && l.contains("pam_fprintd.so"))
+}
+
+/// A saída do `fprintd-list` lista os dedos como ` - #0: right-index-finger`.
+pub fn has_enrolled_finger(out: &str) -> bool {
+    out.lines().any(|l| l.trim_start().starts_with("- #"))
+}
+
 /// Validade do desbloqueio rápido desde o último desbloqueio completo.
 pub const QUICK_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 
@@ -96,5 +130,23 @@ impl QuickUnlock {
                 Some((device.clone(), unlocked))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn detects_fingerprint_in_polkit_pam_and_enrolled_fingers() {
+        let omarchy = "auth      [success=1 default=ignore] pam_exec.so quiet /usr/bin/omarchy-hw-laptop-closed\n\
+                       auth      sufficient pam_fprintd.so\nauth include system-auth\n";
+        assert!(polkit_uses_fingerprint(omarchy));
+        assert!(!polkit_uses_fingerprint("#auth sufficient pam_fprintd.so\nauth include system-auth\n"));
+        assert!(!polkit_uses_fingerprint(""));
+        let enrolled = "found 1 devices\nDevice at /net/reactivated/Fprint/Device/0\n\
+                        Fingerprints for user ana on Goodix (press):\n - #0: right-index-finger\n";
+        assert!(has_enrolled_finger(enrolled));
+        assert!(!has_enrolled_finger("found 1 devices\nUser ana has no fingers enrolled for Goodix.\n"));
     }
 }

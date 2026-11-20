@@ -70,6 +70,14 @@ async function render(): Promise<void> {
       main.className = "main";
       main.append(para(i.title, "title"), para(i.username ?? "", "username"));
       row.append(main);
+      if (i.passkey) {
+        // Nada a copiar: o site pede a passkey quando você escolhe entrar com ela.
+        const tag = para(t("passkeyTag"), "tag");
+        tag.title = t("passkeyHint");
+        row.append(tag);
+        items.append(row);
+        continue;
+      }
       for (const field of ["username", "password"]) {
         const b = document.createElement("button");
         b.className = "flat copy";
@@ -98,6 +106,9 @@ async function render(): Promise<void> {
   ($("search") as HTMLInputElement).oninput = draw;
   draw();
 }
+
+// A versão instalada, ao lado do nome (ajuda a conferir se a extensão foi atualizada).
+$("version").textContent = `v${browser.runtime.getManifest().version}`;
 
 $("lock").onclick = async () => {
   await browser.runtime.sendMessage({ type: "lock" });

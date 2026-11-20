@@ -167,6 +167,11 @@ impl OpenAccount {
             ("password", ItemData::WifiNetwork(w)) => Some(w.password.clone()),
             ("number", ItemData::Card(c)) => Some(c.number.clone()),
             ("cvv", ItemData::Card(c)) => Some(c.cvv.clone()),
+            ("cpf", ItemData::Identity(i)) => {
+                let mut i = i.clone();
+                i.migrate_document();
+                Some(i.cpf.clone()).filter(|c| !c.is_empty())
+            }
             ("public_key", ItemData::SshKey(k)) => Some(k.public_key.clone()),
             ("fingerprint", ItemData::SshKey(k)) => Some(k.fingerprint.clone()),
             _ => item
@@ -201,6 +206,9 @@ pub struct Session {
     /// Último desbloqueio completo (senha, chave FIDO2 ou autenticação do
     /// sistema), em ms: a verificação do usuário das passkeys vale por 5 minutos.
     pub full_unlock_at: i64,
+    /// Última sincronização sem erro em todas as contas, em ms (0: nenhuma
+    /// nesta execução). A GUI aberta depois dela mostra a hora certa.
+    pub last_sync_at: i64,
     /// Assinaturas SSH aprovadas com "lembrar até travar".
     pub ssh_approvals: super::ssh_agent::Approvals,
     pub accounts: HashMap<String, OpenAccount>,
@@ -397,6 +405,7 @@ impl Daemon {
                 quick_ttl: super::quick::QUICK_TTL,
                 failed_unlocks: 0,
                 full_unlock_at: 0,
+                last_sync_at: 0,
                 ssh_approvals: Default::default(),
                 retry_after: None,
             })),
@@ -486,6 +495,13 @@ impl Daemon {
                     "promotions": s.accounts.values().flat_map(super::sharing::active_promotions).collect::<Vec<_>>(),
                     // Chave de segurança: botão na tela de desbloqueio e avisos.
                     "security_key": super::security_keys::status(self, &s.data_dir),
+                    // Desbloqueio pelo login do sistema: só depois de uma senha mestra
+                    // nesta execução do daemon, e enquanto não expira.
+                    "quick_unlock": s.quick.as_ref().is_some_and(|q| !q.expired(Instant::now())),
+                    "last_sync_at": s.last_sync_at,
+                    // Digital pronta no polkit: a tela oferece "Destravar com a digital".
+                    "fingerprint": super::quick::fingerprint_ready(),
+                    "quick_unlock_enabled": s.quick_enabled,
                     // Relógio desviado do servidor: os códigos 2FA podem falhar.
                     "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
                         .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))
@@ -717,6 +733,7 @@ impl Daemon {
                 }
             }
             "generate" => super::vaultapi::generate(p),
+            "strength" => super::watchtower::estimate(p),
             "passkey.create" | "passkey.list" | "passkey.get" => {
                 let mut s = self.session.lock().await;
                 match method {
@@ -926,6 +943,9 @@ impl Daemon {
                     "account_id": id, "error": e.message, "offline": e.offline, "outdated": e.outdated,
                 })),
             }
+        }
+        if !out.is_empty() && out.iter().all(|r| r.get("error").is_none()) {
+            s.last_sync_at = accounts::now_ms();
         }
         super::security_keys::after_sync(&mut s);
         let _ = self.events.send(Event { method: "synced".into(), params: json!(out) });

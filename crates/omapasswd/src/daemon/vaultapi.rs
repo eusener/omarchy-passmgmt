@@ -6,8 +6,9 @@
 //! preenche a partir da entrada padrão, do prompt ou do gerador), nunca pela
 //! linha de comando.
 
+use omapasswd_core::vault::formats;
 use omapasswd_core::vault::generator::{self, PassphraseOptions, PasswordOptions};
-use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl};
+use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl, WifiSecurity};
 use omapasswd_core::vault::reference::{self, Reference};
 use omapasswd_core::vault::search::{self, Filters};
 use omapasswd_core::vault::totp::Totp;
@@ -89,6 +90,8 @@ pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
         "title": item.title,
         "kind": item.kind(),
         "username": username,
+        // Subtítulo da lista, sem segredos (de um cartão, só os 4 últimos dígitos).
+        "detail": list_detail(item),
         "urls": urls,
         "tags": item.tags,
         "favorite": item.favorite,
@@ -96,6 +99,45 @@ pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
         // Alterado aqui e ainda não enviado ao servidor.
         "pending": acc.store.is_pending(vault_id, &item.id).unwrap_or(false),
     })
+}
+
+/// O que a lista mostra abaixo do título de cada item.
+fn list_detail(item: &Item) -> String {
+    let join = |parts: &[&str]| parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+    match &item.data {
+        ItemData::Login(l) => l.username.clone(),
+        ItemData::Card(c) => {
+            let digits: Vec<char> = c.number.chars().filter(char::is_ascii_digit).collect();
+            let last = if digits.len() >= 4 {
+                format!("•••• {}", digits[digits.len() - 4..].iter().collect::<String>())
+            } else {
+                String::new()
+            };
+            let brand = brand_name(&c.brand, &c.number);
+            [brand.as_str(), last.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
+        }
+        ItemData::WifiNetwork(w) => match w.security {
+            WifiSecurity::WpaPsk => "WPA2".into(),
+            WifiSecurity::Sae => "WPA3".into(),
+            WifiSecurity::Open => String::new(),
+        },
+        ItemData::SshKey(k) => {
+            let algorithm = k.public_key.split_whitespace().next().unwrap_or("").trim_start_matches("ssh-");
+            let fingerprint: String = k.fingerprint.chars().take(14).collect();
+            let fingerprint =
+                if k.fingerprint.chars().count() > 14 { format!("{fingerprint}…") } else { fingerprint };
+            join(&[algorithm, &fingerprint])
+        }
+        ItemData::Identity(i) => {
+            if i.full_name.is_empty() {
+                i.email.clone()
+            } else {
+                i.full_name.clone()
+            }
+        }
+        ItemData::Passkey(p) => join(&[&p.user_name, &p.rp_id]),
+        _ => String::new(),
+    }
 }
 
 /// Item completo em JSON; segredos substituídos se `reveal` for falso.
@@ -145,9 +187,10 @@ pub fn vaults(s: &Session, p: &Value) -> MethodResult {
     for acc in accounts_for(s, p) {
         for id in acc.store.vault_ids() {
             let (permission, shared) = super::sharing::vault_info(acc, &id);
+            let items = acc.store.item_count(&id).unwrap_or(0);
             out.push(json!({
                 "account_id": acc.device.account_id, "email": acc.device.email, "vault_id": id,
-                "name": vault_name(acc, &id), "permission": permission, "shared": shared,
+                "name": vault_name(acc, &id), "permission": permission, "shared": shared, "items": items,
             }));
         }
     }
@@ -226,7 +269,10 @@ pub(crate) fn item_of<'a>(s: &'a Session, p: &Value) -> Result<(&'a OpenAccount,
 }
 
 pub fn get(s: &Session, p: &Value) -> MethodResult {
-    let (acc, vault, item) = item_of(s, p)?;
+    let (acc, vault, mut item) = item_of(s, p)?;
+    // Identidade antiga: o documento único aparece já no campo novo, sem
+    // reescrever o item (ele só muda quando for salvo).
+    migrate(&mut item);
     let reveal = p.get("reveal").and_then(Value::as_bool).unwrap_or(false);
     let pending = acc.store.is_pending(&vault, &item.id).unwrap_or(false);
     // Anexos citados que ainda não chegaram do servidor (ou que ele perdeu).
@@ -236,7 +282,63 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
         .filter(|a| !acc.store.cache().has_attachment(&a.id).unwrap_or(false))
         .map(|a| a.id.as_str())
         .collect();
-    Ok(json!({ "vault_id": vault, "item": full(&item, reveal), "pending": pending, "missing_attachments": missing }))
+    // Força da senha (0 a 4) para o medidor do detalhe, mesmo sem revelar.
+    let strength = item_password(&item).map(|pw| super::watchtower::memo_strength(acc, &item, pw) as u8);
+    let password_length = item_password(&item).map(|pw| pw.chars().count());
+    // Cartão: bandeira, últimos dígitos e vencimento para a prévia, sem
+    // revelar o número.
+    let card = match &item.data {
+        ItemData::Card(c) => {
+            let digits: String = c.number.chars().filter(char::is_ascii_digit).collect();
+            let brand = if c.brand.trim().is_empty() {
+                formats::brand(&digits).to_owned()
+            } else {
+                c.brand.trim().to_ascii_lowercase()
+            };
+            json!({ "brand": brand, "last4": digits.get(digits.len().saturating_sub(4)..).unwrap_or(""),
+                    "expired": formats::expiry_expired(&c.expiry, &formats::today()) })
+        }
+        _ => Value::Null,
+    };
+    Ok(json!({
+        "vault_id": vault,
+        "card": card,
+        "item": full(&item, reveal),
+        "pending": pending,
+        "missing_attachments": missing,
+        "strength": strength,
+        "password_length": password_length,
+    }))
+}
+
+/// O nome da bandeira para mostrar: a escolhida (id conhecido vira nome, texto
+/// livre fica como está) ou, vazia, a detectada pelo número.
+pub(crate) fn brand_name(brand: &str, number: &str) -> String {
+    let id = if brand.trim().is_empty() { formats::brand(number) } else { brand.trim() };
+    match id.to_ascii_lowercase().as_str() {
+        "visa" => "Visa".into(),
+        "mastercard" => "Mastercard".into(),
+        "elo" => "Elo".into(),
+        "amex" => "Amex".into(),
+        "hipercard" => "Hipercard".into(),
+        _ => id.to_owned(),
+    }
+}
+
+/// Migrações de leitura dos dados do item (hoje, o documento da identidade).
+pub(crate) fn migrate(item: &mut Item) {
+    if let ItemData::Identity(i) = &mut item.data {
+        i.migrate_document();
+    }
+}
+
+/// A senha que o item guarda (login ou rede Wi-Fi), se não estiver vazia.
+fn item_password(item: &Item) -> Option<&str> {
+    match &item.data {
+        ItemData::Login(l) if !l.password.is_empty() => Some(&l.password),
+        ItemData::WifiNetwork(w) if !w.password.is_empty() => Some(&w.password),
+        _ => None,
+    }
 }
 
 /// `read`/`resolve`: o valor de uma referência `opw://`.
@@ -427,6 +529,8 @@ pub fn save_item(s: &mut Session, p: &Value) -> MethodResult {
     if item.title.trim().is_empty() {
         return Err(err(codes::INVALID_PARAMS, "o título não pode ficar vazio"));
     }
+    let mut item = item;
+    migrate(&mut item);
     if let ItemData::Login(Login { totp: Some(t), .. }) = &item.data {
         Totp::parse(t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
     }

@@ -31,6 +31,7 @@ class SocketDaemonClient : public DaemonClient {
 
 public:
     explicit SocketDaemonClient(const QString &socketPath, QObject *parent = nullptr);
+    ~SocketDaemonClient() override;
     void call(const QString &method, const QJsonValue &params, Callback callback) override;
     bool isConnected() const override { return m_ready; }
 

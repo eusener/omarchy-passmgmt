@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // O daemon não respondeu: o app tenta iniciá-lo uma vez e, se não der, diz
 // o motivo e como resolver, em vez de abrir vazio.
@@ -22,17 +22,17 @@ Item {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
         }
-        TextArea {
+        GTextArea {
             text: "systemctl --user enable --now omapasswd.socket"
             readOnly: true
             selectByMouse: true
-            font.family: "monospace"
+            font.family: Style.mono
             Layout.fillWidth: true
         }
         Label {
             visible: backend.daemonStartError !== ""
             text: qsTr("Starting it automatically failed: %1").arg(backend.daemonStartError)
-            color: "#e05555"
+            color: Style.danger
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }

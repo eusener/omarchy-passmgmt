@@ -115,11 +115,13 @@ async fn quick_unlock_needs_system_auth_expires_and_dies_with_the_daemon() {
     // Desligado: não há desbloqueio rápido.
     c.call("lock", json!(null)).await.unwrap();
     assert!(c.call("unlock.quick", json!(null)).await.is_err());
+    assert_eq!(c.call("status", json!(null)).await.unwrap()["quick_unlock"], json!(false));
 
     // Ligado depois de um desbloqueio completo: destrava sem a senha mestra.
     c.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
     c.call("quick.set", json!({ "enabled": true })).await.unwrap();
     c.call("lock", json!(null)).await.unwrap();
+    assert_eq!(c.call("status", json!(null)).await.unwrap()["quick_unlock"], json!(true));
     let r = c.call("unlock.quick", json!(null)).await.unwrap();
     assert_eq!(r["unlocked"], json!([a.record.account_id]));
 
@@ -133,10 +135,12 @@ async fn quick_unlock_needs_system_auth_expires_and_dies_with_the_daemon() {
     daemon.session.lock().await.quick_ttl = std::time::Duration::ZERO;
     c.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
     c.call("lock", json!(null)).await.unwrap();
+    assert_eq!(c.call("status", json!(null)).await.unwrap()["quick_unlock"], json!(false));
     let err = c.call("unlock.quick", json!(null)).await.unwrap_err();
     assert!(err.to_string().contains("expirou"), "{err}");
 
     // Um daemon novo (reinício) não tem a chave efêmera.
     let restarted = Daemon::new(dir.path().join("data"));
     assert!(restarted.call(Role::Gui, "unlock.quick", &json!(null)).await.is_err());
+    assert_eq!(restarted.call(Role::Gui, "status", &json!(null)).await.unwrap()["quick_unlock"], json!(false));
 }

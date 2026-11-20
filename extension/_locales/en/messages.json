@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Autofill, saving and passkeys from omapasswd, your self-hosted password manager"
+    "message": "Autofill, saving and passkeys from Omapasswd, your self-hosted password manager"
   },
   "fillLoginCommand": {
     "message": "Fill the login for this page"
@@ -9,13 +9,13 @@
     "message": "Nothing was filled: the field or this menu wasn't fully visible."
   },
   "unlockToFill": {
-    "message": "Unlock omapasswd to fill"
+    "message": "Unlock Omapasswd to fill"
   },
   "appMissingShort": {
-    "message": "omapasswd for desktop isn't installed."
+    "message": "Omapasswd for desktop isn't installed."
   },
   "appNotRunningShort": {
-    "message": "omapasswd isn't running."
+    "message": "Omapasswd isn't running."
   },
   "useGenerated": {
     "message": "Use a generated password"
@@ -25,6 +25,12 @@
   },
   "useDraft": {
     "message": "Use the password generated before"
+  },
+  "passkeyTag": {
+    "message": "Passkey"
+  },
+  "passkeyHint": {
+    "message": "Choose to sign in with a passkey on the site to use it."
   },
   "nothingForSite": {
     "message": "No logins for $1"
@@ -99,13 +105,13 @@
     "message": "Already installed? Browsers installed with Flatpak or Snap can't talk to apps on the system. Install the browser with pacman."
   },
   "appMissing": {
-    "message": "omapasswd for desktop is needed. Install it from the omapasswd source folder:"
+    "message": "Omapasswd for desktop is needed. Install it from the Omapasswd source folder:"
   },
   "appMissingAfter": {
-    "message": "Then open the omapasswd app once and reload this page."
+    "message": "Then open the Omapasswd app once and reload this page."
   },
   "appNotRunning": {
-    "message": "omapasswd isn't running. Open the app, or start the service:"
+    "message": "Omapasswd isn't running. Open the app, or start the service:"
   },
   "unlock": {
     "message": "Unlock"
@@ -132,7 +138,7 @@
     "message": "Passkey"
   },
   "passkeyLocked": {
-    "message": "Unlock omapasswd to use passkeys on $1."
+    "message": "Unlock Omapasswd to use passkeys on $1."
   },
   "passkeySaveHeading": {
     "message": "Save a passkey for $1 on $2?"

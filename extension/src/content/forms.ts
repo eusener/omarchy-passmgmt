@@ -27,6 +27,9 @@ export type FieldRole =
   | "postal-code"
   | "country"
   | "bday"
+  | "cpf"
+  | "address-number"
+  | "neighborhood"
   | "document";
 
 export type FormKind = "login" | "signup" | "change-password" | "card" | "identity" | "2fa";
@@ -69,6 +72,8 @@ const AUTOCOMPLETE: Record<string, FieldRole> = {
 };
 
 const HINTS: Array<[FieldRole, RegExp]> = [
+  // Antes do cartão: "dd/mm/aaaa" de um nascimento não é a validade "mm/aa".
+  ["bday", /birth|nascimento|\bbday\b/],
   ["cc-csc", /\b(cvc|cvv|csc|cid)\b|security.?code|c[oó]digo.?de.?seguran/],
   ["cc-name", /card.?holder|name.?on.?card|holder|titular|nome.*cart|impresso/],
   ["cc-number", /card.?(num|no\b)|cc.?num|n[uú]mero.?do.?cart|cart[aã]o|\bpan\b/],
@@ -76,15 +81,18 @@ const HINTS: Array<[FieldRole, RegExp]> = [
   ["cc-exp-year", /exp.*(year|\byy)|(year|ano).*(exp|valid|venc)|cc.?year/],
   ["cc-exp", /expir|expiry|exp.?date|validade|vencimento|\bmm\s*\/\s*(aa|yy)/],
   ["otp", /\botp\b|totp|2fa|\bmfa\b|one.?time|verification|verifica[cç][aã]o|authenticat|autentica|c[oó]digo|\bcode\b|token/],
-  ["document", /\bcpf\b|\brg\b|document|passaporte|passport/],
+  ["cpf", /\bcpf\b/],
+  ["document", /\brg\b|document|passaporte|passport/],
   ["postal-code", /zip|postal|\bcep\b/],
+  ["neighborhood", /bairro|district|neighbou?rhood/],
   ["city", /\bcity\b|cidade|munic[ií]pio/],
   ["state", /\bstate\b|estado|\buf\b|province|prov[ií]ncia/],
   ["country", /country|pa[ií]s/],
   ["address-line2", /address.?(line)?.?2|complemento|apartment|apto/],
+  // "Número" sozinho só é o do endereço num formulário com endereço (ver analyze).
+  ["address-number", /address.?number|street.?number|house.?number|\bn[uú]mero\b|\bnum\b|^n[º°o]\.?$/],
   ["address-line1", /address|endere[cç]o|logradouro|\brua\b|street/],
   ["tel", /phone|\btel\b|telefone|celular|mobile/],
-  ["bday", /birth|nascimento|\bbday\b/],
   ["email", /e-?mail/],
   ["username", /user|login|usu[aá]rio|\bconta\b|account|identifier|\bcpf\b/],
   ["name", /full.?name|\bname\b|\bnome\b/],
@@ -195,6 +203,8 @@ function analyze(root: Element, inputs: Field[]): DetectedForm | null {
     else roles.push([p, pwRoles[i]]);
   });
   for (const [el, role] of roles) if (!fields[role]) fields[role] = el;
+  // Um "número" fora de um formulário de endereço não é o do endereço.
+  if (fields["address-number"] && !fields["address-line1"] && !fields["postal-code"]) delete fields["address-number"];
 
   // A login's username is the text field right before the password when
   // nothing else names it.
@@ -214,7 +224,7 @@ function analyze(root: Element, inputs: Field[]): DetectedForm | null {
   else if (fields.otp) kind = "2fa";
   else if (fields["cc-number"]) kind = "card";
   else {
-    const identity = (["name", "email", "tel", "address-line1", "city", "postal-code", "document", "bday"] as FieldRole[]).filter(
+    const identity = (["name", "email", "tel", "address-line1", "city", "postal-code", "document", "cpf", "bday"] as FieldRole[]).filter(
       (r) => fields[r],
     );
     if (identity.length >= 2) kind = "identity";
@@ -261,7 +271,7 @@ export function menuKind(form: DetectedForm, role: FieldRole): "login" | "new-pa
   if (role.startsWith("cc-")) return "card";
   if (role === "current-password") return "login";
   if (role === "username") return form.kind === "login" || form.kind === "change-password" ? "login" : null;
-  if (form.kind === "identity" || ["name", "email", "tel", "address-line1", "address-line2", "city", "state", "postal-code", "country", "bday", "document"].includes(role)) {
+  if (form.kind === "identity" || ["name", "email", "tel", "address-line1", "address-line2", "address-number", "neighborhood", "city", "state", "postal-code", "country", "bday", "cpf", "document"].includes(role)) {
     return "identity";
   }
   return null;

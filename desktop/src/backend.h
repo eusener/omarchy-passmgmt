@@ -17,6 +17,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(bool locked READ locked NOTIFY stateChanged)
     Q_PROPERTY(int accountCount READ accountCount NOTIFY stateChanged)
+    // As contas deste dispositivo (e-mail e servidor), também com o cofre travado.
+    Q_PROPERTY(QVariantList accounts READ accounts NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString syncState READ syncState NOTIFY syncChanged)
@@ -28,11 +30,17 @@ class Backend : public QObject {
     Q_PROPERTY(QString currentVault READ currentVault NOTIFY vaultsChanged)
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY itemsChanged)
+    // Filtro da barra lateral: "all", "favorites" ou um tipo de item ("login"…).
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY itemsChanged)
+    // Contagens do cofre atual, sem busca: all, favorites e uma por tipo.
+    Q_PROPERTY(QVariantMap counts READ counts NOTIFY itemsChanged)
     Q_PROPERTY(QVariantMap selected READ selected NOTIFY selectedChanged)
     Q_PROPERTY(bool revealed READ revealed NOTIFY selectedChanged)
     Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
     Q_PROPERTY(QVariantList trash READ trash NOTIFY trashChanged)
     Q_PROPERTY(QVariantMap prompt READ prompt NOTIFY promptChanged)
+    // The window opened by `--prompt <id>` for a request that no longer exists.
+    Q_PROPERTY(bool promptGone READ promptGone NOTIFY promptChanged)
     Q_PROPERTY(QString generated READ generated NOTIFY generatedChanged)
     Q_PROPERTY(QString totpCode READ totpCode NOTIFY totpChanged)
     Q_PROPERTY(int totpRemaining READ totpRemaining NOTIFY totpChanged)
@@ -50,6 +58,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList integrity READ integrity NOTIFY integrityChanged)
     Q_PROPERTY(QVariantMap wifi READ wifi NOTIFY wifiChanged)
     Q_PROPERTY(QVariantMap watchtower READ watchtower NOTIFY watchtowerChanged)
+    // Força da senha em edição: {score, length}, ou vazio. Vem de strengthFor().
+    Q_PROPERTY(QVariantMap draftStrength READ draftStrength NOTIFY draftStrengthChanged)
     Q_PROPERTY(QVariantMap backups READ backups NOTIFY backupsChanged)
     Q_PROPERTY(bool watchtowerChecking READ watchtowerChecking NOTIFY watchtowerChanged)
     Q_PROPERTY(QVariantMap members READ members NOTIFY membersChanged)
@@ -59,15 +69,20 @@ class Backend : public QObject {
     // Security keys: unlock button state (enrolled, password_required, library,
     // connected), the list in Settings and the second factor when signing in.
     Q_PROPERTY(QVariantMap securityKey READ securityKey NOTIFY stateChanged)
+    Q_PROPERTY(bool quickUnlockAvailable READ quickUnlockAvailable NOTIFY stateChanged)
+    Q_PROPERTY(bool fingerprint READ fingerprint NOTIFY stateChanged)
+    Q_PROPERTY(bool quickUnlockEnabled READ quickUnlockEnabled NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap securityKeys READ securityKeys NOTIFY securityKeysChanged)
     Q_PROPERTY(bool secondFactorNeeded READ secondFactorNeeded NOTIFY secondFactorChanged)
 
 public:
-    explicit Backend(DaemonClient *daemon, QObject *parent = nullptr);
+    // `promptId`: the request a `--prompt <id>` window was opened for.
+    explicit Backend(DaemonClient *daemon, QObject *parent = nullptr, const QString &promptId = {});
 
     bool connected() const;
     bool locked() const { return m_locked; }
     int accountCount() const { return m_accountCount; }
+    QVariantList accounts() const { return m_accounts; }
     bool busy() const { return m_busy; }
     QString error() const { return m_error; }
     QString syncState() const { return m_syncState; }
@@ -78,12 +93,16 @@ public:
     QVariantList vaults() const { return m_vaults; }
     QString currentVault() const { return m_currentVault; }
     QVariantList items() const { return m_items; }
+    QString filter() const { return m_filter; }
+    void setFilter(const QString &filter);
+    QVariantMap counts() const { return m_counts; }
     QString query() const { return m_query; }
     QVariantMap selected() const { return m_selected; }
     bool revealed() const { return m_revealed; }
     QVariantList history() const { return m_history; }
     QVariantList trash() const { return m_trash; }
     QVariantMap prompt() const { return m_prompt; }
+    bool promptGone() const { return m_promptGone; }
     QString generated() const { return m_generated; }
     QString totpCode() const { return m_totpCode; }
     int totpRemaining() const { return m_totpRemaining; }
@@ -174,6 +193,9 @@ public:
     Q_INVOKABLE void acceptShare(const QString &vaultId, const QString &fingerprint);
     Q_INVOKABLE void dismissPromotion(const QString &vaultId, qint64 seq);
     QVariantMap securityKey() const { return m_securityKey; }
+    bool quickUnlockAvailable() const { return m_quickUnlock; }
+    bool fingerprint() const { return m_fingerprint; }
+    bool quickUnlockEnabled() const { return m_quickUnlockEnabled; }
     QVariantMap securityKeys() const { return m_securityKeys; }
     bool secondFactorNeeded() const { return m_secondFactorNeeded; }
     Q_INVOKABLE void unlockWithSecurityKey(const QString &pin);
@@ -196,6 +218,14 @@ public:
     Q_INVOKABLE void ignoreInWatchtower(const QString &vaultId, const QString &itemId, bool ignored);
     // Before saving a login with a new password: is it in a known breach?
     Q_INVOKABLE void checkBreach(const QString &password);
+    // Estima a força da senha digitada, 150 ms depois da última tecla.
+    Q_INVOKABLE void strengthFor(const QString &password, const QStringList &context = {});
+    // O problema que a Watchtower apontou no item, pela prioridade vazada >
+    // reutilizada > fraca > sem 2FA: {kind, count|others|strength}. kind é
+    // "none" sem problema, "ignored" se o usuário dispensou; vazio enquanto a
+    // Watchtower não carregou.
+    Q_INVOKABLE QVariantMap watchtowerFor(const QString &vaultId, const QString &itemId) const;
+    QVariantMap draftStrength() const { return m_draftStrength; }
     // Import: pick the file, preview (mapping is null until the user maps a
     // generic CSV), then commit or cancel.
     // Attachments of the selected item.
@@ -259,6 +289,7 @@ signals:
     void restoreFailed(const QString &message);
     // count: occurrences in breaches; -1 when unknown (check off or offline).
     void breachChecked(int count);
+    void draftStrengthChanged();
     void qrScanned(const QString &text);
     void totpChecked(const QString &text, const QString &error);
     void totpScanned(const QString &text, const QString &issuer, const QString &account);
@@ -292,10 +323,16 @@ private:
     void call(const QString &method, const QJsonValue &params, std::function<void(const QJsonValue &)> onOk);
     void setKit(const QVariantMap &kit);
     void tryStartDaemon();
+    // Shows a request, or queues it behind the one on screen (`front`: it goes first).
+    void offerPrompt(const QVariantMap &prompt, bool front = false);
+    void sendPromptAnswer(const QString &id, const QVariantMap &answer);
+    // The vault was unlocked here: every waiting unlock request gets its answer.
+    void answerUnlockPrompts();
 
     DaemonClient *m_daemon;
     bool m_locked = true;
     int m_accountCount = 0;
+    QVariantList m_accounts;
     bool m_busy = false;
     QString m_error;
     QString m_syncState = "idle";
@@ -306,18 +343,34 @@ private:
     QVariantList m_vaults;
     QString m_currentVault;
     QVariantList m_items;
+    // A lista do cofre atual sem busca (para as contagens) e o resultado da
+    // busca ou da lista antes do filtro da barra lateral.
+    QVariantList m_vaultItems, m_found;
+    QString m_filter = "all";
+    QVariantMap m_counts;
+    void applyFilter();
     QString m_query;
     QVariantMap m_selected;
     bool m_revealed = false;
     QVariantList m_history;
     QVariantList m_trash;
     QVariantMap m_prompt;
+    // Requests that arrived while another was on screen, shown in order.
+    QList<QVariantMap> m_promptQueue;
+    QString m_promptId;
+    bool m_ownPromptLoaded = false;
+    bool m_promptGone = false;
     QString m_generated;
     QString m_totpCode;
     int m_totpRemaining = 0;
     int m_totpPeriod = 30;
     // Counts the current 2FA code down each second and fetches the next one.
     QTimer *m_totpTimer = nullptr;
+    QTimer *m_strengthTimer = nullptr;
+    QString m_strengthPassword;
+    QStringList m_strengthContext;
+    int m_strengthSeq = 0;
+    QVariantMap m_draftStrength;
     int m_clockSkew = 0;
     bool m_extensionConnected = false;
     QStringList m_missingTools;
@@ -338,6 +391,9 @@ private:
     QVariantList m_promotions;
     QString m_ownFingerprint;
     QVariantMap m_securityKey;
+    bool m_quickUnlock = false;
+    bool m_fingerprint = false;
+    bool m_quickUnlockEnabled = false;
     QVariantMap m_securityKeys;
     bool m_secondFactorNeeded = false;
     void setSecondFactorNeeded(bool needed);

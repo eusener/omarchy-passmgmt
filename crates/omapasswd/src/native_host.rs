@@ -61,6 +61,19 @@ async fn answer(socket: &Path, id: Value, method: &str, params: Value) -> Value 
     }
 }
 
+/// Presença: enquanto o navegador mantém este processo (a porta da extensão
+/// aberta), uma conexão ociosa com o daemon diz que a extensão está
+/// conectada. Os pedidos usam conexões próprias e curtas, que sozinhas só
+/// contariam durante um pedido. Se o daemon reiniciar, reconecta.
+async fn presence(socket: Arc<PathBuf>) {
+    loop {
+        if let Ok(mut c) = Client::connect(&socket, Role::NativeHost, "native-host").await {
+            c.closed().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+}
+
 /// Repassa mensagens até a entrada fechar (o navegador fecha a porta).
 pub async fn relay<R, W>(mut input: R, output: W, socket: PathBuf) -> std::io::Result<()>
 where
@@ -70,6 +83,8 @@ where
     let output = Arc::new(Mutex::new(output));
     let socket = Arc::new(socket);
     let mut tasks = tokio::task::JoinSet::new();
+    let present = tokio::spawn(presence(socket.clone()));
+    let _stop = AbortOnDrop(present);
     while let Some(msg) = read_message(&mut input).await? {
         let id = msg.get("id").cloned().unwrap_or(Value::Null);
         let Some(method) = msg.get("method").and_then(Value::as_str).map(str::to_owned) else {
@@ -86,6 +101,14 @@ where
     }
     while tasks.join_next().await.is_some() {}
     Ok(())
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 pub async fn run() -> std::process::ExitCode {

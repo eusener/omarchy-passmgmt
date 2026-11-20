@@ -16,7 +16,7 @@ export const FIREFOX_UPDATE_URL = "https://github.com/eusener/omapasswd/releases
 export function manifest(target: Target, version: string): Record<string, unknown> {
   const base: Record<string, unknown> = {
     manifest_version: 3,
-    name: "omapasswd",
+    name: "Omapasswd",
     version,
     default_locale: "en",
     description: "__MSG_extDescription__",
@@ -24,7 +24,7 @@ export function manifest(target: Target, version: string): Record<string, unknow
     host_permissions: ["<all_urls>"],
     icons: { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
     action: {
-      default_title: "omapasswd",
+      default_title: "Omapasswd",
       default_popup: "popup.html",
       default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" },
     },

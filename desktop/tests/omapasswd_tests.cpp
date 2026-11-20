@@ -1,10 +1,14 @@
 #include <QDir>
 #include <QFile>
+#include <QImage>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
 
 #include "backend.h"
 #include "daemonclient.h"
@@ -33,10 +37,36 @@ static void unlockedFake(FakeDaemon &d) {
     d.results["get"] = QJsonObject{{"vault_id", "v1"}, {"item", QJsonObject{{"id", "i1"}, {"title", "GitHub"}, {"data", QJsonObject{{"type", "login"}, {"password", "••••••"}}}}}};
 }
 
+static bool writeFile(const QString &path, const QByteArray &data) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+}
+
+static bool writeColors(const QString &dir, const QByteArray &colors) {
+    return QDir(dir).mkpath("theme") && writeFile(dir + "/theme/colors.toml", colors);
+}
+
 class OmapasswdTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void destroyingAConnectedClientIsSafe() {
+        // The socket used to emit disconnected from its own destructor, into a
+        // lambda that touched members already destroyed.
+        QTemporaryDir dir;
+        QLocalServer server;
+        QVERIFY(server.listen(dir.filePath("d.sock")));
+        auto *client = new SocketDaemonClient(server.fullServerName());
+        QVERIFY(server.waitForNewConnection(2000));
+        QLocalSocket *peer = server.nextPendingConnection();
+        QTRY_VERIFY(peer->canReadLine() || peer->waitForReadyRead(100));
+        bool called = false;
+        client->call("status", {}, [&called](const QJsonValue &, const QString &, int) { called = true; });
+        delete client;
+        QVERIFY(!called);
+        QTRY_COMPARE(peer->state(), QLocalSocket::UnconnectedState);
+    }
+
     void backendLoadsTheVaultWhenUnlocked() {
         FakeDaemon d;
         unlockedFake(d);
@@ -96,12 +126,251 @@ private slots:
         QCOMPARE(b.items().size(), 1);
     }
 
+    // Filtros da barra lateral: favoritos e um por tipo, com contagens do cofre.
+    static QJsonObject summary(const char *id, const char *title, const char *kind, bool favorite, const char *vault = "v1") {
+        return {{"vault_id", vault}, {"id", id}, {"title", title}, {"kind", kind}, {"favorite", favorite}};
+    }
+
+    static QStringList titles(const QVariantList &items) {
+        QStringList out;
+        for (const auto &i : items)
+            out << i.toMap().value("title").toString();
+        return out;
+    }
+
+    void sidebarFiltersByFavoriteAndKind() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "GitHub", "login", true), summary("i2", "Banco", "login", false),
+                                       summary("i3", "Nubank", "card", true), summary("i4", "Casa", "wifi_network", false)};
+        Backend b(&d);
+        QCOMPARE(b.filter(), QString("all"));
+        QCOMPARE(b.items().size(), 4);
+        QCOMPARE(b.counts().value("all").toInt(), 4);
+        QCOMPARE(b.counts().value("favorites").toInt(), 2);
+        QCOMPARE(b.counts().value("login").toInt(), 2);
+        QCOMPARE(b.counts().value("card").toInt(), 1);
+        QCOMPARE(b.counts().value("ssh_key").toInt(), 0);
+
+        b.setFilter("card");
+        QCOMPARE(titles(b.items()), QStringList{"Nubank"});
+        b.setFilter("favorites");
+        QCOMPARE(titles(b.items()), (QStringList{"GitHub", "Nubank"}));
+        // A categoria vazia continua valendo: lista vazia, contagem 0.
+        b.setFilter("ssh_key");
+        QVERIFY(b.items().isEmpty());
+        b.setFilter("");
+        QCOMPARE(b.filter(), QString("all"));
+        QCOMPARE(b.items().size(), 4);
+    }
+
+    void sidebarFilterAppliesToTheSearch() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "Banco Inter", "login", false), summary("i2", "Cartão do banco", "card", false)};
+        d.results["search"] = d.results["list"];
+        Backend b(&d);
+        b.setFilter("login");
+        b.setQuery("banco");
+        QVERIFY(d.called("search"));
+        QCOMPARE(titles(b.items()), QStringList{"Banco Inter"});
+        // As contagens são do cofre, não da busca.
+        QCOMPARE(b.counts().value("card").toInt(), 1);
+    }
+
+    void countsFollowTheSelectedVault() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["list"] = QJsonArray{summary("i1", "GitHub", "login", false), summary("i2", "Nubank", "card", false)};
+        Backend b(&d);
+        QCOMPARE(b.counts().value("all").toInt(), 2);
+        d.results["list"] = QJsonArray{summary("i3", "Netflix", "login", false, "v2")};
+        b.selectVault("v2");
+        QCOMPARE(d.calls.last().second.toObject().value("vault").toString(), QString("v2"));
+        QCOMPARE(b.counts().value("all").toInt(), 1);
+        QCOMPARE(b.counts().value("card").toInt(), 0);
+        QCOMPARE(titles(b.items()), QStringList{"Netflix"});
+    }
+
+    void strengthIsAskedOnceAfterTyping() {
+        FakeDaemon d;
+        unlockedFake(d);
+        d.results["strength"] = QJsonObject{{"score", 4}, {"length", 20}};
+        Backend b(&d);
+        QSignalSpy spy(&b, &Backend::draftStrengthChanged);
+        b.strengthFor("q", {"GitHub"});
+        b.strengthFor("q8", {"GitHub"});
+        b.strengthFor("q8#Vt2!pLz@4mW9xRk2e", {"GitHub"});
+        QVERIFY(!d.called("strength"));
+        QTRY_COMPARE(b.draftStrength().value("score").toInt(), 4);
+        int calls = 0;
+        for (const auto &c : d.calls)
+            calls += c.first == "strength";
+        QCOMPARE(calls, 1);
+        const auto params = d.calls.last().second.toObject();
+        QCOMPARE(params.value("password").toString(), QString("q8#Vt2!pLz@4mW9xRk2e"));
+        QCOMPARE(params.value("context").toArray().first().toString(), QString("GitHub"));
+        // Apagar a senha some com o medidor, sem perguntar ao daemon.
+        b.strengthFor("");
+        QVERIFY(b.draftStrength().isEmpty());
+        QTest::qWait(200);
+        QCOMPARE(d.calls.last().first, QString("strength"));
+        QVERIFY(spy.count() >= 2);
+    }
+
+    void watchtowerProblemOfAnItem() {
+        FakeDaemon d;
+        unlockedFake(d);
+        auto ref = [](const char *id) { return QJsonObject{{"vault_id", "v1"}, {"id", id}}; };
+        QJsonObject breached = ref("leak");
+        breached["count"] = 12;
+        QJsonObject weak = ref("weak");
+        weak["strength"] = 1;
+        d.results["watchtower"] = QJsonObject{
+            {"breached", QJsonArray{breached}},
+            {"reused", QJsonArray{QJsonObject{{"total", 3}, {"items", QJsonArray{ref("r1"), ref("r2"), ref("r3")}}}}},
+            {"weak", QJsonArray{weak, ref("leak")}},
+            {"no_2fa", QJsonArray{ref("plain"), ref("r1")}},
+            {"ignored", QJsonArray{ref("test")}}};
+        Backend b(&d);
+        QVERIFY(b.watchtowerFor("v1", "leak").isEmpty()); // ainda não carregou
+        b.loadWatchtower();
+        QCOMPARE(b.watchtowerFor("v1", "leak").value("kind").toString(), QString("breached"));
+        QCOMPARE(b.watchtowerFor("v1", "leak").value("count").toInt(), 12);
+        QCOMPARE(b.watchtowerFor("v1", "r2").value("kind").toString(), QString("reused"));
+        QCOMPARE(b.watchtowerFor("v1", "r2").value("others").toInt(), 2);
+        QCOMPARE(b.watchtowerFor("v1", "r1").value("kind").toString(), QString("reused"));
+        QCOMPARE(b.watchtowerFor("v1", "weak").value("kind").toString(), QString("weak"));
+        QCOMPARE(b.watchtowerFor("v1", "plain").value("kind").toString(), QString("no_2fa"));
+        QCOMPARE(b.watchtowerFor("v1", "test").value("kind").toString(), QString("ignored"));
+        QCOMPARE(b.watchtowerFor("v1", "fine").value("kind").toString(), QString("none"));
+        QCOMPARE(b.watchtowerFor("v2", "leak").value("kind").toString(), QString("none"));
+    }
+
+    void lockingClearsTheCounts() {
+        FakeDaemon d;
+        unlockedFake(d);
+        Backend b(&d);
+        QVERIFY(!b.counts().isEmpty());
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+        d.notify("locked", QJsonObject{{"reason", "inatividade"}});
+        QVERIFY(b.counts().isEmpty());
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accent(), QString("#a4a7ff"));
         QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.palette(), Theme::defaultPalette());
+        QVERIFY(theme.dark());
+        QVERIFY(!theme.blur());
+        QCOMPARE(theme.wallpaperLuminance(), -1.0);
+    }
+
+    void themeReadsTheWholePalette()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "mode = \"dark\"\n\naccent    = \"#7AA2F7\"\nbackground = \"#1f2335\"\n"
+                                        "dark_background = \"#1a1b26\"\nbright_red = \"#f7768e\"\n"
+                                        "# legacy\ncolor0 = \"#000000\"\n"));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#7aa2f7"));
+        QCOMPARE(theme.palette().value("background").toString(), QString("#1f2335"));
+        QCOMPARE(theme.palette().value("dark_background").toString(), QString("#1a1b26"));
+        QCOMPARE(theme.palette().value("bright_red").toString(), QString("#f7768e"));
+        QVERIFY(!theme.palette().contains("color0"));
+        QVERIFY(theme.dark());
+    }
+
+    void themeReadsLightMode()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "mode = \"light\"\naccent = \"#3d4fd1\"\nbackground = \"#ffffff\"\n"));
+        Theme theme(dir.path());
+        QVERIFY(!theme.dark());
+
+        // Without a mode line, the background decides.
+        QTemporaryDir other;
+        QVERIFY(writeColors(other.path(), "background = \"#f5f5f7\"\n"));
+        QVERIFY(!Theme(other.path()).dark());
+    }
+
+    void themeFillsMissingColorsFromTheDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "accent = \"#112233\"\n"));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#112233"));
+        QCOMPARE(theme.palette().value("bright_foreground"), Theme::defaultPalette().value("bright_foreground"));
+        QCOMPARE(theme.palette().size(), Theme::defaultPalette().size());
+    }
+
+    void themeFollowsTheFileLive()
+    {
+        QTemporaryDir dir;
+        QVERIFY(writeColors(dir.path(), "accent = \"#112233\"\nbackground = \"#101010\"\n"));
+        Theme theme(dir.path());
+        QSignalSpy spy(&theme, &Theme::changed);
+        QVERIFY(writeColors(dir.path(), "accent = \"#445566\"\nbackground = \"#202020\"\n"));
+        QTRY_COMPARE(theme.accent(), QString("#445566"));
+        QCOMPARE(theme.palette().value("background").toString(), QString("#202020"));
+        QVERIFY(spy.count() >= 1);
+    }
+
+    void themeFollowsHyprlandBlur()
+    {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
+        QVERIFY(writeFile(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n"));
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(writeFile(response, "{\"option\": \"decoration:rounding\", \"int\": 14, \"set\": true }\n\n\n"
+                                    "{\"option\": \"decoration:blur:enabled\", \"bool\": true, \"set\": true }\n"));
+        Theme theme(dir.path(), nullptr, command);
+        QVERIFY(theme.hyprland());
+        QTRY_VERIFY(theme.blur());
+        QCOMPARE(theme.radius(), 14);
+
+        QSignalSpy spy(&theme, &Theme::changed);
+        QVERIFY(writeFile(response, "{\"option\": \"decoration:rounding\", \"int\": 14, \"set\": true }\n\n\n"
+                                    "{\"option\": \"decoration:blur:enabled\", \"bool\": false, \"set\": true }\n"));
+        QTRY_VERIFY(!theme.blur());
+        QVERIFY(spy.count() >= 1);
+
+        // Outside Hyprland there is no blur.
+        QTemporaryDir other;
+        Theme plain(other.path());
+        QVERIFY(!plain.hyprland());
+        QVERIFY(!plain.blur());
+    }
+
+    void wallpaperLuminanceUsesTheBrightestPart()
+    {
+        QTemporaryDir dir;
+        auto save = [&](const QString &name, const QImage &image) {
+            const QString path = dir.filePath(name);
+            return image.save(path) ? path : QString();
+        };
+        QImage white(320, 180, QImage::Format_RGB32), black(320, 180, QImage::Format_RGB32), half(320, 180, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        black.fill(Qt::black);
+        half.fill(Qt::black);
+        for (int y = 0; y < 180; ++y)
+            for (int x = 160; x < 320; ++x)
+                half.setPixel(x, y, qRgb(255, 255, 255));
+        QCOMPARE(Theme::luminanceOf(save("white.png", white)), 1.0);
+        QCOMPARE(Theme::luminanceOf(save("black.png", black)), 0.0);
+        QVERIFY(Theme::luminanceOf(save("half.png", half)) > 0.95);
+        QCOMPARE(Theme::luminanceOf(dir.filePath("missing.png")), -1.0);
+
+        // The theme follows the "background" link of the current state.
+        QVERIFY(QFile::link(dir.filePath("white.png"), dir.filePath("background")));
+        Theme theme(dir.path());
+        QCOMPARE(theme.wallpaperLuminance(), 1.0);
+        QFile::remove(dir.filePath("background"));
+        QVERIFY(QFile::link(dir.filePath("black.png"), dir.filePath("background")));
+        QTRY_COMPARE(theme.wallpaperLuminance(), 0.0);
     }
 
     void themeReadsAccent()

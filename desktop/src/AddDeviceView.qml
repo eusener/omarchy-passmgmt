@@ -1,13 +1,13 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Mostra o QR de uso único para um dispositivo novo entrar na conta.
 Popup {
     id: root
     modal: true
-    Overlay.modal: Rectangle { color: "#99000000" }
+    Overlay.modal: Rectangle { color: Style.shade(0.6) }
     width: Math.min(parent.width - 48, 460)
     padding: 24
     anchors.centerIn: parent
@@ -17,7 +17,12 @@ Popup {
     onOpened: backend.startPairing()
     onClosed: backend.cancelPairing()
 
-    background: Rectangle { color: "#1d1d22"; radius: Math.min(12, theme.radius * 2); border.color: "#2c2c33" }
+    background: Rectangle {
+        radius: Style.radius.dialog
+        color: Style.withAlpha(Style.glass ? Style.tint : Style.detail, Style.glass ? 0.97 : 1)
+        border.width: 1
+        border.color: Style.veil(0.12)
+    }
 
     Timer {
         interval: 1000
@@ -30,7 +35,7 @@ Popup {
     ColumnLayout {
         anchors.fill: parent
         spacing: 12
-        Label { text: qsTr("Add a device"); font.pixelSize: 20 }
+        Text { text: qsTr("Add a device"); font.pixelSize: 18; font.weight: Font.DemiBold; color: Style.text }
         Label {
             text: qsTr("On the new device, choose “Use another device” and scan this code. It works once, for 5 minutes, and only carries your Secret Key and server: the new device still needs your master password.")
             wrapMode: Text.Wrap
@@ -41,8 +46,9 @@ Popup {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 240
             Layout.preferredHeight: 240
+            // O QR precisa de fundo branco para ser lido, em qualquer tema.
             color: "white"
-            radius: Math.min(4, theme.radius)
+            radius: Style.radius.row
             visible: root.p.state === "waiting"
             Image {
                 anchors.fill: parent
@@ -52,7 +58,7 @@ Popup {
                 smooth: false
             }
         }
-        BusyIndicator { running: root.p.state === "starting"; visible: running; Layout.alignment: Qt.AlignHCenter }
+        GBusyIndicator { running: root.p.state === "starting"; visible: running; Layout.alignment: Qt.AlignHCenter }
         Label {
             Layout.alignment: Qt.AlignHCenter
             visible: root.p.state === "waiting"
@@ -63,27 +69,27 @@ Popup {
         Label {
             visible: root.p.state === "paired"
             text: qsTr("Done. The new device can now sign in with your master password.")
-            color: theme.accent
+            color: Style.accent
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
         Label {
             visible: root.p.state === "failed"
             text: root.p.error || qsTr("Pairing failed.")
-            color: "#e05555"
+            color: Style.danger
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
         RowLayout {
             Layout.fillWidth: true
-            Button {
+            GButton {
                 visible: root.p.state === "failed" || (root.p.state === "waiting" && root.remaining === 0)
                 text: qsTr("New code")
                 flat: true
                 onClicked: backend.startPairing()
             }
             Item { Layout.fillWidth: true }
-            Button { text: root.p.state === "paired" ? qsTr("Done") : qsTr("Cancel"); onClicked: root.close() }
+            GButton { text: root.p.state === "paired" ? qsTr("Done") : qsTr("Cancel"); onClicked: root.close() }
         }
     }
 }

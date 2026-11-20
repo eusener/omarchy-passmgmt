@@ -1,21 +1,84 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 ApplicationWindow {
     id: win
-    width: quickMode ? 640 : 1100
-    height: quickMode ? 420 : 720
-    minimumWidth: quickMode ? 480 : 760
-    minimumHeight: quickMode ? 300 : 500
-    visible: true
+    // Painel: o acesso rápido e os pedidos (--prompt) descem da barra do
+    // Omarchy como uma superfície layer-shell (main.cpp a configura e mostra).
+    readonly property bool panel: typeof panelMode !== "undefined" && panelMode
+    readonly property bool promptPanel: panel && promptOnly !== ""
+    width: promptPanel ? 480 : quickMode ? 680 : 1168
+    // No painel, a altura acompanha o conteúdo (o desbloqueio é menor que a busca).
+    height: promptPanel ? Math.max(120, promptColumn.implicitHeight)
+          : panel && quickMode && backend.locked ? quickUnlock.implicitHeight
+          : quickMode ? 420 : 720
+    minimumWidth: panel ? 0 : quickMode ? 480 : 760
+    minimumHeight: panel ? 0 : quickMode ? 300 : 500
+    visible: !panel
     title: quickMode ? "omapasswd — " + qsTr("Quick access") : "omapasswd"
-    color: "#0e0e10"
+    // Transparente: o fundo abaixo pinta a tinta do tema com a opacidade do
+    // vidro (o Hyprland desfoca o que está atrás) ou, no recuo, opaca.
+    color: "transparent"
 
-    Material.theme: Material.Dark
-    Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    // Outro programa (extensão, terminal) pediu para destravar: a tela de
+    // desbloqueio fica à mostra, e destravar por ela responde o pedido.
+    readonly property bool unlockRequested: backend.prompt.kind === "unlock" && backend.locked
+    // No modo --prompt, a janela fecha quando o pedido some (respondido aqui ou destravado).
+    property bool promptSeen: false
+    // O pedido pode ter chegado antes de a janela existir.
+    Component.onCompleted: {
+        if (Object.keys(backend.prompt).length > 0)
+            promptSeen = true
+        else if (promptOnly !== "" && backend.promptGone)
+            Qt.quit()
+    }
+
+    // Fecha o app; no painel, ele sobe de volta para a barra antes.
+    function finish() {
+        if (!panel) {
+            Qt.quit()
+            return
+        }
+        slideIn.stop()
+        slideOut.start()
+    }
+    // Chamado pelo main.cpp quando a superfície aparece.
+    function revealPanel() { slideIn.start() }
+
+    ParallelAnimation {
+        id: slideIn
+        NumberAnimation { target: frameShift; property: "y"; from: -win.height; to: 0; duration: 240; easing.type: Easing.OutCubic }
+        NumberAnimation { target: frame; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutQuad }
+    }
+    SequentialAnimation {
+        id: slideOut
+        ParallelAnimation {
+            NumberAnimation { target: frameShift; property: "y"; to: -win.height; duration: 170; easing.type: Easing.InCubic }
+            NumberAnimation { target: frame; property: "opacity"; to: 0; duration: 170; easing.type: Easing.InQuad }
+        }
+        ScriptAction { script: Qt.quit() }
+    }
+
+    // Paleta dos controles padrão que sobrarem (Label, ToolTip…), no tema.
+    palette.window: Style.detail
+    palette.windowText: Style.text
+    palette.text: Style.text
+    palette.base: Style.raised
+    palette.alternateBase: Style.list
+    palette.button: Style.raised
+    palette.buttonText: Style.text
+    palette.highlight: Style.accent
+    palette.highlightedText: Style.accentFg
+    palette.placeholderText: Style.faint
+    palette.toolTipBase: Style.side
+    palette.toolTipText: Style.text
+    palette.mid: Style.line
+    palette.dark: Style.side
+    palette.light: Style.raised
+    palette.brightText: Style.text
+    palette.link: Style.accent
 
     property bool helpVisible: false
     // Um campo de texto com foco recebe as teclas; atalhos de uma tecla só
@@ -32,7 +95,7 @@ ApplicationWindow {
         sequence: "Esc"
         context: Qt.ApplicationShortcut
         enabled: win.helpVisible || quickMode
-        onActivated: win.helpVisible ? win.helpVisible = false : Qt.quit()
+        onActivated: win.helpVisible ? win.helpVisible = false : win.finish()
     }
     Shortcut {
         sequence: "Q"
@@ -46,23 +109,86 @@ ApplicationWindow {
         onActivated: backend.lock()
     }
 
+    // No painel, tudo fica num cartão que desce da barra: cantos no raio do
+    // Hyprland e borda de 2 px no tom do destaque, como as janelas do Omarchy.
+    Item {
+        id: frame
+        anchors.fill: parent
+        transform: Translate { id: frameShift; y: 0 }
+
     // Idiomas da direita para a esquerda espelham a janela; o Translator
     // define a direção do aplicativo.
+    Rectangle {
+        id: windowBg
+        objectName: "windowBackground"
+        anchors.fill: parent
+        // No painel, o blur depende de uma regra de layer no Hyprland: sem
+        // ela, a tinta mais forte mantém o texto legível.
+        readonly property real alpha: win.panel ? Math.max(Style.glassAlpha, 0.86) : Style.glassAlpha
+        radius: win.panel ? Style.windowRadius : 0
+        border.width: win.panel ? 2 : 0
+        border.color: Style.withAlpha(Style.accent, 0.5)
+        color: Style.glass ? Style.withAlpha(Style.tint, alpha) : Style.detail
+        // No acesso rápido, a tinta escurece um pouco de cima para baixo, como no mockup.
+        readonly property real quickAlpha: Math.max(alpha, 0.7)
+        gradient: quickMode && Style.glass && !win.panel ? quickGradient : null
+        Gradient {
+            id: quickGradient
+            GradientStop { position: 0; color: Style.withAlpha(Style.tint, windowBg.quickAlpha - 0.08) }
+            GradientStop { position: 1; color: Style.withAlpha(Style.tint, Math.min(1, windowBg.quickAlpha + 0.06)) }
+        }
+        // Luz de 1 px no topo do vidro; o Hyprland arredonda os cantos e desenha a borda.
+        Rectangle {
+            visible: Style.glass && !win.panel
+            width: parent.width
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.16)
+        }
+    }
+
+    // Pedido no painel: o pedido e, se for de destravar, o desbloqueio compacto.
+    Loader {
+        id: promptColumn
+        active: win.promptPanel
+        width: parent.width
+        sourceComponent: ColumnLayout {
+            spacing: 0
+            PromptPanel {
+                objectName: "promptPanelFlat"
+                flat: true
+                visible: Object.keys(backend.prompt).length > 0
+                Layout.fillWidth: true
+                onAnswered: win.finish()
+            }
+            UnlockView {
+                embedded: true
+                canDeny: true
+                visible: win.unlockRequested
+                Layout.fillWidth: true
+            }
+        }
+    }
+
     Item {
         anchors.fill: parent
+        visible: !win.promptPanel
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
         StackLayout {
             anchors.fill: parent
             currentIndex: !backend.connected ? 0
-                        : promptOnly !== "" ? 4
+                        : promptOnly !== "" && !win.unlockRequested ? 4
                         : backend.accountCount === 0 ? 1
                         : backend.locked ? 2 : 3
 
             ServiceMissing {}
             OnboardingView {}
-            UnlockView {}
+            UnlockView {
+                id: quickUnlock
+                embedded: win.panel
+                showTitle: true
+            }
             Loader {
                 id: vault
                 active: backend.connected && !backend.locked
@@ -89,16 +215,18 @@ ApplicationWindow {
         // Escurece a janela enquanto um pedido espera resposta.
         Rectangle {
             anchors.fill: parent
-            color: "#99000000"
-            visible: Object.keys(backend.prompt).length > 0
+            color: Style.shade(0.6)
+            visible: Object.keys(backend.prompt).length > 0 && backend.prompt.kind !== "unlock"
             MouseArea { anchors.fill: parent }
         }
 
+        // O pedido de destravar fica no topo, sem cobrir a tela de desbloqueio.
         PromptPanel {
             objectName: "promptPanel"
-            anchors.centerIn: parent
-            visible: Object.keys(backend.prompt).length > 0
-            onAnswered: if (promptOnly !== "") Qt.quit()
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: backend.prompt.kind === "unlock" ? 24 : (parent.height - height) / 2
+            visible: Object.keys(backend.prompt).length > 0 && !win.promptPanel
+            onAnswered: if (promptOnly !== "") win.finish()
         }
 
         Toast {
@@ -115,6 +243,7 @@ ApplicationWindow {
             onClosed: win.helpVisible = false
         }
     }
+    }
 
     Connections {
         target: backend
@@ -126,7 +255,17 @@ ApplicationWindow {
             const names = { password: qsTr("Password"), username: qsTr("Username"), totp: qsTr("2FA code") }
             toast.show(qsTr("%1 copied. The clipboard clears in %2 s.").arg(names[field] || field).arg(seconds), false)
             if (quickMode)
-                Qt.quit()
+                win.finish()
+        }
+        function onPromptChanged() {
+            if (promptOnly === "")
+                return
+            if (backend.promptGone)
+                win.finish() // the request was answered elsewhere or timed out
+            else if (Object.keys(backend.prompt).length > 0)
+                win.promptSeen = true
+            else if (win.promptSeen)
+                win.finish()
         }
     }
 }

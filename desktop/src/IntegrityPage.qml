@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Integridade: o código de cada cofre, para comparar com outro dispositivo, e
 // o estado da comparação automática na rede local. Um servidor que mostra
 // versões diferentes do mesmo cofre a dispositivos diferentes aparece aqui.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     contentHeight: column.implicitHeight + 64
     clip: true
 
@@ -26,7 +27,7 @@ Flickable {
         width: Math.min(root.width - 64, 720)
         spacing: 10
 
-        Label { text: qsTr("Integrity"); font.pixelSize: 24 }
+        Text { text: qsTr("Integrity"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
         Label {
             text: qsTr("Each vault has a short code that changes with every edit. Two of your devices showing the same code see exactly the same vault. Devices on the same network compare these codes on their own.")
             wrapMode: Text.Wrap
@@ -46,7 +47,7 @@ Flickable {
                     visible: account.a.single_device === true
                     text: qsTr("This is your only device, so there is nothing to compare with yet. Add another device to detect a misbehaving server.")
                     wrapMode: Text.Wrap
-                    color: "#d9a441"
+                    color: Style.warn
                     Layout.fillWidth: true
                 }
                 Label {
@@ -62,12 +63,15 @@ Flickable {
                 Repeater {
                     model: account.a.vaults
                     Rectangle {
+                        id: vaultCard
                         readonly property var v: modelData
+                        property bool showProof: false
                         Layout.fillWidth: true
                         implicitHeight: vaultColumn.implicitHeight + 24
-                        radius: Math.min(8, theme.radius)
-                        color: v.fork ? "#3a1a1a" : "#18181c"
-                        border.color: v.fork ? "#e05555" : "transparent"
+                        radius: Style.radius.card
+                        color: v.fork ? Style.withAlpha(Style.danger, 0.14) : Style.glass ? Style.veil(Style.cardAlpha + 0.02) : Style.raised
+                        border.width: 1
+                        border.color: v.fork ? Style.danger : Style.line
                         ColumnLayout {
                             id: vaultColumn
                             anchors.fill: parent
@@ -75,19 +79,47 @@ Flickable {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: root.vaultName(v.vault_id); font.bold: true; Layout.fillWidth: true }
-                                Label { text: v.code; font.family: "monospace"; font.pixelSize: 18; color: theme.accent }
+                                Label { text: v.code; font.family: Style.mono; font.pixelSize: 18; color: Style.accent }
                             }
                             Label {
                                 visible: !!v.fork
                                 text: qsTr("Alert: the server showed this device and another one different versions of this vault (%1 and %2). Syncing for it is paused. Contact whoever runs your server.").arg(v.fork ? v.fork.mine_seq : 0).arg(v.fork ? v.fork.theirs_seq : 0)
-                                color: "#e05555"
+                                color: Style.danger
                                 wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                            // As duas cabeças assinadas pelo servidor que não se
+                            // estendem uma à outra: a prova, para quem administra o servidor.
+                            GButton {
+                                objectName: "forkProofToggle"
+                                visible: !!(v.fork && v.fork.proof)
+                                flat: true
+                                text: vaultCard.showProof ? qsTr("Hide proof") : qsTr("Show proof")
+                                onClicked: vaultCard.showProof = !vaultCard.showProof
+                            }
+                            Label {
+                                visible: vaultCard.showProof
+                                text: qsTr("The two versions signed by the server, which don't extend each other. Select and copy them to send to whoever runs your server.")
+                                wrapMode: Text.Wrap
+                                opacity: 0.8
+                                font.pixelSize: 12
+                                Layout.fillWidth: true
+                            }
+                            GTextArea {
+                                objectName: "forkProof"
+                                visible: vaultCard.showProof
+                                text: v.fork && v.fork.proof ? JSON.stringify(v.fork.proof, null, 2) : ""
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.WrapAnywhere
+                                font.family: Style.mono
+                                font.pixelSize: 11
                                 Layout.fillWidth: true
                             }
                             Label {
                                 visible: v.frozen === true && !v.fork
                                 text: qsTr("Syncing for this vault is paused.")
-                                color: "#d9a441"
+                                color: Style.warn
                             }
                             Label {
                                 text: v.last_compared ? qsTr("Last compared %1").arg(new Date(v.last_compared).toLocaleString(Qt.locale(), Locale.ShortFormat))
@@ -98,7 +130,7 @@ Flickable {
                             Label {
                                 visible: v.needs_comparison === true
                                 text: qsTr("Compare this code with one of your other devices.")
-                                color: "#d9a441"
+                                color: Style.warn
                                 font.pixelSize: 12
                             }
                         }

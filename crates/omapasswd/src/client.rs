@@ -34,6 +34,11 @@ impl Client {
         Ok(c)
     }
 
+    /// Espera o daemon fechar a conexão (ou ela cair).
+    pub async fn closed(&mut self) {
+        while let Ok(Some(_)) = self.lines.next_line().await {}
+    }
+
     /// Chama um método e espera a resposta (ignora notificações no caminho).
     pub async fn call(&mut self, method: &str, params: Value) -> Result<Value, ClientError> {
         let id = self.next_id;

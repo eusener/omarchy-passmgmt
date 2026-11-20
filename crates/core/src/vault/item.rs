@@ -49,6 +49,9 @@ pub struct Item {
 /// Dados específicos de cada tipo de item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// A identidade é a maior variante (documentos e endereço); os itens decifrados
+// são poucos e de vida curta, então não vale o Box em todo o código.
+#[allow(clippy::large_enum_variant)]
 pub enum ItemData {
     Login(Login),
     SecureNote,
@@ -158,10 +161,19 @@ impl Login {
     }
 }
 
+/// Chaves que esta versão não conhece, guardadas para não se perderem quando
+/// uma versão mais nova acrescentar campos e o item passar por esta.
+pub type ExtraFields = std::collections::BTreeMap<String, serde_json::Value>;
+
+fn is_empty(s: &str) -> bool {
+    s.is_empty()
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 pub struct Card {
     #[serde(default)]
     pub holder: String,
+    /// Só dígitos (a tela agrupa conforme a bandeira).
     #[serde(default)]
     pub number: String,
     /// `MM/AAAA`.
@@ -171,8 +183,21 @@ pub struct Card {
     pub cvv: String,
     #[serde(default)]
     pub pin: String,
+    /// `visa`, `mastercard`, `elo`, `amex`, `hipercard` ou texto livre.
     #[serde(default)]
     pub brand: String,
+    /// `credit`, `debit`, `multiple` ou vazio.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub kind: String,
+    /// Banco emissor.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub issuer: String,
+    /// `MM/AAAA`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub valid_from: String,
+    #[serde(flatten, default, skip_serializing_if = "ExtraFields::is_empty")]
+    #[zeroize(skip)]
+    pub extra: ExtraFields,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
@@ -197,9 +222,65 @@ pub struct Identity {
     pub postal_code: String,
     #[serde(default)]
     pub country: String,
-    /// Documento de identificação (CPF, RG, passaporte).
+    /// Documento único das versões anteriores (CPF, RG ou passaporte). Vai
+    /// para `cpf` ou `other_document` em `migrate_document`. Sempre
+    /// serializado, como antes, para itens antigos não mudarem de forma.
     #[serde(default)]
     pub document_number: String,
+    /// `000.000.000-00`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub cpf: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub rg: String,
+    /// Órgão emissor do RG (SSP, DETRAN…).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub rg_issuer: String,
+    /// UF do RG.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub rg_state: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub cnh_number: String,
+    /// A, B, AB, C, D, E…
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub cnh_category: String,
+    /// `AAAA-MM-DD`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub cnh_expiry: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub passport_number: String,
+    /// `AAAA-MM-DD`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub passport_expiry: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub other_document: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub address_number: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub neighborhood: String,
+    #[serde(flatten, default, skip_serializing_if = "ExtraFields::is_empty")]
+    #[zeroize(skip)]
+    pub extra: ExtraFields,
+}
+
+impl Identity {
+    /// Leva o `document_number` das versões anteriores para o campo novo: um
+    /// CPF válido vai para `cpf` (formatado), o resto para `other_document`.
+    /// Não sobrescreve um campo já preenchido; nesse caso o valor antigo fica
+    /// onde está. Devolve se mudou algo.
+    pub fn migrate_document(&mut self) -> bool {
+        let old = self.document_number.trim();
+        if old.is_empty() {
+            return false;
+        }
+        let target = if super::formats::cpf_valid(old) { &mut self.cpf } else { &mut self.other_document };
+        if !target.is_empty() {
+            return false;
+        }
+        *target = if super::formats::cpf_valid(old) { super::formats::mask_cpf(old) } else { old.to_owned() };
+        self.document_number.zeroize();
+        self.document_number = String::new();
+        true
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
@@ -366,6 +447,53 @@ fn decode_with(bytes: &[u8], migrations: &[Migration], current: u32) -> Result<I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_document_moves_to_cpf_or_other_without_overwriting() {
+        let mut a = Identity { document_number: "123.456.789-09".into(), ..Default::default() };
+        assert!(a.migrate_document());
+        assert_eq!((a.cpf.as_str(), a.document_number.as_str()), ("123.456.789-09", ""));
+        let mut b = Identity { document_number: "52998224725".into(), ..Default::default() };
+        assert!(b.migrate_document());
+        assert_eq!(b.cpf, "529.982.247-25");
+        let mut c = Identity { document_number: "MG-12.345.678".into(), ..Default::default() };
+        assert!(c.migrate_document());
+        assert_eq!((c.other_document.as_str(), c.cpf.as_str()), ("MG-12.345.678", ""));
+        // Já tem CPF: nada se perde, o antigo fica onde está.
+        let mut d =
+            Identity { document_number: "123.456.789-09".into(), cpf: "529.982.247-25".into(), ..Default::default() };
+        assert!(!d.migrate_document());
+        assert_eq!((d.cpf.as_str(), d.document_number.as_str()), ("529.982.247-25", "123.456.789-09"));
+        assert!(!Identity::default().migrate_document());
+    }
+
+    #[test]
+    fn card_and_identity_keep_unknown_keys_and_old_items_serialize_the_same() {
+        // Item gravado por uma versão anterior: sem os campos novos.
+        let old = r#"{"type":"card","holder":"ANA","number":"4111111111111111","expiry":"08/2030","cvv":"123","pin":"","brand":"visa"}"#;
+        let data: ItemData = serde_json::from_str(old).unwrap();
+        assert_eq!(serde_json::to_string(&data).unwrap(), old);
+        let old_id = r#"{"type":"identity","full_name":"Ana","email":"","phone":"","birth_date":"","address_line1":"","address_line2":"","city":"","state":"","postal_code":"","country":"","document_number":""}"#;
+        let data: ItemData = serde_json::from_str(old_id).unwrap();
+        assert_eq!(serde_json::to_string(&data).unwrap(), old_id);
+
+        // Versão futura com uma chave a mais: volta com ela.
+        let future = r#"{"type":"identity","full_name":"Ana","cpf":"529.982.247-25","titulo_eleitor":"0123"}"#;
+        let data: ItemData = serde_json::from_str(future).unwrap();
+        let ItemData::Identity(i) = &data else { panic!() };
+        assert_eq!(i.cpf, "529.982.247-25");
+        assert_eq!(i.extra.get("titulo_eleitor"), Some(&serde_json::json!("0123")));
+        let back: serde_json::Value = serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
+        assert_eq!(back["titulo_eleitor"], "0123");
+        assert_eq!(back["type"], "identity");
+        let card =
+            r#"{"type":"card","number":"5555","kind":"debit","issuer":"Nubank","valid_from":"01/2024","chip":true}"#;
+        let back: serde_json::Value = serde_json::to_value(serde_json::from_str::<ItemData>(card).unwrap()).unwrap();
+        assert_eq!(
+            (back["kind"].as_str(), back["issuer"].as_str(), back["chip"].as_bool()),
+            (Some("debit"), Some("Nubank"), Some(true))
+        );
+    }
 
     fn samples() -> Vec<Item> {
         let mk = |title: &str, data| Item::new(format!("id-{title}"), title.to_owned(), data, 1_700_000_000_000);

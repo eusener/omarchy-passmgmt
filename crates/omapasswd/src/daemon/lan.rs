@@ -355,7 +355,8 @@ pub fn integrity(acc: &OpenAccount, lan: &LanStatus, port: u16) -> Value {
                 "code": omapasswd_core::sync::integrity_code(&head("members"), &head("items")),
                 "last_compared": fork::last_comparison(cache, &v.vault_id),
                 "needs_comparison": fork::needs_comparison(cache, &v.vault_id, now),
-                "fork": fork::fork_proof(cache, &v.vault_id).map(|p| json!({ "mine_seq": p.mine.seq, "theirs_seq": p.theirs.seq })),
+                "fork": fork::fork_proof(cache, &v.vault_id)
+                    .map(|p| json!({ "mine_seq": p.mine.seq, "theirs_seq": p.theirs.seq, "proof": p })),
                 "frozen": v.frozen,
             })
         })

@@ -6,9 +6,15 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQuickStyle>
 #include <QUrl>
 
+#include <LayerShellQt/Window>
+
+#include "appearance.h"
+
+#ifndef OMAPASSWD_VERSION
+#define OMAPASSWD_VERSION "0.0.0"
+#endif
 #include "backend.h"
 #include "daemonclient.h"
 #include "portalfilepicker.h"
@@ -18,14 +24,14 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("omapasswd");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(OMAPASSWD_VERSION));
 
     // The binary is omapasswd-gui, but the window must match omapasswd.desktop
     // so the compositor (Wayland app_id) and the launcher pick up the icon.
     app.setDesktopFileName("omapasswd");
     app.setWindowIcon(QIcon::fromTheme("omapasswd"));
 
-    QQuickStyle::setStyle("Material");
+    Appearance::setup();
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
@@ -43,7 +49,7 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     SocketDaemonClient daemon(SocketDaemonClient::defaultSocketPath());
-    Backend backend(&daemon);
+    Backend backend(&daemon, nullptr, promptId);
     PortalFilePicker picker;
     backend.setFilePicker(&picker);
 
@@ -54,9 +60,40 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("quickMode", quick);
     engine.rootContext()->setContextProperty("promptOnly", promptId);
+    // O acesso rápido e os pedidos descem da barra como superfície layer-shell
+    // (no Wayland); OMAPASSWD_NO_PANEL=1 volta à janela comum.
+    const bool panel = (quick || !promptId.isEmpty()) && QGuiApplication::platformName() == QLatin1String("wayland")
+                    && qEnvironmentVariable("OMAPASSWD_NO_PANEL") != QLatin1String("1");
+    engine.rootContext()->setContextProperty("panelMode", panel);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    if (panel) {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+            auto *layer = LayerShellQt::Window::get(window);
+            layer->setScope(QStringLiteral("omapasswd"));
+            layer->setLayer(LayerShellQt::Window::LayerOverlay);
+            // Só o topo: centrado na horizontal e abaixo da barra (a zona
+            // exclusiva dela empurra a superfície para baixo).
+            layer->setAnchors(LayerShellQt::Window::AnchorTop);
+            layer->setExclusiveZone(0);
+            layer->setMargins(QMargins(0, 8, 0, 0));
+            layer->setKeyboardInteractivity(quick ? LayerShellQt::Window::KeyboardInteractivityOnDemand
+                                                  : LayerShellQt::Window::KeyboardInteractivityExclusive);
+            layer->setActivateOnShow(true);
+            window->show();
+            QMetaObject::invokeMethod(window, "revealPanel");
+            // O acesso rápido fecha ao perder o foco, como os menus do Omarchy.
+            if (quick)
+                QObject::connect(window, &QWindow::activeChanged, window, [window] {
+                    static bool wasActive = false;
+                    if (window->isActive())
+                        wasActive = true;
+                    else if (wasActive)
+                        QMetaObject::invokeMethod(window, "finish");
+                });
+        }
+    }
 
     // Para capturas de tela (README, revisão visual): OMAPASSWD_GRAB=arquivo.png
     // salva a janela depois de OMAPASSWD_GRAB_DELAY ms e sai.

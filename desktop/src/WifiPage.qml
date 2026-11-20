@@ -1,17 +1,17 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "ui"
 
 // Wi-Fi: as redes salvas neste computador e as guardadas no cofre, lado a
 // lado. Daqui o usuário faz o backup das redes do sistema e as restaura numa
 // máquina nova, em lote. O sistema pede a autorização dele quando precisa.
 Flickable {
     id: root
+    SmoothWheel { flickable: root }
     objectName: "wifiPage"
     contentHeight: column.implicitHeight + 64
     clip: true
-    Material.roundedScale: theme.radius
 
     readonly property var w: backend.wifi
     readonly property var system: w.system || []
@@ -98,7 +98,7 @@ Flickable {
         width: Math.min(root.width - 64, 760)
         spacing: 10
 
-        Label { text: qsTr("Wi-Fi"); font.pixelSize: 24 }
+        Text { text: qsTr("Wi-Fi"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
         Label {
             text: qsTr("Keep the passwords of your Wi-Fi networks in the vault and put them back on a new or reinstalled computer. The system may ask for your password to read or change saved networks.")
             wrapMode: Text.Wrap
@@ -111,14 +111,14 @@ Flickable {
             visible: root.w.loaded === true && !root.w.backend && !root.w.error
             text: qsTr("No supported network manager was found. omapasswd works with NetworkManager and iwd; start one of them to back up or restore networks.")
             wrapMode: Text.Wrap
-            color: "#d9a441"
+            color: Style.warn
             Layout.fillWidth: true
         }
         Label {
             visible: !!root.w.error
             text: root.w.error || ""
             wrapMode: Text.Wrap
-            color: "#e05555"
+            color: Style.danger
             Layout.fillWidth: true
         }
         Rectangle {
@@ -126,9 +126,9 @@ Flickable {
             visible: root.message !== ""
             Layout.fillWidth: true
             implicitHeight: messageLabel.implicitHeight + 20
-            radius: Math.min(8, theme.radius)
-            color: root.messageIsError ? "#3a1a1a" : "#1a2a1e"
-            border.color: root.messageIsError ? "#e05555" : "#3f8f55"
+            radius: Style.radius.row
+            color: root.messageIsError ? Style.withAlpha(Style.danger, 0.14) : Style.withAlpha(Style.ok, 0.14)
+            border.color: root.messageIsError ? Style.danger : Style.ok
             Label {
                 id: messageLabel
                 anchors.fill: parent
@@ -148,7 +148,7 @@ Flickable {
                 font.bold: true
                 Layout.fillWidth: true
             }
-            Button {
+            GButton {
                 objectName: "wifiSelectAllSystem"
                 flat: true
                 text: qsTr("Select all")
@@ -158,7 +158,7 @@ Flickable {
                     root.pickedSystem = all
                 }
             }
-            Button {
+            GButton {
                 objectName: "wifiBackup"
                 highlighted: true
                 enabled: root.count(root.pickedSystem) > 0 && !backend.busy
@@ -179,8 +179,8 @@ Flickable {
                 required property int index
                 Layout.fillWidth: true
                 implicitHeight: sysCol.implicitHeight + 16
-                radius: Math.min(8, theme.radius)
-                color: "#18181c"
+                radius: Style.radius.row
+                color: Style.surface
                 ColumnLayout {
                     id: sysCol
                     anchors.fill: parent
@@ -188,7 +188,7 @@ Flickable {
                     spacing: 0
                     RowLayout {
                         Layout.fillWidth: true
-                        CheckBox {
+                        GCheckBox {
                             objectName: "wifiSystem_" + sysRow.index
                             enabled: sysRow.modelData.available
                             checked: root.pickedSystem[sysRow.modelData.ssid] === true
@@ -197,14 +197,14 @@ Flickable {
                         Label { text: sysRow.modelData.ssid; Layout.fillWidth: true; elide: Text.ElideRight; opacity: sysRow.modelData.available ? 1 : 0.6 }
                         Label { text: root.securityText(sysRow.modelData.security); opacity: 0.6 }
                         Label { visible: sysRow.modelData.hidden; text: qsTr("Hidden"); opacity: 0.6 }
-                        Label { visible: sysRow.modelData.in_vault; text: qsTr("In vault"); color: theme.accent }
+                        Label { visible: sysRow.modelData.in_vault; text: qsTr("In vault"); color: Style.accent }
                     }
                     Label {
                         objectName: "wifiReason_" + sysRow.index
                         visible: !sysRow.modelData.available
                         text: root.reasonText(sysRow.modelData.unavailable_reason)
                         wrapMode: Text.Wrap
-                        color: "#d9a441"
+                        color: Style.warn
                         font.pixelSize: 12
                         Layout.fillWidth: true
                         Layout.leftMargin: 48
@@ -218,7 +218,7 @@ Flickable {
             Layout.fillWidth: true
             Layout.topMargin: 16
             Label { text: qsTr("In your vault"); font.bold: true; Layout.fillWidth: true }
-            Button {
+            GButton {
                 flat: true
                 visible: !!root.w.backend
                 text: qsTr("Select all")
@@ -228,7 +228,7 @@ Flickable {
                     root.pickedVault = all
                 }
             }
-            Button {
+            GButton {
                 objectName: "wifiRestore"
                 visible: !!root.w.backend
                 highlighted: true
@@ -251,13 +251,13 @@ Flickable {
                 readonly property string key: modelData.vault_id + "/" + modelData.id
                 Layout.fillWidth: true
                 implicitHeight: vaultLine.implicitHeight + 16
-                radius: Math.min(8, theme.radius)
-                color: "#18181c"
+                radius: Style.radius.row
+                color: Style.surface
                 RowLayout {
                     id: vaultLine
                     anchors.fill: parent
                     anchors.margins: 8
-                    CheckBox {
+                    GCheckBox {
                         objectName: "wifiVault_" + vaultRow.index
                         visible: !!root.w.backend
                         checked: root.pickedVault[vaultRow.key] === true
@@ -266,7 +266,7 @@ Flickable {
                     Label { text: vaultRow.modelData.ssid; Layout.fillWidth: true; elide: Text.ElideRight; Layout.leftMargin: root.w.backend ? 0 : 8 }
                     Label { text: root.securityText(vaultRow.modelData.security); opacity: 0.6 }
                     Label { visible: vaultRow.modelData.on_system; text: qsTr("On this computer"); opacity: 0.6 }
-                    Button {
+                    GButton {
                         objectName: "wifiQr_" + vaultRow.index
                         flat: true
                         text: qsTr("QR code")
@@ -290,10 +290,10 @@ Flickable {
             text: qsTr("Already configured on this computer with a different password or security: %1. Replace with the vault's version? Other settings of the network(s) stay as they are.", "", replaceDialog.ssids.length).arg(replaceDialog.ssids.join(", "))
             wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
+        footer: GDialogButtonBox {
             background: null
-            Button { text: qsTr("Keep current"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button {
+            GButton { text: qsTr("Keep current"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            GButton {
                 objectName: "wifiReplaceConfirm"
                 text: qsTr("Replace")
                 highlighted: true

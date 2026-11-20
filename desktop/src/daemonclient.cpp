@@ -43,6 +43,15 @@ SocketDaemonClient::SocketDaemonClient(const QString &socketPath, QObject *paren
     connectNow();
 }
 
+SocketDaemonClient::~SocketDaemonClient() {
+    // Members die in reverse order, so m_socket outlives m_pending and m_retry;
+    // its destructor closes the connection and would emit disconnected into a
+    // lambda that touches them. Pending callbacks may also capture QML objects
+    // already gone at shutdown, so they are dropped without being called.
+    disconnect(&m_socket, nullptr, this, nullptr);
+    m_socket.abort();
+}
+
 QString SocketDaemonClient::defaultSocketPath() {
     const QString custom = qEnvironmentVariable("OMAPASSWD_RUNTIME_DIR");
     if (!custom.isEmpty())
