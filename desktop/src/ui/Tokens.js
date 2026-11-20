@@ -63,6 +63,19 @@ function contrast(a, b) {
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+// `color` levado em direção a `toward` até ter contraste `min` com todos os
+// `backgrounds` (temas claros costumam ter dark_foreground claro demais).
+function readable(color, toward, backgrounds, min) {
+    for (var t = 0; t <= 1.0001; t += 0.05) {
+        var c = mix(color, toward, t);
+        var ok = true;
+        for (var i = 0; i < backgrounds.length; i++)
+            if (contrast(c, backgrounds[i]) < min) { ok = false; break }
+        if (ok) return c;
+    }
+    return toward;
+}
+
 // Cinza com a luminância relativa dada.
 function grayOf(lum) {
     var v = lum <= 0.0031308 ? lum * 12.92 : 1.055 * Math.pow(lum, 1 / 2.4) - 0.055;
@@ -130,13 +143,18 @@ function compute(palette, dark, wallpaperLuminance) {
     var ink = dark ? "#ffffff" : "#000000"; // véus claros no escuro, escuros no claro
     var accentFg = contrast(p.darker_background, p.accent) >= contrast("#ffffff", p.accent) ? p.darker_background : "#ffffff";
     var tint = p.dark_background;
+    // Texto secundário legível em todas as camadas: 4,5:1 para o comum, 3:1
+    // para os rótulos de seção.
+    var layers = [p.darker_background, p.dark_background, p.background, p.lighter_background];
+    var muted = readable(mix(p.foreground, p.dark_foreground, 0.5), text, layers, 4.5);
+    var faint = readable(p.dark_foreground, text, layers, 3.0);
 
     return {
         dark: dark,
         tint: tint,
         text: text,
-        muted: mix(p.foreground, p.dark_foreground, 0.5),
-        faint: p.dark_foreground,
+        muted: muted,
+        faint: faint,
         line: alpha(text, 0.10),
         ink: ink,
         accent: p.accent,
@@ -158,6 +176,6 @@ function compute(palette, dark, wallpaperLuminance) {
         list: p.dark_background,
         detail: p.background,
         raised: p.lighter_background,
-        glassAlpha: glassAlpha(tint, mix(p.foreground, p.dark_foreground, 0.5), dark, wallpaperLuminance)
+        glassAlpha: glassAlpha(tint, muted, dark, wallpaperLuminance)
     };
 }

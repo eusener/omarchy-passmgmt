@@ -23,6 +23,25 @@ TestCase {
         compare(t.avatars.length, 5)
     }
 
+    // Tema claro com dark_foreground claro demais (Catppuccin Latte, White):
+    // o texto secundário e os rótulos de seção ficam legíveis em todas as camadas.
+    function test_lightThemeSecondaryTextIsReadable() {
+        const latte = { accent: "#1e66f5", selection: "#ccd0da", muted: "#acb0be", background: "#eff1f5",
+                        dark_background: "#e3e4e8", darker_background: "#d7d8dc", lighter_background: "#dce0e8",
+                        foreground: "#4c4f69", dark_foreground: "#9ca0b0", light_foreground: "#5c5f77",
+                        bright_foreground: "#4c4f69" }
+        const white = { background: "#ffffff", dark_background: "#f0f0f0", darker_background: "#e5e5e5",
+                        lighter_background: "#fafafa", foreground: "#1a1a1a", dark_foreground: "#c0c0c0",
+                        bright_foreground: "#000000", accent: "#000000" }
+        for (const pal of [latte, white]) {
+            const t = Tokens.compute(pal, false, -1)
+            for (const bg of [pal.background, pal.dark_background, pal.darker_background, pal.lighter_background]) {
+                verify(Tokens.contrast(t.muted, bg) >= 4.5, "muted " + t.muted + " sobre " + bg)
+                verify(Tokens.contrast(t.faint, bg) >= 3.0, "faint " + t.faint + " sobre " + bg)
+            }
+        }
+    }
+
     function test_lightThemeUsesTheNormalColors() {
         const p = { foreground: "#1b1b22", dark_foreground: "#5c5c69", red: "#c22f4b", accent: "#3d4fd1",
                     darker_background: "#ececf0" }
