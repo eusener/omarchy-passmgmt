@@ -876,8 +876,8 @@ private slots:
         auto *flick = find("detailScroll");
         QTRY_VERIFY(flick && flick->isVisible() && flick->property("contentHeight").toReal() > flick->height() + 200);
         const QPointF at = flick->mapToScene(QPointF(flick->width() / 2, flick->height() / 2));
-        auto wheel = [this, at](QPoint pixel, QPoint angle) {
-            QWheelEvent e(at, window()->mapToGlobal(at), pixel, angle, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        auto wheel = [this, at](QPoint pixel, QPoint angle, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            QWheelEvent e(at, window()->mapToGlobal(at), pixel, angle, Qt::NoButton, Qt::NoModifier, phase, false);
             QCoreApplication::sendEvent(window(), &e);
         };
         QCOMPARE(flick->property("contentY").toReal(), 0.0);
@@ -889,12 +889,23 @@ private slots:
         wheel(QPoint(), QPoint(0, -120));
         QTest::qWait(200);
         QCOMPARE(qRound(flick->property("contentY").toReal()), 288);
-        // Touchpad: exatamente os pixels, na hora.
-        wheel(QPoint(0, 30), QPoint(0, 30));
-        QCOMPARE(qRound(flick->property("contentY").toReal()), 258);
+        // Touchpad: o gesto com ganho de 2,5 (compensa o scroll_factor 0,4
+        // do Omarchy), na hora.
+        wheel(QPoint(0, 20), QPoint(0, 20));
+        QCOMPARE(qRound(flick->property("contentY").toReal()), 238);
         // Não passa do topo.
         wheel(QPoint(0, 5000), QPoint(0, 5000));
         QCOMPARE(qRound(flick->property("contentY").toReal()), 0);
+        // Soltar os dedos no meio de um gesto rápido: continua deslizando.
+        wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollBegin);
+        for (int i = 0; i < 4; ++i) {
+            QTest::qWait(16);
+            wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollUpdate);
+        }
+        const qreal released = flick->property("contentY").toReal();
+        QCOMPARE(qRound(released), 100);
+        wheel(QPoint(), QPoint(), Qt::ScrollEnd);
+        QTRY_VERIFY(flick->property("contentY").toReal() > released + 40);
     }
 
     void sidebarFiltersTheList() {
