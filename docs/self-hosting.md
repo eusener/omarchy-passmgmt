@@ -27,6 +27,38 @@ echo | openssl s_client -connect SEU-DOMINIO:443 -groups X25519MLKEM768 2>&1 | g
 # Negotiated TLS1.3 group: X25519MLKEM768   (troca de chaves pós-quântica híbrida)
 ```
 
+## Dokploy
+
+Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.yaml` traz o servidor, o PostgreSQL e o backup diário sem o Caddy: o HTTPS fica com o Traefik do Dokploy.
+
+1. **Create Service › Compose**, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`.
+2. Em **Environment**:
+
+   ```sh
+   DOMAIN=senhas.exemplo.com
+   POSTGRES_PASSWORD=...        # openssl rand -base64 32
+   # Opcionais:
+   # BACKUP_RETENTION_DAYS=14
+   # BACKUP_DIR=../files/backups
+   # ATTEST_TLS_ADDR=dokploy-traefik:443
+   ```
+
+3. Em **Domains**, adicione o `DOMAIN` para o serviço `server`, porta `8080`, com HTTPS e o certificado do Let's Encrypt.
+4. **Deploy**. Confira com `curl https://SEU-DOMINIO/healthz` (responde `ok`) e crie o primeiro convite num terminal do contêiner `server` (pelo terminal de contêiner do Dokploy, ou `docker exec` no host):
+
+   ```sh
+   omapasswd-server admin invite create --ttl 7d --note "eu"
+   ```
+
+Como funciona:
+
+- **Atestação do certificado:** o servidor lê o certificado que o Traefik apresenta para o `DOMAIN`, conectando no contêiner `dokploy-traefik` pela `dokploy-network`, e o assina com a chave de identidade dele. Os apps só aceitam conexões com um certificado atestado, a cada 10 minutos. Depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação. Se o seu Traefik tiver outro nome, use `ATTEST_TLS_ADDR=SEU-DOMINIO:443`.
+- **IP real do cliente:** o servidor não publica portas, então só o Traefik chega até ele. Por isso o padrão de `TRUSTED_PROXIES` aceita o `X-Forwarded-For` das redes privadas do Docker.
+- **Backups:** vão para `../files/backups`, a pasta do Dokploy que sobrevive aos redeploys. Os volumes `server-data` (com a chave de identidade) e `postgres-data` também ficam entre deploys. Copie os backups para fora da máquina, como no resto deste guia.
+- **Atualizar:** um novo **Deploy** (ou o webhook do Git) recompila a imagem e aplica as migrações na subida.
+
+`tests/e2e-dokploy.sh` testa esse compose com um Traefik chamado `dokploy-traefik` e as labels que o Dokploy injeta, e roda dois clientes reais contra ele.
+
 ## Convites e contas
 
 O cadastro só é possível com convite:
