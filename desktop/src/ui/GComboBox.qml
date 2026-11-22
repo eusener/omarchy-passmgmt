@@ -48,11 +48,13 @@ T.ComboBox {
         implicitHeight: Math.min(contentItem.implicitHeight + 12, 320)
         padding: 6
         contentItem: ListView {
+            id: popupList
             clip: true
             implicitHeight: contentHeight
             model: control.delegateModel
             currentIndex: control.highlightedIndex
             ScrollIndicator.vertical: ScrollIndicator {}
+            SmoothWheel { flickable: popupList }
         }
         background: PopupBackground {}
     }
