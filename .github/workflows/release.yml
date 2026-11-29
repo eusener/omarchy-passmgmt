@@ -1,0 +1,122 @@
+# Release: pacote e banco do repositório pacman assinados com GPG, .xpi do
+# Firefox assinado no AMO (canal unlisted) e updates.json, anexados à release
+# da tag vX.Y.Z que o bin/version-bump criou.
+#
+# Nada é publicado por padrão:
+#   - no push de uma tag, o workflow só roda se a variável do repositório
+#     RELEASE_ENABLED for "true";
+#   - "Run workflow" (workflow_dispatch) monta tudo e guarda como artefato do
+#     workflow; só cria a release com "publish" marcado.
+#
+# Segredos (Settings › Secrets and variables › Actions):
+#   PACMAN_GPG_PRIVATE_KEY  chave privada GPG, armada (gpg --armor --export-secret-keys ID)
+#   PACMAN_GPG_KEY_ID       impressão digital completa dessa chave
+#   AMO_JWT_ISSUER          chave da API do addons.mozilla.org
+#   AMO_JWT_SECRET          segredo da API do addons.mozilla.org
+# Sem eles, o build sai sem assinatura e sem .xpi, e a publicação é recusada.
+
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag a montar (vazio: a ref escolhida acima)"
+        required: false
+        default: ""
+      publish:
+        description: "Criar a release no GitHub com os arquivos"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    env:
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+      HAS_GPG: ${{ secrets.PACMAN_GPG_PRIVATE_KEY != '' }}
+      HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+    steps:
+      - name: Ferramentas do sistema
+        run: |
+          pacman -Syu --noconfirm --needed git rustup nodejs npm github-cli
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Conferir a tag e a versão
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          tag="$(git describe --tags --exact-match --match 'v[0-9]*' HEAD)" || {
+            echo "::error::HEAD não está numa tag vX.Y.Z"; exit 1; }
+          [ "$tag" = "v$(cat VERSION)" ] || {
+            echo "::error::a tag $tag não bate com VERSION ($(cat VERSION))"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
+          if [ "$PUBLISH" = "true" ] && { [ "$HAS_GPG" != "true" ] || [ "$HAS_AMO" != "true" ]; }; then
+            echo "::error::publicar exige PACMAN_GPG_PRIVATE_KEY, PACMAN_GPG_KEY_ID, AMO_JWT_ISSUER e AMO_JWT_SECRET"
+            exit 1
+          fi
+          chown -R builder: "$GITHUB_WORKSPACE"
+
+      - name: Chave GPG
+        if: env.HAS_GPG == 'true'
+        env:
+          KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.PACMAN_GPG_KEY_ID }}
+        run: |
+          printf '%s\n' "$KEY" | sudo -H -u builder gpg --batch --import
+          echo "GPGKEY=$KEY_ID" >> "$GITHUB_ENV"
+
+      - name: Pacote e repositório pacman
+        run: |
+          sudo -H -u builder rustup toolchain install  # lê o rust-toolchain.toml
+          sudo -H -u builder env GPGKEY="${GPGKEY:-}" bin/release-build "$PWD/out"
+
+      - name: Assinar o .xpi no AMO (unlisted)
+        if: env.HAS_AMO == 'true'
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          sudo -H -u builder --preserve-env=AMO_JWT_ISSUER,AMO_JWT_SECRET \
+            npx --yes web-ext@8.3.0 sign --channel unlisted \
+              --source-dir extension/dist/firefox --artifacts-dir "$PWD/xpi" \
+              --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          set -- xpi/*.xpi
+          [ "$#" -eq 1 ] || { echo "::error::esperava um .xpi, achei $#"; exit 1; }
+          cp "$1" "out/omapasswd-$VERSION.xpi"
+          cd out && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omapasswd-${{ env.VERSION }}
+          path: out/
+          if-no-files-found: error
+
+      - name: Criar a release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "omapasswd $VERSION" \
+              --notes "Pacote, repositório pacman e extensão do Firefox da versão $VERSION. Instalação: README › Instalar pelo repositório."
+          gh release upload "$TAG" out/* --clobber

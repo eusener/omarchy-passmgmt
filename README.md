@@ -262,21 +262,7 @@ O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefo
 
 **Chromium e Brave:** atualizar o pacote atualiza os arquivos em `/usr/share/omapasswd/extension/chromium`; o navegador carrega a versão nova ao reiniciar (ou no botão de recarregar em `chrome://extensions`).
 
-**Firefox:** o manifest aponta `update_url` para `updates.json` na última release do GitHub, e o Firefox procura versões novas sozinho. Para publicar uma versão:
-
-```sh
-cd extension && npm run build
-# Assinatura "unlisted" no addons.mozilla.org (precisa de uma chave da API do AMO)
-npx web-ext sign --channel unlisted --source-dir dist/firefox --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
-```
-
-Anexe o `.xpi` assinado e um `updates.json` à release:
-
-```json
-{ "addons": { "extension@omapasswd.dev": { "updates": [
-  { "version": "0.1.0", "update_link": "https://github.com/eusener/omapasswd/releases/download/v0.1.0/omapasswd-0.1.0.xpi" }
-] } } }
-```
+**Firefox:** o manifest aponta `update_url` para o `updates.json` da última release do GitHub, e o Firefox procura versões novas sozinho. O `.xpi` assinado e o `updates.json` saem do workflow de release (veja [Publicar uma versão](#publicar-uma-versão)).
 
 ### Desenvolver
 
@@ -306,6 +292,36 @@ A versão mora no arquivo `VERSION` e segue o versionamento semântico. Cada bui
 | qualquer outro (`fix:`, `docs:`, `chore:`...) | patch (1.4.2 → 1.4.3) |
 
 Sem commits novos, a versão fica. A versão nova vai para o `Cargo.toml`, o `Cargo.lock`, a extensão e o `PKGBUILD`, num commit `chore(release): X.Y.Z` com a tag `vX.Y.Z`; outras mudanças em andamento ficam fora dele. `bin/version-bump --dry-run` mostra a próxima versão sem gravar, e `OMAPASSWD_NO_BUMP=1 makepkg -f` refaz o pacote sem subir.
+
+### Publicar uma versão
+
+O workflow `.github/workflows/release.yml` monta a release da tag `vX.Y.Z` num Arch limpo, com `bin/release-build`:
+
+- o pacote `omapasswd-X.Y.Z-1-x86_64.pkg.tar.zst` e o banco do repositório pacman `omapasswd` (`omapasswd.db`, `omapasswd.files`), tudo assinado com GPG, mais a chave pública `omapasswd-keyring.asc`;
+- o `.xpi` do Firefox assinado no AMO (canal unlisted) e o `updates.json` que aponta para ele;
+- o `SHA256SUMS` de todos os arquivos.
+
+Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER` e `AMO_JWT_SECRET`. Sem eles, o build sai sem assinatura e sem `.xpi`, só para conferir.
+
+Para testar o build sem o GitHub, num Arch como usuário comum: `bin/release-build /tmp/release` (com `GPGKEY=<id>` para assinar).
+
+Depois de publicada, uma máquina instala pelo repositório assim:
+
+```sh
+curl -LO https://github.com/eusener/omarchy-passmgmt/releases/latest/download/omapasswd-keyring.asc
+sudo pacman-key --add omapasswd-keyring.asc
+sudo pacman-key --lsign-key <impressão digital da chave>
+```
+
+e, no `/etc/pacman.conf`:
+
+```ini
+[omapasswd]
+Server = https://github.com/eusener/omarchy-passmgmt/releases/latest/download
+```
+
+Daí, `sudo pacman -Sy omapasswd`, e `pacman -Syu` traz as versões novas.
+
 
 ## Licença
 

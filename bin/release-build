@@ -1,0 +1,55 @@
+#!/bin/sh
+# Monta os arquivos de uma release: o pacote, o banco do repositório pacman
+# "omapasswd" e o updates.json do Firefox. Roda no CI (.github/workflows/release.yml),
+# num Arch limpo, como usuário comum com sudo para o makepkg -s instalar as
+# dependências. Não publica nada: só grava em <saída>.
+#
+# Uso: bin/release-build <saída>
+#   GPGKEY=<id>   assina o pacote e o banco com essa chave (do chaveiro do usuário).
+#                 Sem ela, sai tudo sem assinatura (só para testar o build).
+#
+# A versão não sobe aqui (OMAPASSWD_NO_BUMP=1): a release é da tag já criada
+# pelo bin/version-bump no build local.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+OUT="${1:?uso: bin/release-build <saída>}"
+mkdir -p "$OUT"
+OUT="$(CDPATH= cd -- "$OUT" && pwd)"
+REPO=omapasswd
+VERSION="$(cat "$ROOT/VERSION")"
+
+sign=""
+if [ -n "${GPGKEY:-}" ]; then
+    sign="--sign --key $GPGKEY"
+fi
+
+cd "$ROOT/pkgbuild"
+# shellcheck disable=SC2086 # $sign são opções separadas
+OMAPASSWD_NO_BUMP=1 PKGDEST="$OUT" makepkg -f -s --noconfirm $sign
+
+pkg="$(ls "$OUT"/omapasswd-"$VERSION"-*.pkg.tar.zst)"
+cd "$OUT"
+# shellcheck disable=SC2086
+repo-add $sign "$REPO.db.tar.gz" "$(basename "$pkg")"
+
+# O repo-add deixa $REPO.db e $REPO.files como links simbólicos, que uma
+# release do GitHub não guarda: viram cópias com o nome que o pacman pede.
+for name in "$REPO.db" "$REPO.files"; do
+    for ext in "" ".sig"; do
+        if [ -L "$name$ext" ]; then
+            cp --remove-destination "$(readlink -f "$name$ext")" "$name$ext"
+        fi
+    done
+done
+rm -f ./*.old ./*.old.sig
+
+if [ -n "${GPGKEY:-}" ]; then
+    gpg --armor --export "$GPGKEY" > "$REPO-keyring.asc"
+fi
+
+node "$ROOT/extension/scripts/updates-json.mjs" "$OUT/updates.json"
+
+rm -f SHA256SUMS
+sha256sum -- * > SHA256SUMS
+ls -l "$OUT"
