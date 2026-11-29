@@ -21,3 +21,4 @@ Makefile
 # Local
 .env
 *.opwbackup
+/guia.md
