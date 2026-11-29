@@ -10,8 +10,28 @@ export const CHROMIUM_KEY =
 export const CHROMIUM_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
 export const FIREFOX_ID = "extension@omapasswd.dev";
 
+/** GitHub releases that carry the pacman repository, the signed .xpi and updates.json. */
+export const RELEASES_URL = "https://github.com/eusener/omarchy-passmgmt/releases";
+
 /** Where Firefox looks for new signed versions (unlisted on AMO, served from the releases). */
-export const FIREFOX_UPDATE_URL = "https://github.com/eusener/omapasswd/releases/latest/download/updates.json";
+export const FIREFOX_UPDATE_URL = `${RELEASES_URL}/latest/download/updates.json`;
+
+/** File name of the signed .xpi attached to the release of a version. */
+export function xpiName(version: string): string {
+  return `omapasswd-${version}.xpi`;
+}
+
+/** The update manifest Firefox reads from FIREFOX_UPDATE_URL: it points at the .xpi of the release. */
+export function updatesJson(version: string): Record<string, unknown> {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`invalid version: ${version}`);
+  return {
+    addons: {
+      [FIREFOX_ID]: {
+        updates: [{ version, update_link: `${RELEASES_URL}/download/v${version}/${xpiName(version)}` }],
+      },
+    },
+  };
+}
 
 export function manifest(target: Target, version: string): Record<string, unknown> {
   const base: Record<string, unknown> = {

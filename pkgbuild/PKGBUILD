@@ -21,7 +21,7 @@ pkgver=0.6.2
 pkgrel=1
 pkgdesc="Gerenciador de senhas auto-hospedado com criptografia pós-quântica"
 arch=('x86_64')
-url="https://github.com/eusener/omapasswd"
+url="https://github.com/eusener/omarchy-passmgmt"
 license=('MIT')
 depends=(
     'bash' 'glibc' 'libgcc' 'libstdc++'

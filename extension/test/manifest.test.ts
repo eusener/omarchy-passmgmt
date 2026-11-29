@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CHROMIUM_ID, FIREFOX_ID, manifest } from "../src/manifest";
+import { CHROMIUM_ID, FIREFOX_ID, FIREFOX_UPDATE_URL, manifest, updatesJson } from "../src/manifest";
 import { NATIVE_HOST } from "../src/native";
 
 // The host manifests the package installs: the browser only finds the host if
@@ -57,5 +57,31 @@ describe("manifest for the extension's features", () => {
   it("points Firefox at the update manifest in the releases", () => {
     const m = manifest("firefox", "1.0.0") as Record<string, any>;
     expect(m.browser_specific_settings.gecko.update_url).toMatch(/^https:\/\/.*updates\.json$/);
+  });
+});
+
+describe("updates.json for Firefox", () => {
+  it("is served from the latest release of this repository", () => {
+    expect(FIREFOX_UPDATE_URL).toBe("https://github.com/eusener/omarchy-passmgmt/releases/latest/download/updates.json");
+  });
+
+  it("points the extension id at the signed .xpi of the version's release", () => {
+    expect(updatesJson("1.2.3")).toEqual({
+      addons: {
+        [FIREFOX_ID]: {
+          updates: [
+            {
+              version: "1.2.3",
+              update_link: "https://github.com/eusener/omarchy-passmgmt/releases/download/v1.2.3/omapasswd-1.2.3.xpi",
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it("refuses a version that is not X.Y.Z", () => {
+    expect(() => updatesJson("1.2")).toThrow();
+    expect(() => updatesJson("1.2.3/../x")).toThrow();
   });
 });
