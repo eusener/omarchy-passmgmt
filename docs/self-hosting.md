@@ -29,35 +29,43 @@ echo | openssl s_client -connect SEU-DOMINIO:443 -groups X25519MLKEM768 2>&1 | g
 
 ## Dokploy
 
-Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.yaml` traz o servidor, o PostgreSQL e o backup diário sem o Caddy: o HTTPS fica com o Traefik do Dokploy.
+Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.yaml` traz só o servidor, sem o Caddy: o HTTPS fica com o Traefik do Dokploy, e o PostgreSQL é um serviço de banco do próprio Dokploy, com os backups agendados dele.
 
-1. **Create Service › Compose**, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`.
-2. Em **Environment**:
+1. **Create Service › Database › PostgreSQL**, de preferência na versão 17, com usuário e banco `omapasswd` e uma senha forte (`openssl rand -base64 32`). Não exponha a porta externa: o servidor chega ao banco pela `dokploy-network`. Anote a **Internal Connection URL** (`postgresql://omapasswd:SENHA@NOME-INTERNO:5432/omapasswd`).
+2. No mesmo banco, em **Backups**, cadastre um destino S3 (em **Settings › S3 Destinations**) e agende o backup diário. O dump guarda só dados cifrados. Use um destino fora da VPS.
+3. **Create Service › Compose**, no mesmo projeto, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`.
+4. Em **Environment**:
 
    ```sh
    DOMAIN=senhas.exemplo.com
-   POSTGRES_PASSWORD=...        # openssl rand -base64 32
-   # Opcionais:
-   # BACKUP_RETENTION_DAYS=14
-   # BACKUP_DIR=../files/backups
+   DATABASE_URL=postgresql://omapasswd:SENHA@NOME-INTERNO:5432/omapasswd
+   # Opcional:
    # ATTEST_TLS_ADDR=dokploy-traefik:443
    ```
 
-3. Em **Domains**, adicione o `DOMAIN` para o serviço `server`, porta `8080`, com HTTPS e o certificado do Let's Encrypt.
-4. **Deploy**. Confira com `curl https://SEU-DOMINIO/healthz` (responde `ok`) e crie o primeiro convite num terminal do contêiner `server` (pelo terminal de contêiner do Dokploy, ou `docker exec` no host):
+5. Em **Domains**, adicione o `DOMAIN` para o serviço `server`, porta `8080`, com HTTPS e o certificado do Let's Encrypt.
+6. **Deploy**. Confira com `curl https://SEU-DOMINIO/healthz` (responde `ok`) e crie o primeiro convite num terminal do contêiner `server` (pelo terminal de contêiner do Dokploy, ou `docker exec` no host):
 
    ```sh
    omapasswd-server admin invite create --ttl 7d --note "eu"
    ```
 
+7. **Guarde a chave de identidade.** Ela fica no volume `server-data`, fora do backup do banco, e só muda com `omapasswd-server admin identity rotate`. Copie-a uma vez para um lugar seguro fora da VPS, e de novo depois de cada rotação:
+
+   ```sh
+   docker cp $(docker ps -qf label=com.docker.compose.service=server):/data/identity.key ./omapasswd-identity.key
+   ```
+
+   Sem ela, um servidor restaurado do backup tem outra identidade, e os apps recusam a conexão até que cada dispositivo confira a impressão digital nova. Se a sua versão do Dokploy oferecer backup de volumes, o `server-data` pode entrar nele também.
+
 Como funciona:
 
 - **Atestação do certificado:** o servidor lê o certificado que o Traefik apresenta para o `DOMAIN`, conectando no contêiner `dokploy-traefik` pela `dokploy-network`, e o assina com a chave de identidade dele. Os apps só aceitam conexões com um certificado atestado, a cada 10 minutos. Depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação. Se o seu Traefik tiver outro nome, use `ATTEST_TLS_ADDR=SEU-DOMINIO:443`.
 - **IP real do cliente:** o servidor não publica portas, então só o Traefik chega até ele. Por isso o padrão de `TRUSTED_PROXIES` aceita o `X-Forwarded-For` das redes privadas do Docker.
-- **Backups:** vão para `../files/backups`, a pasta do Dokploy que sobrevive aos redeploys. Os volumes `server-data` (com a chave de identidade) e `postgres-data` também ficam entre deploys. Copie os backups para fora da máquina, como no resto deste guia.
+- **Banco:** se o servidor subir antes do banco, ele sai com erro e o Docker o reinicia (`restart: unless-stopped`) até o banco responder. Para restaurar, use o restore do backup no próprio serviço de banco do Dokploy e faça um novo **Deploy** do compose.
 - **Atualizar:** um novo **Deploy** (ou o webhook do Git) recompila a imagem e aplica as migrações na subida.
 
-`tests/e2e-dokploy.sh` testa esse compose com um Traefik chamado `dokploy-traefik` e as labels que o Dokploy injeta, e roda dois clientes reais contra ele.
+`tests/e2e-dokploy.sh` testa esse compose com um Traefik chamado `dokploy-traefik`, as labels que o Dokploy injeta e um PostgreSQL avulso na `dokploy-network`, e roda dois clientes reais contra ele.
 
 ## Convites e contas
 

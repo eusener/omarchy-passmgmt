@@ -2,7 +2,8 @@
 # Teste de ponta a ponta do deploy/compose.dokploy.yaml, imitando o Dokploy:
 # a rede externa dokploy-network, um Traefik v3 chamado dokploy-traefik com o
 # provedor Docker e as labels de roteamento que o Dokploy injeta ao ligar um
-# domínio ao serviço `server`. Roda os mesmos clientes do tests/e2e.sh
+# domínio ao serviço `server`, e um PostgreSQL avulso na dokploy-network, no
+# lugar do serviço de banco do Dokploy. Roda os mesmos clientes do tests/e2e.sh
 # (crates/omapasswd/tests/e2e.rs) pelo Traefik, que termina o TLS, e derruba
 # tudo no fim. Porta: 19443 (mude com E2E_HTTPS_PORT).
 set -eu
@@ -12,15 +13,16 @@ PROJECT=omapasswd-dokploy-e2e
 PORT="${E2E_HTTPS_PORT:-19443}"
 URL="https://localhost:$PORT"
 export DOMAIN=localhost
-export POSTGRES_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-BACKUPS="$(mktemp -d)"
-export BACKUP_DIR="$BACKUPS"
+DB=omapasswd-dokploy-e2e-db
+DB_PASSWORD="e2e-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+export DATABASE_URL="postgresql://omapasswd:$DB_PASSWORD@$DB:5432/omapasswd"
 # Sem o grupo docker, o compose fala com o podman.
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock" ]; then
     export DOCKER_HOST="unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
 fi
-SOCK="${DOCKER_HOST#unix://}"
-[ "$SOCK" = "${DOCKER_HOST:-}" ] && SOCK=/var/run/docker.sock
+SOCK="${DOCKER_HOST:-}"
+SOCK="${SOCK#unix://}"
+[ -z "$SOCK" ] || [ "$SOCK" = "${DOCKER_HOST:-}" ] && SOCK=/var/run/docker.sock
 # Contêineres avulsos (Traefik e rede): pelo podman quando é ele que responde
 # (o CLI do Docker sobre o podman não roda a imagem do Traefik).
 case "${DOCKER_HOST:-}" in
@@ -70,8 +72,9 @@ cleanup() {
     # O Traefik sai antes: ligado à rede interna, ele impediria o compose de removê-la.
     ctr rm -f dokploy-traefik >/dev/null 2>&1 || true
     compose down -v --remove-orphans >/dev/null 2>&1 || true
+    ctr rm -f -v "$DB" >/dev/null 2>&1 || true
     [ "$CREATED_NET" = 1 ] && ctr network rm dokploy-network >/dev/null 2>&1 || true
-    rm -rf "$BACKUPS" "$LABELS" "$TLS"
+    rm -rf "$LABELS" "$TLS"
     exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -90,16 +93,21 @@ ctr run -d --name dokploy-traefik --network dokploy-network -p "127.0.0.1:$PORT:
     --providers.file.filename=/tls/tls.yaml --providers.docker=true --providers.docker.exposedbydefault=false \
     --providers.docker.network=dokploy-network --entrypoints.websecure.address=:8443 >/dev/null
 
-echo "== subindo o compose do Dokploy ($PROJECT)"
-compose up -d --build --wait --wait-timeout 600 server postgres
+echo "== PostgreSQL ($DB), como o serviço de banco do Dokploy"
+ctr run -d --name "$DB" --network dokploy-network -e POSTGRES_USER=omapasswd \
+    -e POSTGRES_PASSWORD="$DB_PASSWORD" -e POSTGRES_DB=omapasswd docker.io/library/postgres:17 >/dev/null
+i=0
+until ctr exec "$DB" pg_isready -U omapasswd -h 127.0.0.1 >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -gt 60 ]; then
+        echo "o PostgreSQL não subiu em 60 s" >&2
+        exit 1
+    fi
+    sleep 1
+done
 
-# No podman, um contêiner em duas redes só resolve nomes pelo DNS da primeira
-# (a interna: o outro servidor DNS não é consultado depois de um NXDOMAIN); o
-# DNS embutido do Docker, usado pelo Dokploy, resolve em todas. Aqui o Traefik
-# entra também na rede interna, só para o teste local.
-case "${DOCKER_HOST:-}" in
-    *podman*) ctr network connect "${PROJECT}_internal" dokploy-traefik ;;
-esac
+echo "== subindo o compose do Dokploy ($PROJECT)"
+compose up -d --build --wait --wait-timeout 600 server
 
 echo "== esperando a atestação do certificado do Traefik"
 i=0

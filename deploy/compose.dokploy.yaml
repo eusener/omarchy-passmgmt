@@ -1,10 +1,13 @@
-# omapasswd no Dokploy: servidor, PostgreSQL e backup diário. O HTTPS fica com
-# o Traefik do Dokploy (sem Caddy e sem portas publicadas).
+# omapasswd no Dokploy: só o servidor. O PostgreSQL é um serviço de banco do
+# próprio Dokploy (Create Service › Database › PostgreSQL), com os backups
+# agendados dele, e o HTTPS fica com o Traefik do Dokploy (sem Caddy e sem
+# portas publicadas).
 #
 # No Dokploy: Create Service › Compose › Provider: este repositório, Compose
 # Path: ./deploy/compose.dokploy.yaml. Em Environment, defina DOMAIN e
-# POSTGRES_PASSWORD. Em Domains, aponte o domínio para o serviço `server`,
-# porta 8080, HTTPS com Let's Encrypt. Guia: docs/self-hosting.md (Dokploy).
+# DATABASE_URL (a "Internal Connection URL" do banco). Em Domains, aponte o
+# domínio para o serviço `server`, porta 8080, HTTPS com Let's Encrypt. Guia:
+# docs/self-hosting.md (Dokploy).
 
 services:
   server:
@@ -15,7 +18,8 @@ services:
     expose:
       - "8080"
     environment:
-      DATABASE_URL: postgres://omapasswd:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}@postgres/omapasswd
+      # O banco do Dokploy está na dokploy-network, pelo nome interno dele.
+      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL (Internal Connection URL do PostgreSQL do Dokploy)}
       PUBLIC_URL: https://${DOMAIN:?defina DOMAIN}
       # Só o Traefik alcança o servidor (nenhuma porta publicada), então as
       # redes privadas do Docker podem informar o IP real em X-Forwarded-For.
@@ -27,53 +31,14 @@ services:
       IDENTITY_PATH: /data/identity.key
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
+      # A chave de identidade do servidor: fora do backup do banco, copie-a
+      # uma vez (e de novo depois de `admin identity rotate`).
       - server-data:/data
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks: [internal, dokploy-network]
-
-  postgres:
-    image: postgres:17
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: omapasswd
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: omapasswd
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "omapasswd"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    networks: [internal]
-
-  backup:
-    image: postgres:17
-    restart: unless-stopped
-    environment:
-      PGHOST: postgres
-      PGUSER: omapasswd
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: omapasswd
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
-    volumes:
-      - ./backup.sh:/usr/local/bin/omapasswd-backup:ro
-      # ../files/ é a pasta do Dokploy que sobrevive aos redeploys.
-      - ${BACKUP_DIR:-../files/backups}:/backups
-      - server-data:/data:ro
-    entrypoint: ["sh", "/usr/local/bin/omapasswd-backup", "loop"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks: [internal]
+    networks: [dokploy-network]
 
 networks:
-  internal:
   dokploy-network:
     external: true
 
 volumes:
   server-data:
-  postgres-data:

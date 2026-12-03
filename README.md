@@ -28,7 +28,7 @@ São duas partes: o **app**, em cada computador (Arch ou Omarchy, com Hyprland),
 
 Escolha um:
 
-- **Dokploy:** crie um serviço Compose com este repositório e o Compose Path `./deploy/compose.dokploy.yaml`, defina `DOMAIN` e `POSTGRES_PASSWORD` em Environment e ligue o domínio ao serviço `server`, porta 8080, com HTTPS. Passo a passo em [docs/self-hosting.md › Dokploy](docs/self-hosting.md#dokploy).
+- **Dokploy:** crie um banco PostgreSQL no Dokploy (com os backups dele), depois um serviço Compose com este repositório e o Compose Path `./deploy/compose.dokploy.yaml`, defina `DOMAIN` e `DATABASE_URL` (a Internal Connection URL do banco) em Environment e ligue o domínio ao serviço `server`, porta 8080, com HTTPS. Passo a passo em [docs/self-hosting.md › Dokploy](docs/self-hosting.md#dokploy).
 - **Docker Compose com Caddy:** numa máquina com as portas 80 e 443 abertas:
 
   ```sh
