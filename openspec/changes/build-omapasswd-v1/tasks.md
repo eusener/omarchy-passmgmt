@@ -130,7 +130,7 @@
 
 ## 12. Desbloqueio por FIDO2 e segundo fator (vault-unlock, accounts)
 
-- [ ] 12.1 Integrar a libfido2 no daemon: cadastrar credencial com `hmac-secret` e UV obrigatório, recusar chaves sem `hmac-secret`, embrulhar a chave de conta e sincronizar o método. Verificar com um teste usando um autenticador simulado e manualmente com uma YubiKey.
+- [x] 12.1 Integrar a libfido2 no daemon: cadastrar credencial com `hmac-secret` e UV obrigatório, recusar chaves sem `hmac-secret`, embrulhar a chave de conta e sincronizar o método. Verificar com um teste usando um autenticador simulado e manualmente com uma YubiKey.
 - [x] 12.2 Implementar o desbloqueio por chave FIDO2 com PIN pedido pela GUI (botão na tela de desbloqueio e aviso de leitor FIDO2 ausente, vindos da 8.2 e da 8.8), a remoção do método com troca da chave de conta (usando 2.6) e a regra dos 14 dias. Verificar com testes do temporizador e com um teste de remoção que se propaga a outro dispositivo.
 - [x] 12.3 Implementar no servidor o segundo fator WebAuthn opcional para registrar dispositivos (`webauthn-rs` com origem `https://<host>`) e no cliente nativo a montagem do `clientDataJSON`. Verificar com um teste de integração em que o registro sem asserção é recusado e com asserção válida é aceito.
 
