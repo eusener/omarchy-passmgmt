@@ -6,3 +6,6 @@ desktop/build/
 .claude/
 deploy/backups/
 deploy/.env
+# Documentação: fora do contexto de build e da imagem.
+docs/
+openspec/
