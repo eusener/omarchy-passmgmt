@@ -95,13 +95,17 @@ jobs:
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           # O AMO recusa reenviar uma versão: se ela já foi assinada (numa
           # execução anterior desta tag), baixa o .xpi assinado de lá.
+          # O script vem do commit do workflow, não da tag: uma tag anterior a
+          # ele também pode ser publicada.
           sudo -H -u builder mkdir -p xpi
+          git show "$WORKFLOW_SHA:extension/scripts/amo-signed.mjs" > /tmp/amo-signed.mjs
           rc=0
           sudo -H -u builder --preserve-env=AMO_JWT_ISSUER,AMO_JWT_SECRET \
-            node extension/scripts/amo-signed.mjs extension/dist/firefox "xpi/omapasswd-$VERSION.xpi" || rc=$?
+            node /tmp/amo-signed.mjs extension/dist/firefox "xpi/omapasswd-$VERSION.xpi" || rc=$?
           if [ "$rc" -eq 2 ]; then
             sudo -H -u builder --preserve-env=AMO_JWT_ISSUER,AMO_JWT_SECRET \
               npx --yes web-ext@10.9.0 sign --channel unlisted \
