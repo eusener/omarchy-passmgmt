@@ -310,10 +310,12 @@ Depois de publicada, uma máquina instala pelo repositório assim:
 ```sh
 curl -LO https://github.com/eusener/omarchy-passmgmt/releases/latest/download/omapasswd-keyring.asc
 sudo pacman-key --add omapasswd-keyring.asc
-sudo pacman-key --lsign-key <impressão digital da chave>
+sudo pacman-key --lsign-key 1D94BD5B20DDB3DC57B83E84D3A46EFF3C0440FB
 ```
 
-e, no `/etc/pacman.conf`:
+Antes do `--lsign-key`, confira que a chave baixada tem essa impressão digital (`gpg --show-keys omapasswd-keyring.asc`). É a chave `omapasswd repository signing key` (Ed25519).
+
+Depois, no `/etc/pacman.conf`:
 
 ```ini
 [omapasswd]
