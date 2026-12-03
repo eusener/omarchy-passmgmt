@@ -5,7 +5,8 @@
 #
 # No Dokploy: Create Service › Compose › Provider: este repositório, Compose
 # Path: ./deploy/compose.dokploy.yaml. Em Environment, defina DOMAIN e
-# DATABASE_URL (a "Internal Connection URL" do banco). Em Domains, aponte o
+# DATABASE_URL (a "Internal Connection URL" do banco), a partir do
+# deploy/.env.dokploy.example. Em Domains, aponte o
 # domínio para o serviço `server`, porta 8080, HTTPS com Let's Encrypt. Guia:
 # docs/self-hosting.md (Dokploy).
 

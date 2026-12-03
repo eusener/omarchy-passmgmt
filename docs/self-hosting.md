@@ -34,7 +34,7 @@ Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.ya
 1. **Create Service › Database › PostgreSQL**, de preferência na versão 17, com usuário e banco `omapasswd` e uma senha forte (`openssl rand -base64 32`). Não exponha a porta externa: o servidor chega ao banco pela `dokploy-network`. Anote a **Internal Connection URL** (`postgresql://omapasswd:SENHA@NOME-INTERNO:5432/omapasswd`).
 2. No mesmo banco, em **Backups**, cadastre um destino S3 (em **Settings › S3 Destinations**) e agende o backup diário. O dump guarda só dados cifrados. Use um destino fora da VPS.
 3. **Create Service › Compose**, no mesmo projeto, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`.
-4. Em **Environment**:
+4. Em **Environment**, cole as variáveis do `deploy/.env.dokploy.example` e ajuste-as (o `deploy/.env.example` é do outro compose, com Caddy e banco próprio):
 
    ```sh
    DOMAIN=senhas.exemplo.com
