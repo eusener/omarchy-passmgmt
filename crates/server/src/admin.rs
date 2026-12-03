@@ -36,13 +36,13 @@ pub enum AdminError {
 
 impl From<tokio_postgres::Error> for AdminError {
     fn from(e: tokio_postgres::Error) -> Self {
-        AdminError::Db(e.to_string())
+        AdminError::Db(crate::error::chain(&e))
     }
 }
 
 impl From<deadpool_postgres::PoolError> for AdminError {
     fn from(e: deadpool_postgres::PoolError) -> Self {
-        AdminError::Db(e.to_string())
+        AdminError::Db(crate::error::chain(&e))
     }
 }
 

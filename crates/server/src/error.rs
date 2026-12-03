@@ -99,14 +99,53 @@ impl IntoResponse for ApiError {
 
 impl From<tokio_postgres::Error> for ApiError {
     fn from(e: tokio_postgres::Error) -> Self {
-        ApiError::Internal(e.to_string())
+        ApiError::Internal(chain(&e))
     }
 }
 
 impl From<deadpool_postgres::PoolError> for ApiError {
     fn from(e: deadpool_postgres::PoolError) -> Self {
-        ApiError::Internal(e.to_string())
+        ApiError::Internal(chain(&e))
     }
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+/// O erro com todas as causas, separadas por `: `. O `Display` do
+/// `tokio-postgres` mostra só o tipo ("error connecting to server", "db
+/// error") e esconde a causa (o host que não resolveu, a conexão recusada, a
+/// mensagem do PostgreSQL). Causas que o texto já contém não se repetem.
+pub fn chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut source = e.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        source = cause.source();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chain;
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("pool: {0}")]
+    struct Outer(#[source] Middle);
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("error connecting to server")]
+    struct Middle(#[source] std::io::Error);
+
+    #[test]
+    fn chain_shows_hidden_causes_once() {
+        let io = std::io::Error::other("failed to lookup address information");
+        let e = Outer(Middle(io));
+        assert_eq!(chain(&e), "pool: error connecting to server: failed to lookup address information");
+    }
+}
+

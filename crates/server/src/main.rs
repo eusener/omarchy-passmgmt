@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+use omapasswd_server::error::chain;
 use omapasswd_server::{AppState, db, router};
 use tracing_subscriber::EnvFilter;
 
@@ -80,11 +81,11 @@ async fn connect() -> Result<deadpool_postgres::Pool, ExitCode> {
         return Err(ExitCode::FAILURE);
     };
     let pool = db::pool(&url, 16).map_err(|e| {
-        eprintln!("{e}");
+        eprintln!("{}", chain(&e));
         ExitCode::FAILURE
     })?;
     db::migrate(&pool).await.map_err(|e| {
-        eprintln!("{e}");
+        eprintln!("{}", chain(&e));
         ExitCode::FAILURE
     })?;
     Ok(pool)
