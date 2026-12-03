@@ -910,9 +910,9 @@ private slots:
         QTRY_VERIFY(flick->property("contentY").toReal() > released + 40);
         // A precisão do angleDelta: um gesto lento com pixelDelta arredondado
         // para 0 ainda anda (o antigo pixelDelta * ganho ficava parado).
-        const before = flick->property("contentY").toReal();
+        const qreal before = flick->property("contentY").toReal();
         QTest::qWait(400);
-        const settled = flick->property("contentY").toReal();
+        const qreal settled = flick->property("contentY").toReal();
         QVERIFY(settled >= before);
         wheel(QPoint(0, 0), QPoint(0, -6), Qt::ScrollBegin);
         QVERIFY(flick->property("contentY").toReal() > settled);
