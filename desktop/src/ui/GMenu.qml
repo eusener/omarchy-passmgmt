@@ -12,6 +12,7 @@ T.Menu {
     overlap: 1
     delegate: GMenuItem {}
     contentItem: ListView {
+        id: menuList
         implicitHeight: contentHeight
         implicitWidth: {
             let w = 0
@@ -25,6 +26,7 @@ T.Menu {
         interactive: Window.window ? contentHeight + control.topPadding + control.bottomPadding > Window.window.height : false
         clip: true
         currentIndex: control.currentIndex
+        SmoothWheel { flickable: menuList }
     }
     background: PopupBackground {}
 }

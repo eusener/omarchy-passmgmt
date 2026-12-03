@@ -861,7 +861,9 @@ private slots:
     }
 
     // Rolagem direta: um clique da roda anda 96 px em pouco tempo (sem o
-    // arremesso com desaceleração do Qt), e o touchpad segue os pixels.
+    // arremesso com desaceleração do Qt), e o touchpad segue o gesto. Como no
+    // Wayland, o touchpad manda angleDelta com cerca de 12x a resolução do
+    // pixelDelta (que chega arredondado); o passo vem de angleDelta / 12.
     void wheelScrollsDirectly() {
         QJsonObject person{{"type", "identity"}, {"full_name", "Ana Souza"}, {"email", "ana@exemplo.com"}, {"phone", "(11) 91234-5678"},
                            {"cpf", "529.982.247-25"}, {"rg", "12.345.678-9"}, {"cnh_number", "01234567890"}, {"passport_number", "FX1"},
@@ -891,21 +893,29 @@ private slots:
         QCOMPARE(qRound(flick->property("contentY").toReal()), 288);
         // Touchpad: o gesto com ganho de 2,5 (compensa o scroll_factor 0,4
         // do Omarchy), na hora.
-        wheel(QPoint(0, 20), QPoint(0, 20));
+        wheel(QPoint(0, 20), QPoint(0, 240));
         QCOMPARE(qRound(flick->property("contentY").toReal()), 238);
         // Não passa do topo.
-        wheel(QPoint(0, 5000), QPoint(0, 5000));
+        wheel(QPoint(0, 5000), QPoint(0, 60000));
         QCOMPARE(qRound(flick->property("contentY").toReal()), 0);
         // Soltar os dedos no meio de um gesto rápido: continua deslizando.
-        wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollBegin);
+        wheel(QPoint(0, -8), QPoint(0, -96), Qt::ScrollBegin);
         for (int i = 0; i < 4; ++i) {
             QTest::qWait(16);
-            wheel(QPoint(0, -8), QPoint(0, -8), Qt::ScrollUpdate);
+            wheel(QPoint(0, -8), QPoint(0, -96), Qt::ScrollUpdate);
         }
         const qreal released = flick->property("contentY").toReal();
         QCOMPARE(qRound(released), 100);
         wheel(QPoint(), QPoint(), Qt::ScrollEnd);
         QTRY_VERIFY(flick->property("contentY").toReal() > released + 40);
+        // A precisão do angleDelta: um gesto lento com pixelDelta arredondado
+        // para 0 ainda anda (o antigo pixelDelta * ganho ficava parado).
+        const qreal before = flick->property("contentY").toReal();
+        QTest::qWait(400);
+        const qreal settled = flick->property("contentY").toReal();
+        QVERIFY(settled >= before);
+        wheel(QPoint(0, 0), QPoint(0, -6), Qt::ScrollBegin);
+        QVERIFY(flick->property("contentY").toReal() > settled);
     }
 
     void sidebarFiltersTheList() {
