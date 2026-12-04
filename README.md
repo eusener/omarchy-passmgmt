@@ -7,7 +7,7 @@ pós-quântica híbrida, sincronização zero-knowledge, extensão de navegador,
 agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 
 > Em desenvolvimento. O plano completo está em
-> `openspec/changes/build-omapasswd-v1/`.
+> `openspec/changes/archive/2026-12-04-build-omapasswd-v1/`.
 
 | | |
 |---|---|

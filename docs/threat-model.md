@@ -1,6 +1,6 @@
 # Modelo de ameaça do omapasswd
 
-Este documento diz, para cada adversário, o que o omapasswd garante e o que não garante. Cada garantia aponta para o requisito de spec que a sustenta (`openspec/changes/build-omapasswd-v1/specs/<capability>/spec.md`, "Requirement: …"). Uma garantia sem requisito é um bug neste documento.
+Este documento diz, para cada adversário, o que o omapasswd garante e o que não garante. Cada garantia aponta para o requisito de spec que a sustenta (`openspec/specs/<capability>/spec.md`, "Requirement: …"). Uma garantia sem requisito é um bug neste documento.
 
 ## Ativos
 
