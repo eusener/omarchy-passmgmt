@@ -6,6 +6,10 @@ Gerenciador de senhas pessoal e auto-hospedado para o Omarchy, com criptografia
 pós-quântica híbrida, sincronização zero-knowledge, extensão de navegador,
 agente SSH, códigos 2FA, passkeys e backup de redes Wi-Fi.
 
+**Novo por aqui?** O [manual do usuário](docs/manual.html) leva da instalação ao
+uso do dia a dia, com a configuração e as dúvidas comuns. É uma página HTML:
+abra o arquivo no navegador.
+
 > Em desenvolvimento. O plano completo está em
 > `openspec/changes/archive/2026-12-04-build-omapasswd-v1/`.
 
@@ -23,6 +27,8 @@ Os prints usam dados fictícios e saem de `desktop/tools/readme-shot.sh`.
 ## Instalação
 
 São duas partes: o **app**, em cada computador (Arch ou Omarchy, com Hyprland), e o **servidor** de sincronização, numa VPS ou no homelab. Os dados viajam e ficam no servidor só cifrados pelos seus dispositivos.
+
+O passo a passo para quem vai usar o app, com prints, está no [manual do usuário](docs/manual.html). Para subir e administrar o servidor, veja [docs/admin.html](docs/admin.html).
 
 ### 1. Servidor
 
