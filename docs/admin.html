@@ -431,7 +431,8 @@ curl -s https://SEU-DOMINIO/v1/identity | jq</code></pre>
       <span class="k"><code>/healthz</code> → <code>200 ok</code></span><span>O servidor está no ar e o banco responde.</span>
       <span class="k"><code>/healthz</code> → <code>500</code></span><span>O servidor subiu, mas perdeu o banco. A causa está no log.</span>
       <span class="k">502 ou 404 do Traefik</span><span>A requisição não chega ao servidor: confira Domains (serviço <code>server</code>, porta <code>8080</code>) e se o contêiner está rodando.</span>
-      <span class="k"><code>/v1/identity</code> com erro</span><span>A atestação do TLS ainda não rodou ou falhou. Sem ela, os apps recusam a conexão, mesmo com o <code>/healthz</code> respondendo.</span>
+      <span class="k"><code>/v1/identity</code> → <code>503 attestation_pending</code></span><span>A atestação do TLS ainda não rodou, ou o servidor não alcança o proxy. Sem ela, os apps recusam a conexão, mesmo com o <code>/healthz</code> respondendo.</span>
+      <span class="k"><code>/v1/identity</code> → <code>503 attestation_name_mismatch</code></span><span>O certificado que o proxy apresenta não vale para o domínio do <code>DOMAIN</code>: quase sempre o <code>DOMAIN</code> difere do domínio cadastrado no proxy. Rode <code>admin identity check</code>.</span>
     </div>
   </div>
 </section>
@@ -515,6 +516,7 @@ docker exec -it $S omapasswd-server admin invite create --ttl 7d --note "maria"<
         <tr><td><code>omapasswd-server admin account delete maria@exemplo.com --yes</code></td><td>Apaga a conta e os dados dela no servidor. <strong>Irreversível.</strong></td></tr>
         <tr class="group-row"><td colspan="2">Servidor</td></tr>
         <tr><td><code>omapasswd-server admin identity show</code></td><td>Impressão digital da chave de identidade, para conferir no cadastro.</td></tr>
+        <tr><td><code>omapasswd-server admin identity check</code></td><td>Mostra <code>PUBLIC_URL</code>, <code>ATTEST_TLS_ADDR</code> e o certificado que o proxy apresenta (sujeito, SANs, validade, SHA-256), e se ele vale para o domínio. Sai com 0 (vale), 1 (não vale) ou 2 (falta variável ou o proxy não respondeu).</td></tr>
         <tr><td><code>omapasswd-server admin identity rotate</code></td><td>Troca a chave de identidade. A nova entra em uso em até 10 minutos. Copie a <code>identity.key</code> de novo depois.</td></tr>
         <tr><td><code>omapasswd-server migrate</code></td><td>Aplica as migrações pendentes e sai. Normalmente desnecessário: a subida já faz isso.</td></tr>
       </tbody>
@@ -688,10 +690,20 @@ docker run --rm --network dokploy-network postgres:17 \
         </tr>
         <tr class="group-row"><td colspan="3">Identidade e TLS</td></tr>
         <tr>
-          <td><code>/v1/identity</code> com erro, ou o app recusa o certificado</td>
-          <td>A atestação do certificado ainda não rodou ou falhou.</td>
+          <td>O app diz que o <span class="err">servidor está mal configurado</span>, ou <code>/v1/identity</code> responde <code>503 attestation_name_mismatch</code></td>
+          <td>O certificado do proxy não vale para o domínio do <code>DOMAIN</code>. Em geral o <code>DOMAIN</code> do Environment difere do domínio cadastrado em Domains, e o Traefik devolve o certificado padrão dele.</td>
           <td><ul>
-            <li>Procure no log <span class="err">não foi possível ler o certificado do proxy para atestar</span>: ajuste <code>ATTEST_TLS_ADDR</code> (por exemplo, <code>SEU-DOMINIO:443</code>).</li>
+            <li>Rode <code>omapasswd-server admin identity check</code> no contêiner <code>server</code>: ele mostra o certificado recebido e o nome pedido.</li>
+            <li>Corrija o <code>DOMAIN</code> para o mesmo domínio de Domains e faça um novo <strong>Deploy</strong>. Gere os convites de novo: o link dos antigos traz o domínio errado.</li>
+            <li>Certificado autoassinado só com CN também cai aqui: o nome precisa estar no SAN.</li>
+          </ul></td>
+        </tr>
+        <tr>
+          <td><code>/v1/identity</code> responde <code>503 attestation_pending</code>, ou o app recusa o certificado</td>
+          <td>A atestação ainda não rodou, ou o servidor não alcança o proxy.</td>
+          <td><ul>
+            <li>Logo depois do deploy, o servidor tenta de novo a cada 15 s: espere o Let's Encrypt emitir o certificado.</li>
+            <li>Procure no log <span class="err">não foi possível ler o certificado do proxy</span>: ajuste <code>ATTEST_TLS_ADDR</code> (por exemplo, <code>SEU-DOMINIO:443</code>). O <code>admin identity check</code> mostra o erro de conexão.</li>
             <li>Logo depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação.</li>
           </ul></td>
         </tr>

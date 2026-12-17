@@ -82,7 +82,10 @@ impl OpenAccount {
                 .await
                 .map_err(|e| match e {
                     // Rede, DNS ou servidor fora do ar: o cofre segue offline.
-                    omapasswd_core::net::NetError::Http(_) | omapasswd_core::net::NetError::NotReady => {
+                    // Servidor mal configurado: também offline, sem alerta de identidade.
+                    omapasswd_core::net::NetError::Http(_)
+                    | omapasswd_core::net::NetError::NotReady
+                    | omapasswd_core::net::NetError::ServerMisconfigured => {
                         SyncFailure { message: e.to_string(), offline: true, outdated: None }
                     }
                     other => SyncFailure::other(other),
@@ -376,6 +379,10 @@ fn account_error(e: AccountError) -> MethodError {
         | AccountError::WeakKdf(_) => MethodError::new(codes::DENIED, e.to_string()),
         AccountError::SecondFactorRequired => MethodError::new(codes::SECOND_FACTOR, e.to_string()),
         AccountError::SecurityKey(_) => MethodError::new(codes::SECURITY_KEY, e.to_string()),
+        // Servidor no ar, mas mal configurado: o texto fixo já diz o que fazer.
+        AccountError::Net(omapasswd_core::net::NetError::ServerMisconfigured) => {
+            MethodError::new(codes::UNAVAILABLE, e.to_string())
+        }
         AccountError::Net(_) | AccountError::Http(_) => {
             MethodError::new(codes::UNAVAILABLE, format!("servidor inacessível: {e}"))
         }

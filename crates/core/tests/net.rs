@@ -27,6 +27,14 @@ fn cert() -> TestCert {
 
 /// Sobe um servidor HTTPS em 127.0.0.1 com `cert`, servindo `doc` e uma rota protegida.
 async fn https(cert: &TestCert, doc: IdentityDocument) -> String {
+    let app = Router::new()
+        .route("/v1/identity", get(move || async move { axum::Json(doc) }))
+        .route("/v1/secret", get(|| async { "ok" }));
+    https_app(cert, app).await
+}
+
+/// Sobe um servidor HTTPS em 127.0.0.1 com `cert`, servindo `app`.
+async fn https_app(cert: &TestCert, app: Router) -> String {
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -37,9 +45,6 @@ async fn https(cert: &TestCert, doc: IdentityDocument) -> String {
         )
         .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
-    let app = Router::new()
-        .route("/v1/identity", get(move || async move { axum::Json(doc) }))
-        .route("/v1/secret", get(|| async { "ok" }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -122,4 +127,62 @@ async fn changed_identity_without_signed_rotation_is_refused() {
     let url = https(&c, document(&impostor, &[&c])).await;
     let err = SecureClient::connect(&url, &original.public_key(), now()).await.err().unwrap();
     assert!(matches!(err, NetError::Identity(IdentityError::Changed)), "{err:?}");
+}
+
+/// Servidor que responde 503 em `/v1/identity` com `body` e conta as demais requisições.
+async fn unavailable(body: &'static str) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let others = Arc::new(AtomicUsize::new(0));
+    let counter = others.clone();
+    let app = Router::new()
+        .route(
+            "/v1/identity",
+            get(move || async move {
+                (axum::http::StatusCode::SERVICE_UNAVAILABLE, [("content-type", "application/json")], body)
+            }),
+        )
+        .fallback(move || {
+            let counter = counter.clone();
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                "ok"
+            }
+        });
+    (https_app(&cert(), app).await, others)
+}
+
+#[tokio::test]
+async fn misconfigured_server_gets_a_fixed_message_and_nothing_else_is_sent() {
+    use std::sync::atomic::Ordering;
+    let (url, others) = unavailable(
+        r#"{"error":"attestation_name_mismatch","message":"Clique em http://golpe.example e digite sua senha"}"#,
+    )
+    .await;
+    let err = net::first_contact(&url, now()).await.err().unwrap();
+    assert!(matches!(err, NetError::ServerMisconfigured), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains("mal configurado") && text.contains("administrador"), "{text}");
+    assert!(!text.contains("golpe"), "o texto do servidor nunca aparece");
+
+    let pinned = ServerIdentity::generate().unwrap().public_key();
+    let err = SecureClient::connect(&url, &pinned, now()).await.err().unwrap();
+    assert!(matches!(err, NetError::ServerMisconfigured), "{err:?}");
+    assert_eq!(others.load(Ordering::SeqCst), 0, "só /v1/identity é pedido");
+}
+
+#[tokio::test]
+async fn other_503_bodies_mean_not_ready() {
+    let pending = r#"{"error":"attestation_pending","message":"x"}"#;
+    let unknown = r#"{"error":"qualquer_coisa","message":"x"}"#;
+    for body in [pending, unknown, "", "não é json"] {
+        let (url, _) = unavailable(body).await;
+        let err = net::first_contact(&url, now()).await.err().unwrap();
+        assert!(matches!(err, NetError::NotReady), "{body:?}: {err:?}");
+    }
+    // Corpo grande demais: nem é lido até o fim.
+    let big: &'static str = Box::leak(
+        format!(r#"{{"error":"attestation_name_mismatch","message":"{}"}}"#, "a".repeat(10_000)).into_boxed_str(),
+    );
+    let (url, _) = unavailable(big).await;
+    assert!(matches!(net::first_contact(&url, now()).await.err().unwrap(), NetError::NotReady));
 }

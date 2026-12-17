@@ -24,6 +24,13 @@ pub struct ErrorBody {
     pub message: String,
 }
 
+/// 503 de `/v1/identity`: o servidor ainda não leu um certificado válido do
+/// proxy (subida, ou proxy inacessível).
+pub const ERROR_ATTESTATION_PENDING: &str = "attestation_pending";
+/// 503 de `/v1/identity`: o certificado que o proxy apresenta não vale para o
+/// domínio configurado no servidor (`DOMAIN`/`PUBLIC_URL` errado).
+pub const ERROR_ATTESTATION_NAME_MISMATCH: &str = "attestation_name_mismatch";
+
 /// Parâmetros do Argon2id de uma conta, como trafegam na API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KdfParamsDto {

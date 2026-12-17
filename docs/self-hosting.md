@@ -43,8 +43,8 @@ Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.ya
    # ATTEST_TLS_ADDR=dokploy-traefik:443
    ```
 
-5. Em **Domains**, adicione o `DOMAIN` para o serviço `server`, porta `8080`, com HTTPS e o certificado do Let's Encrypt.
-6. **Deploy**. Confira com `curl https://SEU-DOMINIO/healthz` (responde `ok`) e crie o primeiro convite num terminal do contêiner `server` (pelo terminal de contêiner do Dokploy, ou `docker exec` no host):
+5. Em **Domains**, adicione o `DOMAIN` para o serviço `server`, porta `8080`, com HTTPS e o certificado do Let's Encrypt. **O domínio cadastrado aqui precisa ser idêntico ao `DOMAIN` do Environment** (por exemplo, `senhas.exemplo.com` nos dois, e não `exemplo.com` num e `senhas.exemplo.com` no outro). Se forem diferentes, o servidor não consegue atestar o certificado, e o app diz que o servidor está mal configurado. Veja [Servidor mal configurado](#servidor-mal-configurado-ou-certificado-não-atestado).
+6. **Deploy**. Confira com `curl https://SEU-DOMINIO/healthz` (responde `ok`) e, no terminal do contêiner `server`, com `omapasswd-server admin identity check` (termina em "vale para SEU-DOMINIO"). Logo depois do primeiro deploy, enquanto o Let's Encrypt emite o certificado, o `check` pode mostrar o certificado padrão do Traefik: espere um minuto e rode de novo. Depois, crie o primeiro convite num terminal do contêiner `server` (pelo terminal de contêiner do Dokploy, ou `docker exec` no host):
 
    ```sh
    omapasswd-server admin invite create --ttl 7d --note "eu"
@@ -60,7 +60,7 @@ Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.ya
 
 Como funciona:
 
-- **Atestação do certificado:** o servidor lê o certificado que o Traefik apresenta para o `DOMAIN`, conectando no contêiner `dokploy-traefik` pela `dokploy-network`, e o assina com a chave de identidade dele. Os apps só aceitam conexões com um certificado atestado, a cada 10 minutos. Depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação. Se o seu Traefik tiver outro nome, use `ATTEST_TLS_ADDR=SEU-DOMINIO:443`.
+- **Atestação do certificado:** o servidor lê o certificado que o Traefik apresenta para o `DOMAIN`, conectando no contêiner `dokploy-traefik` pela `dokploy-network`, e o assina com a chave de identidade dele. Só entra na atestação o certificado que vale para o `DOMAIN` (pelo SAN). Os apps só aceitam conexões com um certificado atestado. Depois de atestar, o servidor relê o certificado a cada 10 minutos; sem atestação, tenta de novo a cada 15 a 45 segundos. Depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação. Se o seu Traefik tiver outro nome, use `ATTEST_TLS_ADDR=SEU-DOMINIO:443`.
 - **IP real do cliente:** o servidor não publica portas, então só o Traefik chega até ele. Por isso o padrão de `TRUSTED_PROXIES` aceita o `X-Forwarded-For` das redes privadas do Docker.
 - **Banco:** se o servidor subir antes do banco, ele sai com erro e o Docker o reinicia (`restart: unless-stopped`) até o banco responder. Para restaurar, use o restore do backup no próprio serviço de banco do Dokploy e faça um novo **Deploy** do compose.
 - **Atualizar:** um novo **Deploy** (ou o webhook do Git) recompila a imagem e aplica as migrações na subida.
@@ -134,6 +134,44 @@ docker compose exec server omapasswd-server admin identity show
 Depois de confirmada, a chave fica fixada no app, como no `known_hosts` do SSH. A conexão só é aceita se o servidor provar que tem essa chave na mesma sessão TLS, então um certificado autoassinado não abre espaço para interceptação.
 
 **Acesso só pela VPN (Tailscale, WireGuard):** use o endereço da VPN em `DOMAIN` e um certificado da própria VPN ou autoassinado, como acima.
+
+## Servidor mal configurado ou certificado não atestado
+
+O servidor só atesta o certificado TLS que vale para o host do `PUBLIC_URL` (o `DOMAIN`), conferido pelo SAN do certificado. Quando isso falha:
+
+- o log do servidor mostra o erro **certificado do proxy não atestado**, com o nome pedido, o sujeito e os SANs do certificado recebido;
+- `curl https://SEU-DOMINIO/v1/identity` responde `503` com `attestation_name_mismatch` (nome divergente) ou `attestation_pending` (ainda não leu, ou não alcança o proxy);
+- o app diz que o servidor está mal configurado, ou que ainda está preparando o certificado.
+
+Diagnóstico, no contêiner `server` (terminal do Dokploy, ou `docker compose exec server …`):
+
+```sh
+omapasswd-server admin identity check
+```
+
+Ele mostra o `PUBLIC_URL`, o `ATTEST_TLS_ADDR` e o certificado que o proxy apresenta (sujeito, emissor, SANs, validade e SHA-256), e diz se ele vale para o domínio. Sai com `0` (vale), `1` (não vale) ou `2` (falta variável ou o proxy não respondeu).
+
+Causas comuns:
+
+- **`DOMAIN` diferente do domínio do proxy.** O `check` mostra `CN=TRAEFIK DEFAULT CERT` (ou outro nome) e "NÃO vale". Corrija o `DOMAIN` para o domínio cadastrado em Domains (ou no `Caddyfile`) e faça um novo deploy. Convites criados antes trazem o domínio errado no link de cadastro; o código continua valendo, mas gere-os de novo para o link sair certo.
+- **Certificado ainda não emitido.** Logo depois do deploy, o proxy serve um certificado provisório. O servidor tenta de novo a cada 15 segundos e atesta assim que o Let's Encrypt emitir o certificado.
+- **Certificado autoassinado sem SAN.** O nome só no CN não vale (como nos navegadores). Gere o certificado com o nome no SAN:
+
+  ```sh
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
+    -keyout key.pem -out cert.pem -subj "/CN=senhas.casa" -addext "subjectAltName=DNS:senhas.casa"
+  ```
+
+Para comparar com o que os apps recebem, de fora do servidor:
+
+```sh
+echo | openssl s_client -connect SEU-DOMINIO:443 -servername SEU-DOMINIO 2>/dev/null \
+  | openssl x509 -noout -subject -ext subjectAltName -fingerprint -sha256
+```
+
+O SHA-256 precisa ser o mesmo que o `check` mostra (em `/v1/identity`, a lista `cert_sha256` traz os mesmos valores em base64url).
+
+Nota de versão: o host do `PUBLIC_URL` passou a ser normalizado (minúsculas, sem porta nem ponto final), e certificados com o nome só no CN deixaram de ser atestados.
 
 ## Migrar para outro servidor
 

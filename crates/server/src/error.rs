@@ -25,8 +25,12 @@ pub enum ApiError {
     PayloadTooLarge,
     #[error("convite inválido, expirado ou já usado")]
     InvalidInvite,
-    #[error("serviço ainda não está pronto")]
-    Unavailable,
+    /// Sem certificado atestado ainda (subida, ou proxy inacessível).
+    #[error("o servidor ainda está preparando a atestação do certificado")]
+    AttestationPending,
+    /// O proxy apresenta um certificado que não vale para o domínio configurado.
+    #[error("o certificado do proxy não vale para o domínio configurado no servidor")]
+    AttestationNameMismatch,
     /// A cabeça do log mudou: devolve a atual para o cliente refazer.
     #[error("a cabeça do log mudou")]
     HeadConflict(Option<omapasswd_proto::api::LogHead>),
@@ -51,7 +55,12 @@ impl ApiError {
             ApiError::TooManyRequests { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             ApiError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
             ApiError::InvalidInvite => (StatusCode::FORBIDDEN, "invalid_invite"),
-            ApiError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            ApiError::AttestationPending => {
+                (StatusCode::SERVICE_UNAVAILABLE, omapasswd_proto::api::ERROR_ATTESTATION_PENDING)
+            }
+            ApiError::AttestationNameMismatch => {
+                (StatusCode::SERVICE_UNAVAILABLE, omapasswd_proto::api::ERROR_ATTESTATION_NAME_MISMATCH)
+            }
             ApiError::HeadConflict(_) => (StatusCode::CONFLICT, "head_conflict"),
             ApiError::EpochConflict(_) => (StatusCode::CONFLICT, "epoch_conflict"),
             ApiError::SecondFactorRequired(_) => (StatusCode::UNAUTHORIZED, "second_factor_required"),
@@ -148,4 +157,3 @@ mod tests {
         assert_eq!(chain(&e), "pool: error connecting to server: failed to lookup address information");
     }
 }
-

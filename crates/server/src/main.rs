@@ -19,7 +19,7 @@ async fn main() -> ExitCode {
             Ok(_) => ExitCode::SUCCESS,
             Err(code) => code,
         },
-        Some("admin") if args.get(1).map(String::as_str) == Some("identity") => identity_command(&args[2..]),
+        Some("admin") if args.get(1).map(String::as_str) == Some("identity") => identity_command(&args[2..]).await,
         Some("admin") => {
             let pool = match connect().await {
                 Ok(p) => p,
@@ -51,15 +51,24 @@ fn identity_path() -> std::path::PathBuf {
 }
 
 /// `admin identity show|rotate`: opera no arquivo de chave, sem banco.
-fn identity_command(args: &[String]) -> ExitCode {
+async fn identity_command(args: &[String]) -> ExitCode {
     let path = identity_path();
     let result = match args.first().map(String::as_str) {
+        Some("check") => {
+            let (code, out) = omapasswd_server::identity::check(
+                std::env::var("PUBLIC_URL").ok().as_deref(),
+                std::env::var("ATTEST_TLS_ADDR").ok().as_deref(),
+            )
+            .await;
+            print!("{out}");
+            return ExitCode::from(code);
+        }
         Some("show") => omapasswd_server::identity::load_or_create(&path)
             .map(|(id, _)| omapasswd_core::crypto::server_identity::display_fingerprint(&id.public_key())),
         Some("rotate") => omapasswd_server::identity::rotate(&path)
             .map(|fp| format!("{fp}\nNova chave em uso em até 10 minutos (ou reinicie o servidor).")),
         _ => {
-            eprintln!("uso: omapasswd-server admin identity [show|rotate]");
+            eprintln!("uso: omapasswd-server admin identity [show|rotate|check]");
             return ExitCode::FAILURE;
         }
     };
@@ -117,20 +126,26 @@ async fn serve() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    match (std::env::var("ATTEST_TLS_ADDR"), std::env::var("PUBLIC_URL")) {
-        (Ok(addr), Ok(url)) => {
-            let host = url.trim_start_matches("https://").split(['/', ':']).next().unwrap_or("").to_owned();
-            omapasswd_server::identity::spawn_attestor(state.identity.clone(), addr, host);
+    let public_host = match std::env::var("PUBLIC_URL") {
+        Ok(url) => match omapasswd_server::identity::public_host(&url) {
+            Ok(h) => Some(h),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        Err(_) => None,
+    };
+    match (std::env::var("ATTEST_TLS_ADDR"), &public_host) {
+        (Ok(addr), Some(host)) => {
+            omapasswd_server::identity::spawn_attestor(state.identity.clone(), addr, host.clone());
         }
         _ => tracing::warn!(
             "ATTEST_TLS_ADDR ou PUBLIC_URL ausente: os clientes não conseguirão verificar o certificado TLS"
         ),
     }
     // O host público é o RP ID do segundo fator (a origem sintética dos clientes).
-    state.public_host = std::env::var("PUBLIC_URL")
-        .ok()
-        .and_then(|u| u.trim_start_matches("https://").split(['/', ':']).next().map(str::to_owned))
-        .filter(|h| !h.is_empty());
+    state.public_host = public_host;
     state.trusted_proxies =
         omapasswd_server::ratelimit::parse_trusted(&std::env::var("TRUSTED_PROXIES").unwrap_or_default());
     let limiter = state.limiter.clone();

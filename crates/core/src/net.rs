@@ -35,6 +35,31 @@ pub enum NetError {
     Tls(String),
     #[error("o servidor ainda não publicou a atestação do certificado; tente de novo em instantes")]
     NotReady,
+    /// O servidor avisou (por um canal ainda não verificado) que o certificado
+    /// do proxy não vale para o domínio dele. Só muda a mensagem.
+    #[error(
+        "o servidor está mal configurado: o certificado dele não vale para o domínio configurado. Avise o administrador do servidor."
+    )]
+    ServerMisconfigured,
+}
+
+/// Maior corpo de 503 que o cliente lê para achar o código.
+const MAX_ERROR_BODY: usize = 4096;
+
+/// Lê só o código (`error`) do corpo de um 503 de `/v1/identity`. O texto do
+/// servidor nunca é usado: o canal ainda não foi verificado.
+async fn unavailable_reason(mut response: reqwest::Response) -> NetError {
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_ERROR_BODY {
+            return NetError::NotReady;
+        }
+    }
+    match serde_json::from_slice::<omapasswd_proto::api::ErrorBody>(&body) {
+        Ok(b) if b.error == omapasswd_proto::api::ERROR_ATTESTATION_NAME_MISMATCH => NetError::ServerMisconfigured,
+        _ => NetError::NotReady,
+    }
 }
 
 #[derive(Debug)]
@@ -118,7 +143,7 @@ pub async fn probe(base_url: &str) -> Result<(IdentityDocument, [u8; 32]), NetEr
     let client = http_client(Verifier { provider: provider(), allowed: None, seen: seen.clone() })?;
     let response = client.get(format!("{}/v1/identity", base_url.trim_end_matches('/'))).send().await?;
     if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-        return Err(NetError::NotReady);
+        return Err(unavailable_reason(response).await);
     }
     let doc: IdentityDocument = response.error_for_status()?.json().await?;
     let hash = seen.lock().expect("mutex").ok_or_else(|| NetError::Tls("sem certificado".into()))?;

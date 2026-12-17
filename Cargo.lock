@@ -3002,6 +3002,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "rustls-webpki",
  "secrecy",
  "serde",
  "serde_json",
@@ -3017,6 +3018,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webauthn-rs",
+ "x509-parser",
 ]
 
 [[package]]

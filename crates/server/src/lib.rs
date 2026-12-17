@@ -127,10 +127,17 @@ async fn info(State(state): State<AppState>) -> Json<InfoResponse> {
 }
 
 /// `GET /v1/identity`: chave pública, rotações e atestação dos certificados TLS.
+/// Sem atestação publicada, 503 com o motivo (pendente ou nome divergente).
 async fn identity_document(
     State(state): State<AppState>,
 ) -> Result<Json<omapasswd_core::crypto::server_identity::IdentityDocument>, error::ApiError> {
-    state.identity.document().map(Json).ok_or(error::ApiError::Unavailable)
+    if let Some(doc) = state.identity.document() {
+        return Ok(Json(doc));
+    }
+    Err(match state.identity.problem() {
+        Some(identity::AttestProblem::NameMismatch { .. }) => error::ApiError::AttestationNameMismatch,
+        _ => error::ApiError::AttestationPending,
+    })
 }
 
 /// Registra método, caminho (sem query string), status e duração. Nunca

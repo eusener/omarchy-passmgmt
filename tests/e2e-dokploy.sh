@@ -4,8 +4,11 @@
 # provedor Docker e as labels de roteamento que o Dokploy injeta ao ligar um
 # domínio ao serviço `server`, e um PostgreSQL avulso na dokploy-network, no
 # lugar do serviço de banco do Dokploy. Roda os mesmos clientes do tests/e2e.sh
-# (crates/omapasswd/tests/e2e.rs) pelo Traefik, que termina o TLS, e derruba
-# tudo no fim. Porta: 19443 (mude com E2E_HTTPS_PORT).
+# (crates/omapasswd/tests/e2e.rs) pelo Traefik, que termina o TLS. Depois sobe
+# o servidor com o DOMAIN errado (o Traefik responde com o certificado padrão
+# dele) e confere que o servidor recusa atestá-lo e explica o motivo, e que
+# volta a atestar com o DOMAIN certo. Derruba tudo no fim. Porta: 19443 (mude
+# com E2E_HTTPS_PORT).
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -30,19 +33,17 @@ case "${DOCKER_HOST:-}" in
     *) ctr() { docker "$@"; } ;;
 esac
 
-# Certificado fixo para o Traefik, como o do Let's Encrypt no Dokploy (o
-# certificado padrão do Traefik é regenerado a cada mudança de configuração, o
-# que deixaria a atestação, refeita a cada 10 min, desatualizada).
+# Certificado do domínio, como o do Let's Encrypt no Dokploy: escolhido pelo SNI
+# (tls.certificates), não como padrão. Para qualquer outro nome o Traefik usa o
+# certificado padrão dele, como no Dokploy de verdade.
 TLS="$(mktemp -d)"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
     -addext subjectAltName=DNS:localhost -keyout "$TLS/key.pem" -out "$TLS/cert.pem" 2>/dev/null
 cat > "$TLS/tls.yaml" <<'EOF'
 tls:
-  stores:
-    default:
-      defaultCertificate:
-        certFile: /tls/cert.pem
-        keyFile: /tls/key.pem
+  certificates:
+    - certFile: /tls/cert.pem
+      keyFile: /tls/key.pem
 EOF
 chmod -R a+rX "$TLS"
 
@@ -109,16 +110,25 @@ done
 echo "== subindo o compose do Dokploy ($PROJECT)"
 compose up -d --build --wait --wait-timeout 600 server
 
+# Espera `/v1/identity` responder com "$1" (código HTTP ou trecho do corpo).
+wait_identity() {
+    i=0
+    until curl -sk -w ' %{http_code}' "$URL/v1/identity" | grep -q -- "$1"; do
+        i=$((i + 1))
+        if [ "$i" -gt "$2" ]; then
+            echo "/v1/identity não respondeu $1 em $2 s:" >&2
+            curl -sk -w ' %{http_code}\n' "$URL/v1/identity" >&2 || true
+            exit 1
+        fi
+        sleep 1
+    done
+}
+
+check() { compose exec -T server omapasswd-server admin identity check; }
+
 echo "== esperando a atestação do certificado do Traefik"
-i=0
-until [ "$(curl -sk -o /dev/null -w '%{http_code}' "$URL/v1/identity")" = 200 ]; do
-    i=$((i + 1))
-    if [ "$i" -gt 90 ]; then
-        echo "o servidor não publicou a atestação em 90 s" >&2
-        exit 1
-    fi
-    sleep 1
-done
+wait_identity ' 200$' 90
+check
 
 invite() {
     compose exec -T server omapasswd-server admin invite create --ttl 1h --note e2e | sed -n 's/^Convite: //p'
@@ -130,4 +140,22 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cd "$ROOT"
 OMAPASSWD_E2E_URL="$URL" OMAPASSWD_E2E_INVITES="$INVITES" \
     cargo test -p omapasswd --test e2e -- --ignored --nocapture
+
+echo "== DOMAIN errado: o Traefik responde com o certificado padrão"
+DOMAIN=errado.localhost compose up -d --wait --wait-timeout 120 --force-recreate server
+wait_identity '"attestation_name_mismatch"' 60
+if check; then
+    echo "admin identity check devia sair com 1 para o DOMAIN errado" >&2
+    exit 1
+else
+    code=$?
+    [ "$code" = 1 ] || { echo "admin identity check saiu com $code, esperava 1" >&2; exit 1; }
+fi
+compose logs --no-color server | grep -q "certificado do proxy não atestado" \
+    || { echo "o log do servidor não explica o erro" >&2; exit 1; }
+
+echo "== DOMAIN certo de novo"
+compose up -d --wait --wait-timeout 120 --force-recreate server
+wait_identity ' 200$' 60
+check
 echo "== e2e dokploy: ok"

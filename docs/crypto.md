@@ -156,6 +156,20 @@ declaração = m, assinada (propósito account-key-change) pela chave de assinat
 
 Os clientes só aceitam as chaves novas se a chave antiga for a que eles já tinham registrado e as duas assinaturas conferirem. A rotação das chaves de cofre e o encerramento das sessões ficam com as camadas de cofre e de servidor.
 
+## Atestação do certificado TLS (`server_identity.rs`, `net.rs`, servidor `identity.rs`)
+
+```text
+host = host do PUBLIC_URL (minúsculas, sem porta nem ponto final)
+der  = certificado folha que o proxy (ATTEST_TLS_ADDR) apresenta com SNI = host
+se der vale para host pelo SAN:  lista = [SHA-256(der), …até 5, vistos nos últimos 30 dias]
+atestação = sign(server-tls-attestation, lista | issued_at)
+```
+
+- O servidor lê o certificado do próprio proxy e o assina com a chave de identidade. O cliente só aceita uma conexão cujo certificado esteja numa atestação válida, com no máximo 7 dias, da chave fixada. Ele confere isso antes de mandar qualquer credencial e, depois, no próprio handshake TLS.
+- Só entra na lista o certificado que vale para o host público pelo SAN: nome DNS, IP ou curinga. O CN não conta. Um certificado com outro nome, como o padrão do Traefik quando o `DOMAIN` está errado, é descartado. O servidor registra o erro no log, e `/v1/identity` responde 503 `attestation_name_mismatch` enquanto não houver atestação.
+- Depois de uma leitura que atestou, a próxima vem em 10 minutos. Sem isso, vem em 15 s nos primeiros 5 minutos e em 45 s depois. Assim, o certificado emitido pelo Let's Encrypt logo depois do deploy entra em segundos.
+- O código do 503 chega por um canal ainda não verificado. O cliente usa esse código só para escolher uma de duas mensagens fixas ("mal configurado" ou "ainda preparando") e nunca mostra texto do servidor. Nada nesse caminho afrouxa a verificação.
+
 ## Higiene de memória
 
 - Chaves e segredos ficam em tipos que zeram o conteúdo no `Drop` (`zeroize`). São eles: `SymmetricKey`, `SecretKey`, `AuthSecret`, `XWingSecretKey`, `SigningSecretKey` e `SharedSecret`.
