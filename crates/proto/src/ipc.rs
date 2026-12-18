@@ -24,6 +24,19 @@ pub struct Hello {
     pub role: Role,
     /// Nome do cliente, para mensagens de aprovação.
     pub client: String,
+    /// Origem da extensão que abriu o native host (`chrome-extension://<id>/`
+    /// ou o ID do Firefox). Só serve para avisar da extensão com o ID antigo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+}
+
+/// ID da extensão Chromium da chave antiga, perdida. Aceito no native
+/// messaging até a troca terminar; ver `browser-extension` na spec.
+pub const LEGACY_CHROMIUM_EXTENSION_ID: &str = "jplaacjndnnlppcdgafkfepeccmhibof";
+
+/// A origem é a da extensão Chromium com o ID antigo?
+pub fn is_legacy_extension_origin(origin: &str) -> bool {
+    origin.strip_prefix("chrome-extension://").map(|r| r.trim_end_matches('/')) == Some(LEGACY_CHROMIUM_EXTENSION_ID)
 }
 
 /// Uma requisição JSON-RPC 2.0.

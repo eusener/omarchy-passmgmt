@@ -3,6 +3,12 @@ set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
+# A private session bus: the single instance and tray tests own names on it,
+# and a running omapasswd never answers for them.
+if [ -z "${OMAPASSWD_TEST_BUS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+    OMAPASSWD_TEST_BUS=1 exec dbus-run-session -- "$0" "$@"
+fi
+
 # Every visible text has its pt-BR translation (and English plurals).
 python3 "$ROOT/tests/i18n_coverage.py"
 

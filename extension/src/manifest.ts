@@ -2,12 +2,25 @@
 // background, it runs background.scripts as an event page instead.
 export type Target = "chromium" | "firefox";
 
-// Public half of the key that fixes the Chromium extension id
-// (jplaacjndnnlppcdgafkfepeccmhibof), which the native messaging manifest
-// allows. Only a .crx needs the private half, and omapasswd doesn't ship one.
+// Public half of the key that fixes the Chromium extension id, which the
+// native messaging manifest allows. The private half signs the .crx the
+// package installs (scripts/pack-crx.mjs); it is kept by the maintainer and
+// in the CHROMIUM_CRX_KEY secret of the release workflow, never here.
 export const CHROMIUM_KEY =
-  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1FSRfoX3pctgbJqmPB7FFUttz+rSnqz1wcElymNthCVAhBFm6E07/Ht3pkE9vBG6Gnqygg6KbvzyoFGuomdl+FBg0UV4VjWvkODitnKW8cECaAywlt2DcuFxyyZJ5n4hBBNWBni1N9dGOGA7QuUgIsx3XzmhtEQha/1xAgT+UYKM0MS1hH9KNfrfHji4NlDy191te2RyMVHONTbhIE1VK65uxUDSKQS8T+245JHQljUSvY/JabBAViw6t6P4gl9YUl5FMDqOdU3PG60+itP4tisK9yHE1ZrsIcAf2fAyNo7SbjsFc98/5bG0+7zvyw3G0odtPM2G9u9+YUg/P3OjJwIDAQAB";
-export const CHROMIUM_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAySvz9RrvwgDRMYoVlu6UQIwBEDwuTvrFoD0cmdd1/tEW6VsK2/wHKqSHXqeLT7I0YjsdQ9Wev+RYT28mYmPwxRVEapFP8cNe61CxnKiw6wQmpE2rYwFmbZHETRngtB7pPg5eD91xauuqvC7qhtG4NRZ6jSKhZaEEfZwm1eIM6lcsSGDKtFY3peOtlT3LnmR2JyvvanfcNooel3ZV0Xl+mBx3n6GdR+f1q1RKvc1RMYCN86+6x8O94Rr5WHHn/lrIXc8eoL0ZUb8bi3UcXxZ5ELRsLsd/r9KfqVW2NxR720qi+T1/DmJuviXfDSVtmcMNeySZuUfGhwADL2X2zYHXrwIDAQAB";
+export const CHROMIUM_ID = "cjlgafjmohgphialochobbgifkkdbkin";
+
+/** Id of the copies loaded by hand before the package installed the extension.
+ * Its private key is lost; the host still accepts it until the next minor release. */
+export const LEGACY_CHROMIUM_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
+
+/** The extension id Chromium derives from a public key (DER, base64): the first
+ * 32 hex digits of its SHA-256, written with the letters a to p. */
+export async function chromiumIdFromKey(keyBase64: string): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  const hex = createHash("sha256").update(Buffer.from(keyBase64, "base64")).digest("hex").slice(0, 32);
+  return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+}
 export const FIREFOX_ID = "extension@omapasswd.dev";
 
 /** GitHub releases that carry the pacman repository, the signed .xpi and updates.json. */

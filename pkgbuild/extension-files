@@ -1,0 +1,110 @@
+#!/bin/bash
+# Gets the browser extension files the package installs: the .crx (Chrome,
+# Chromium) and the .xpi signed by Mozilla (Firefox). Called by the PKGBUILD's
+# build(); writes to <dir>:
+#   omapasswd.crx, crx-version   the signed .crx and the extension version in it
+#   omapasswd.xpi                the signed .xpi
+# A file that can't be had is left out with a warning: the package then
+# installs the extension in the other browsers only.
+#
+# Usage: pkgbuild/extension-files <dir> <version>
+#   OMAPASSWD_CRX_KEY=<pem>        signs the .crx here (the release workflow).
+#   OMAPASSWD_SIGNED_XPI=<file>    the .xpi signed for this version (the release workflow).
+# Without them (a local build), both come from the latest published release,
+# and only if the release's SHA256SUMS is signed by the release key.
+set -u
+
+out="${1:?uso: extension-files <dir> <versão>}"
+version="${2:?uso: extension-files <dir> <versão>}"
+root="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+releases="${OMAPASSWD_RELEASES_URL:-https://github.com/eusener/omarchy-passmgmt/releases}"
+# The key that signs the pacman repository and the releases' SHA256SUMS. The
+# override only exists for the tests (tests/extension-files.sh).
+release_key="${OMAPASSWD_TEST_RELEASE_KEY:-1D94BD5B20DDB3DC57B83E84D3A46EFF3C0440FB}"
+
+mkdir -p "$out"
+rm -f "$out/omapasswd.crx" "$out/crx-version" "$out/omapasswd.xpi"
+
+warn() { printf '==> AVISO: %s\n' "$*" >&2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+fetch() { curl -fsSL --retry 2 --max-time 120 -o "$2" "$1"; }
+
+# The latest release's version, from the updates.json Firefox reads.
+latest_version() {
+    fetch "$releases/latest/download/updates.json" "$tmp/updates.json" || return 1
+    node -e '
+        const u = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+        const all = Object.values(u.addons)[0].updates.map((x) => x.version);
+        const key = (v) => v.split(".").map(Number);
+        all.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+        if (!/^\d+\.\d+\.\d+$/.test(all.at(-1))) process.exit(1);
+        console.log(all.at(-1));
+    ' "$tmp/updates.json"
+}
+
+# The SHA256SUMS of release v<version>, once its signature checks out against
+# the release key. Prints the path of the verified list.
+verified_sums() {
+    local v="$1" base="$releases/download/v$1" gnupg="$tmp/gnupg-$1"
+    [ -f "$tmp/sums-$v" ] && { echo "$tmp/sums-$v"; return 0; }
+    fetch "$base/SHA256SUMS" "$tmp/sums-$v.unverified" || { warn "release v$v: sem SHA256SUMS"; return 1; }
+    fetch "$base/SHA256SUMS.sig" "$tmp/sums-$v.sig" || { warn "release v$v: SHA256SUMS sem assinatura"; return 1; }
+    fetch "$base/omapasswd-keyring.asc" "$tmp/keyring-$v.asc" || { warn "release v$v: sem a chave pública"; return 1; }
+    mkdir -p -m 700 "$gnupg"
+    GNUPGHOME="$gnupg" gpg --batch --quiet --import "$tmp/keyring-$v.asc" 2>/dev/null
+    # VALIDSIG <fingerprint> ... <primary key fingerprint>: the signature is
+    # good, and it is by the pinned key, whatever the keyring brought along.
+    if ! GNUPGHOME="$gnupg" gpg --batch --status-fd 1 --verify "$tmp/sums-$v.sig" "$tmp/sums-$v.unverified" 2>/dev/null |
+        awk -v key="$release_key" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == key || $NF == key) { ok = 1 } END { exit !ok }'; then
+        warn "release v$v: a assinatura do SHA256SUMS não é da chave das releases ($release_key)"
+        return 1
+    fi
+    mv "$tmp/sums-$v.unverified" "$tmp/sums-$v"
+    echo "$tmp/sums-$v"
+}
+
+# Downloads <name> of release v<version> to <dest> if its hash is in the
+# verified SHA256SUMS.
+verified_download() {
+    local v="$1" name="$2" dest="$3" sums expected actual
+    sums="$(verified_sums "$v")" || return 1
+    expected="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$sums")"
+    [ -n "$expected" ] || { warn "release v$v: $name não está no SHA256SUMS"; return 1; }
+    fetch "$releases/download/v$v/$name" "$tmp/$name" || { warn "release v$v: não consegui baixar $name"; return 1; }
+    actual="$(sha256sum "$tmp/$name" | cut -d' ' -f1)"
+    [ "$actual" = "$expected" ] || { warn "release v$v: o hash de $name não bate com o SHA256SUMS"; return 1; }
+    mv "$tmp/$name" "$dest"
+}
+
+latest=""
+need_latest() {
+    [ -n "$latest" ] && return 0
+    latest="$(latest_version)" || { latest=""; warn "não consegui ler a última release em $releases"; return 1; }
+}
+
+# Chrome and Chromium: the .crx.
+if [ -n "${OMAPASSWD_CRX_KEY:-}" ]; then
+    if node "$root/extension/scripts/pack-crx.mjs" "$root/extension/dist/chromium" "$out/omapasswd.crx" >/dev/null; then
+        echo "$version" > "$out/crx-version"
+    else
+        warn "não consegui assinar o .crx com OMAPASSWD_CRX_KEY"
+    fi
+elif need_latest && verified_download "$latest" "omapasswd-$latest.crx" "$out/omapasswd.crx"; then
+    echo "$latest" > "$out/crx-version"
+fi
+[ -f "$out/omapasswd.crx" ] ||
+    warn "sem .crx: a extensão não será instalada no Chrome e no Chromium (continua em /usr/share/omapasswd/extension para carregar à mão)"
+
+# Firefox: the .xpi signed by Mozilla.
+if [ -n "${OMAPASSWD_SIGNED_XPI:-}" ]; then
+    cp "$OMAPASSWD_SIGNED_XPI" "$out/omapasswd.xpi" || warn "não consegui copiar $OMAPASSWD_SIGNED_XPI"
+elif need_latest; then
+    verified_download "$latest" "omapasswd-$latest.xpi" "$out/omapasswd.xpi"
+fi
+[ -f "$out/omapasswd.xpi" ] ||
+    warn "sem .xpi assinado: a extensão não será instalada no Firefox"
+
+exit 0

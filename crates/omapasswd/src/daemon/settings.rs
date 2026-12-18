@@ -25,6 +25,9 @@ pub struct Settings {
     pub backup_dir: String,
     /// Comparação de integridade com outros dispositivos na rede local.
     pub lan_compare: bool,
+    /// Ícone do app na bandeja da barra; com ele ligado, fechar a janela só a
+    /// esconde, e o app inicia com a sessão em segundo plano.
+    pub tray: bool,
 }
 
 impl Default for Settings {
@@ -37,6 +40,7 @@ impl Default for Settings {
             backups: true,
             backup_dir: String::new(),
             lan_compare: true,
+            tray: true,
         }
     }
 }
@@ -94,6 +98,17 @@ mod tests {
         let partial = Settings::load(dir.path());
         assert_eq!(partial.auto_lock_minutes, 2);
         assert!(partial.breach_check);
+    }
+
+    #[test]
+    fn tray_defaults_on_for_old_files() {
+        let dir = tempfile::tempdir().unwrap();
+        // Um settings.json de antes da opção da bandeja.
+        std::fs::write(dir.path().join("settings.json"), r#"{"auto_lock_minutes": 5, "backups": false}"#).unwrap();
+        assert!(Settings::load(dir.path()).tray);
+        let off = Settings { tray: false, ..Default::default() };
+        off.save(dir.path()).unwrap();
+        assert!(!Settings::load(dir.path()).tray);
     }
 
     #[test]

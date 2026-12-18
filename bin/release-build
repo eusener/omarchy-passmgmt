@@ -1,12 +1,18 @@
 #!/bin/sh
 # Monta os arquivos de uma release: o pacote, o banco do repositório pacman
-# "omapasswd" e o updates.json do Firefox. Roda no CI (.github/workflows/release.yml),
-# num Arch limpo, como usuário comum com sudo para o makepkg -s instalar as
+# "omapasswd", o updates.json do Firefox, a extensão (.crx e .xpi) e o
+# SHA256SUMS assinado. Roda no CI (.github/workflows/release.yml), num Arch
+# limpo, como usuário comum com sudo para o makepkg -s instalar as
 # dependências. Não publica nada: só grava em <saída>.
 #
 # Uso: bin/release-build <saída>
-#   GPGKEY=<id>   assina o pacote e o banco com essa chave (do chaveiro do usuário).
-#                 Sem ela, sai tudo sem assinatura (só para testar o build).
+#   GPGKEY=<id>                 assina o pacote, o banco e o SHA256SUMS com essa
+#                               chave (do chaveiro do usuário). Sem ela, sai
+#                               tudo sem assinatura (só para testar o build).
+#   OMAPASSWD_CRX_KEY=<pem>     assina o .crx que o pacote instala no Chromium.
+#   OMAPASSWD_SIGNED_XPI=<xpi>  o .xpi desta versão assinado no AMO.
+# As duas últimas passam ao makepkg; sem elas, o pacote busca os arquivos da
+# última release publicada (pkgbuild/extension-files).
 #
 # A versão não sobe aqui (OMAPASSWD_NO_BUMP=1): a release é da tag já criada
 # pelo bin/version-bump no build local.
@@ -50,6 +56,20 @@ fi
 
 node "$ROOT/extension/scripts/updates-json.mjs" "$OUT/updates.json"
 
-rm -f SHA256SUMS
+# A extensão anexada à release, a mesma que vai no pacote: o .crx é
+# determinístico (mesmos arquivos e chave dão os mesmos bytes).
+if [ -n "${OMAPASSWD_CRX_KEY:-}" ]; then
+    node "$ROOT/extension/scripts/pack-crx.mjs" "$ROOT/extension/dist/chromium" "$OUT/omapasswd-$VERSION.crx"
+fi
+if [ -n "${OMAPASSWD_SIGNED_XPI:-}" ]; then
+    cp "$OMAPASSWD_SIGNED_XPI" "$OUT/omapasswd-$VERSION.xpi"
+fi
+
+# O build local de outra máquina só usa o .crx e o .xpi desta release se a
+# lista de hashes estiver assinada pela chave das releases.
+rm -f SHA256SUMS SHA256SUMS.sig
 sha256sum -- * > SHA256SUMS
+if [ -n "${GPGKEY:-}" ]; then
+    gpg --batch --yes --local-user "$GPGKEY" --detach-sign -o SHA256SUMS.sig SHA256SUMS
+fi
 ls -l "$OUT"

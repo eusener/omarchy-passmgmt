@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 dbus svg
+QT += core gui widgets qml quick quickcontrols2 dbus svg
 
 CONFIG += c++17 release
 TARGET = omapasswd-gui
@@ -15,8 +15,10 @@ HEADERS += \
     src/filepicker.h \
     src/kitwriter.h \
     src/portalfilepicker.h \
+    src/singleinstance.h \
     src/theme.h \
-    src/translator.h
+    src/translator.h \
+    src/tray.h
 
 SOURCES += \
     src/main.cpp \
@@ -25,8 +27,10 @@ SOURCES += \
     src/daemonclient.cpp \
     src/kitwriter.cpp \
     src/portalfilepicker.cpp \
+    src/singleinstance.cpp \
     src/theme.cpp \
-    src/translator.cpp
+    src/translator.cpp \
+    src/tray.cpp
 
 RESOURCES += src/resources.qrc
 

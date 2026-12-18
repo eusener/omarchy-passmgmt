@@ -18,6 +18,16 @@ for path in glob.glob(os.path.join(root, "src", "**", "*.qml"), recursive=True):
             text = json.loads('"' + m.group(1) + '"')
             strings.setdefault(text, set()).add(os.path.relpath(path, root))
 
+# The C++ side (tr() in src/*.cpp), with adjacent literals joined as the
+# compiler joins them.
+cpp_pattern = re.compile(r'\btr\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)[,)]')
+literal = re.compile(r'"((?:[^"\\]|\\.)*)"')
+for path in glob.glob(os.path.join(root, "src", "*.cpp")):
+    with open(path, encoding="utf-8") as f:
+        for m in cpp_pattern.finditer(f.read()):
+            text = "".join(json.loads('"' + part + '"') for part in literal.findall(m.group(1)))
+            strings.setdefault(text, set()).add(os.path.relpath(path, root))
+
 problems = []
 for text, files in sorted(strings.items()):
     where = ", ".join(sorted(files))

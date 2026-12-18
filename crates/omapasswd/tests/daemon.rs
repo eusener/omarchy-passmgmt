@@ -60,3 +60,21 @@ async fn gui_receives_lock_events() {
     let (method, _) = gui.next_notification().await.unwrap();
     assert_eq!(method, "locked");
 }
+
+#[tokio::test]
+async fn tray_setting_defaults_on_and_persists() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("rt/daemon.sock");
+    let listener = server::bind(&socket).unwrap();
+    tokio::spawn(server::serve(listener, Daemon::new(dir.path().join("data"))));
+    let mut gui = Client::connect(&socket, Role::Gui, "teste").await.unwrap();
+    let mut settings = gui.call("settings", json!(null)).await.unwrap();
+    assert_eq!(settings["tray"], json!(true));
+    settings["tray"] = json!(false);
+    let saved = gui.call("settings.set", settings).await.unwrap();
+    assert_eq!(saved["tray"], json!(false));
+    assert_eq!(gui.call("settings", json!(null)).await.unwrap()["tray"], json!(false));
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("data/settings.json")).unwrap()).unwrap();
+    assert_eq!(file["tray"], json!(false));
+}

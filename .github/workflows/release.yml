@@ -1,6 +1,8 @@
 # Release: pacote e banco do repositório pacman assinados com GPG, .xpi do
-# Firefox assinado no AMO (canal unlisted) e updates.json, anexados à release
-# da tag vX.Y.Z que o bin/version-bump criou.
+# Firefox assinado no AMO (canal unlisted), .crx do Chromium assinado com a
+# chave da extensão, updates.json e SHA256SUMS assinado, anexados à release da
+# tag vX.Y.Z que o bin/version-bump criou. O pacote instala o .crx e o .xpi
+# desta mesma versão nos navegadores.
 #
 # Nada é publicado por padrão:
 #   - no push de uma tag, o workflow só roda se a variável do repositório
@@ -13,7 +15,10 @@
 #   PACMAN_GPG_KEY_ID       impressão digital completa dessa chave
 #   AMO_JWT_ISSUER          chave da API do addons.mozilla.org
 #   AMO_JWT_SECRET          segredo da API do addons.mozilla.org
-# Sem eles, o build sai sem assinatura e sem .xpi, e a publicação é recusada.
+#   CHROMIUM_CRX_KEY        chave privada RSA da extensão no Chromium, em PEM (a
+#                           que fixa o ID cjlgafjmohgphialochobbgifkkdbkin; o
+#                           pack-crx.mjs recusa outra)
+# Sem eles, o build sai sem assinatura, sem .xpi e sem .crx, e a publicação é recusada.
 
 name: release
 
@@ -49,6 +54,7 @@ jobs:
       PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
       HAS_GPG: ${{ secrets.PACMAN_GPG_PRIVATE_KEY != '' }}
       HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+      HAS_CRX: ${{ secrets.CHROMIUM_CRX_KEY != '' }}
     steps:
       - name: Ferramentas do sistema
         run: |
@@ -70,8 +76,8 @@ jobs:
             echo "::error::a tag $tag não bate com VERSION ($(cat VERSION))"; exit 1; }
           echo "TAG=$tag" >> "$GITHUB_ENV"
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
-          if [ "$PUBLISH" = "true" ] && { [ "$HAS_GPG" != "true" ] || [ "$HAS_AMO" != "true" ]; }; then
-            echo "::error::publicar exige PACMAN_GPG_PRIVATE_KEY, PACMAN_GPG_KEY_ID, AMO_JWT_ISSUER e AMO_JWT_SECRET"
+          if [ "$PUBLISH" = "true" ] && { [ "$HAS_GPG" != "true" ] || [ "$HAS_AMO" != "true" ] || [ "$HAS_CRX" != "true" ]; }; then
+            echo "::error::publicar exige PACMAN_GPG_PRIVATE_KEY, PACMAN_GPG_KEY_ID, AMO_JWT_ISSUER, AMO_JWT_SECRET e CHROMIUM_CRX_KEY"
             exit 1
           fi
           chown -R builder: "$GITHUB_WORKSPACE"
@@ -85,10 +91,10 @@ jobs:
           printf '%s\n' "$KEY" | sudo -H -u builder gpg --batch --import
           echo "GPGKEY=$KEY_ID" >> "$GITHUB_ENV"
 
-      - name: Pacote e repositório pacman
+      - name: Extensão
         run: |
-          sudo -H -u builder rustup toolchain install  # lê o rust-toolchain.toml
-          sudo -H -u builder env GPGKEY="${GPGKEY:-}" bin/release-build "$PWD/out"
+          # O AMO assina o dist/firefox antes de o pacote ser montado.
+          sudo -H -u builder sh -c 'cd extension && npm ci --no-audit --no-fund && npm run build'
 
       - name: Assinar o .xpi no AMO (unlisted)
         if: env.HAS_AMO == 'true'
@@ -116,8 +122,28 @@ jobs:
           fi
           set -- xpi/*.xpi
           [ "$#" -eq 1 ] || { echo "::error::esperava um .xpi, achei $#"; exit 1; }
-          cp "$1" "out/omapasswd-$VERSION.xpi"
-          cd out && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS
+          # O pacote instala este .xpi no Firefox; o release-build o anexa à release.
+          echo "OMAPASSWD_SIGNED_XPI=$PWD/$1" >> "$GITHUB_ENV"
+
+      - name: Chave do .crx
+        if: env.HAS_CRX == 'true'
+        env:
+          KEY: ${{ secrets.CHROMIUM_CRX_KEY }}
+        run: |
+          key=/home/builder/chromium-extension.pem
+          (umask 077 && printf '%s\n' "$KEY" > "$key")
+          chown builder: "$key"
+          echo "OMAPASSWD_CRX_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Pacote e repositório pacman
+        run: |
+          sudo -H -u builder rustup toolchain install  # lê o rust-toolchain.toml
+          sudo -H -u builder env GPGKEY="${GPGKEY:-}" OMAPASSWD_CRX_KEY="${OMAPASSWD_CRX_KEY:-}" \
+            OMAPASSWD_SIGNED_XPI="${OMAPASSWD_SIGNED_XPI:-}" bin/release-build "$PWD/out"
+
+      - name: Apagar a chave do .crx
+        if: always()
+        run: rm -f /home/builder/chromium-extension.pem
 
       - uses: actions/upload-artifact@v4
         with:

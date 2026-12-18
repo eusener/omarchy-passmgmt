@@ -63,6 +63,8 @@
         <file alias="icons/list-filter.svg">icons/list-filter.svg</file>
         <file alias="icons/lock-open.svg">icons/lock-open.svg</file>
         <file alias="icons/lock.svg">icons/lock.svg</file>
+        <file alias="icons/omapasswd-tray-locked.svg">icons/omapasswd-tray-locked.svg</file>
+        <file alias="icons/omapasswd-tray-unlocked.svg">icons/omapasswd-tray-unlocked.svg</file>
         <file alias="icons/log-out.svg">icons/log-out.svg</file>
         <file alias="icons/mail.svg">icons/mail.svg</file>
         <file alias="icons/monitor-smartphone.svg">icons/monitor-smartphone.svg</file>

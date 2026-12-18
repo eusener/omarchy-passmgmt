@@ -5,12 +5,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHROMIUM_ID } from "../src/manifest";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const EXT = resolve(__dirname, "../dist/chromium");
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/bin/chromium";
-const EXT_ID = "jplaacjndnnlppcdgafkfepeccmhibof";
+const EXT_ID = CHROMIUM_ID;
 
 interface Env {
   context: BrowserContext;

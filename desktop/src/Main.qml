@@ -16,7 +16,8 @@ ApplicationWindow {
           : quickMode ? 420 : 720
     minimumWidth: panel ? 0 : quickMode ? 480 : 760
     minimumHeight: panel ? 0 : quickMode ? 300 : 500
-    visible: !panel
+    // No início com a sessão (--tray), a janela carrega escondida, atrás do ícone.
+    visible: !panel && !(typeof startHidden !== "undefined" && startHidden)
     title: quickMode ? "omapasswd — " + qsTr("Quick access") : "omapasswd"
     // Transparente: o fundo abaixo pinta a tinta do tema com a opacidade do
     // vidro (o Hyprland desfoca o que está atrás) ou, no recuo, opaca.
@@ -33,6 +34,16 @@ ApplicationWindow {
             promptSeen = true
         else if (promptOnly !== "" && backend.promptGone)
             Qt.quit()
+    }
+
+    // Com o ícone na bandeja ativo, fechar só esconde a janela: o app segue na
+    // barra, e o clique no ícone (ou o lançador) a traz de volta como estava.
+    readonly property bool hidesOnClose: !panel && typeof tray !== "undefined" && tray !== null && tray.active
+    onClosing: (close) => {
+        if (hidesOnClose) {
+            close.accepted = false
+            win.hide()
+        }
     }
 
     // Fecha o app; no painel, ele sobe de volta para a barra antes.
@@ -250,6 +261,10 @@ ApplicationWindow {
         function onErrorChanged() {
             if (backend.error !== "")
                 toast.show(backend.error, true)
+        }
+        function onLegacyExtensionConnected() {
+            if (!panel)
+                toast.show(qsTr("An old copy of the browser extension is still installed. Settings shows how to remove it."), true)
         }
         function onCopied(field, seconds) {
             const names = { password: qsTr("Password"), username: qsTr("Username"), totp: qsTr("2FA code") }

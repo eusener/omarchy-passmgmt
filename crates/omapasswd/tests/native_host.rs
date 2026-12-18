@@ -162,3 +162,46 @@ async fn relay_limits_the_extension_to_the_frame_origin() {
     assert_eq!(error_code(&r), codes::UNAVAILABLE);
     assert!(r["error"]["message"].as_str().unwrap().contains("não está rodando"));
 }
+
+async fn legacy(gui: &mut Client) -> bool {
+    gui.call("status", json!(null)).await.unwrap()["legacy_extension"].as_bool().unwrap()
+}
+
+#[tokio::test]
+async fn legacy_extension_id_is_reported_once_to_the_gui() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("rt/daemon.sock");
+    let listener = server::bind(&socket).unwrap();
+    tokio::spawn(server::serve(listener, Daemon::new(dir.path().join("data"))));
+    let mut gui = Client::connect(&socket, Role::Gui, "teste").await.unwrap();
+    let mut events = Client::connect(&socket, Role::Gui, "eventos").await.unwrap();
+    assert_eq!(
+        omapasswd::native_host::origin_from_args(&["chrome-extension://abc/".into()]).as_deref(),
+        Some("chrome-extension://abc/")
+    );
+    assert_eq!(
+        omapasswd::native_host::origin_from_args(&["/usr/lib/mozilla/x.json".into(), "extension@omapasswd.dev".into()])
+            .as_deref(),
+        Some("extension@omapasswd.dev")
+    );
+
+    // A extensão nova (e a do Firefox) não geram aviso.
+    for origin in ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/", "extension@omapasswd.dev"] {
+        let mut port = Port::open_from(socket.clone(), Some(origin));
+        port.call("ping", json!(null)).await;
+    }
+    assert!(!legacy(&mut gui).await);
+
+    // A antiga, carregada à mão: o status passa a dizer, e a GUI recebe o evento uma vez.
+    let mut port = Port::open_from(socket.clone(), Some("chrome-extension://jplaacjndnnlppcdgafkfepeccmhibof/"));
+    port.call("ping", json!(null)).await;
+    let (method, _) = tokio::time::timeout(std::time::Duration::from_secs(5), events.next_notification())
+        .await
+        .expect("evento a tempo")
+        .unwrap();
+    assert_eq!(method, "legacy_extension");
+    assert!(legacy(&mut gui).await);
+    port.call("ping", json!(null)).await;
+    let again = tokio::time::timeout(std::time::Duration::from_millis(300), events.next_notification()).await;
+    assert!(again.is_err(), "o aviso sai só uma vez");
+}

@@ -1,11 +1,15 @@
 #include "backend.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include "daemonclient.h"
@@ -115,6 +119,7 @@ void Backend::refreshStatus() {
         m_swapOnDisk = s.value("swap_on_disk").toBool();
         m_screenLock = s.value("screen_lock_integration").toBool();
         m_extensionConnected = s.value("extension_connected").toBool();
+        m_legacyExtension = s.value("legacy_extension").toBool();
         m_missingTools.clear();
         for (const auto &t : s.value("missing_tools").toArray())
             m_missingTools.append(t.toString());
@@ -246,6 +251,11 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         }
         refreshStatus();
     } else if (method == "unlocked") {
+        refreshStatus();
+    } else if (method == "legacy_extension") {
+        m_legacyExtension = true;
+        emit stateChanged();
+        emit legacyExtensionConnected();
         refreshStatus();
     } else if (method == "backups_changed") {
         if (!m_backups.isEmpty())
@@ -993,6 +1003,44 @@ void Backend::saveSettings(const QVariantMap &settings) {
         m_settings = r.toObject().toVariantMap();
         emit settingsChanged();
     });
+}
+
+// ---- Início com a sessão ----
+
+QString Backend::autostartOverridePath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/autostart/omapasswd.desktop";
+}
+
+bool Backend::autostart() const {
+    QFile file(autostartOverridePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return true;
+    for (const QByteArray &line : file.readAll().split('\n'))
+        if (line.trimmed() == "Hidden=true")
+            return false;
+    return true;
+}
+
+void Backend::setAutostart(bool on) {
+    if (on == autostart())
+        return;
+    const QString path = autostartOverridePath();
+    if (on) {
+        if (!QFile::remove(path)) {
+            setError(tr("Could not change the session start: %1").arg(path));
+            return;
+        }
+    } else {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            setError(tr("Could not change the session start: %1").arg(path));
+            return;
+        }
+        // Mesmo nome do arquivo do sistema: pela regra do XDG, este o cobre.
+        file.write("[Desktop Entry]\nType=Application\nName=omapasswd\nExec=omapasswd-gui --tray\nHidden=true\n");
+    }
+    emit autostartChanged();
 }
 
 // ---- Wi-Fi ----

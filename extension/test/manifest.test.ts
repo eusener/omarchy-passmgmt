@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CHROMIUM_ID, FIREFOX_ID, FIREFOX_UPDATE_URL, manifest, updatesJson } from "../src/manifest";
+import {
+  CHROMIUM_ID,
+  CHROMIUM_KEY,
+  FIREFOX_ID,
+  FIREFOX_UPDATE_URL,
+  LEGACY_CHROMIUM_ID,
+  chromiumIdFromKey,
+  manifest,
+  updatesJson,
+} from "../src/manifest";
 import { NATIVE_HOST } from "../src/native";
 
 // The host manifests the package installs: the browser only finds the host if
@@ -9,11 +18,20 @@ describe("packaged native messaging manifests", () => {
   const host = (browser: string) =>
     JSON.parse(readFileSync(new URL(`../../pkgbuild/native-messaging/${browser}.json`, import.meta.url), "utf8"));
 
-  it("use the name the extension connects to and allow only its id", () => {
+  it("use the name the extension connects to and allow only its ids", () => {
     expect(host("chromium").name).toBe(NATIVE_HOST);
     expect(host("firefox").name).toBe(NATIVE_HOST);
-    expect(host("chromium").allowed_origins).toEqual([`chrome-extension://${CHROMIUM_ID}/`]);
+    // The packaged extension, and the copy loaded by hand with the old id until the next minor release.
+    expect(host("chromium").allowed_origins).toEqual([
+      `chrome-extension://${CHROMIUM_ID}/`,
+      `chrome-extension://${LEGACY_CHROMIUM_ID}/`,
+    ]);
     expect(host("firefox").allowed_extensions).toEqual([FIREFOX_ID]);
+  });
+
+  it("install the .crx under the extension's id", () => {
+    const pkgbuild = readFileSync(new URL("../../pkgbuild/PKGBUILD", import.meta.url), "utf8");
+    expect(pkgbuild).toMatch(new RegExp(`^_chromium_id=${CHROMIUM_ID}$`, "m"));
   });
 
   it("are installed under the same name", () => {
@@ -22,6 +40,13 @@ describe("packaged native messaging manifests", () => {
     const installed = [...pkgbuild.matchAll(/\/(dev\.omapasswd[^/"\s]*\.json)"/g)].map((m) => m[1]);
     expect(installed).toHaveLength(2);
     for (const file of installed) expect(file).toBe(`${NATIVE_HOST}.json`);
+  });
+});
+
+describe("chromium id", () => {
+  it("is the one Chromium derives from the public key", async () => {
+    expect(await chromiumIdFromKey(CHROMIUM_KEY)).toBe(CHROMIUM_ID);
+    expect(manifest("chromium", "1.0.0").key).toBe(CHROMIUM_KEY);
   });
 });
 

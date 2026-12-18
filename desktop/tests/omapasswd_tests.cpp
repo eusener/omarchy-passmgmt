@@ -17,6 +17,33 @@
 #include "theme.h"
 #include "translator.h"
 #include "fakedaemon.h"
+#include "singleinstance.h"
+#include "tray.h"
+
+#include <QAction>
+#include <QDBusConnection>
+#include <QMenu>
+#include <QElapsedTimer>
+#include <QThread>
+
+namespace {
+
+class FakeLauncher : public QuickLauncher {
+public:
+    int started = 0;
+    void startQuick() override { ++started; }
+};
+
+// Each test gets bus names of its own, so a running omapasswd (or another
+// test) never answers for it.
+QString testName(const char *what) {
+    static int n = 0;
+    return QStringLiteral("dev.omapasswd.Test%1.p%2n%3").arg(QString::fromLatin1(what)).arg(QCoreApplication::applicationPid()).arg(++n);
+}
+
+QAction *trayAction(Tray &tray, const char *name) { return tray.menu()->findChild<QAction *>(QString::fromLatin1(name)); }
+
+} // namespace
 
 
 // Answers every save dialog with a fixed path.
@@ -624,6 +651,244 @@ private:
         file.write(contents);
     }
 
+private slots:
+    void trayMenuAndIconFollowTheVault() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", false}};
+        Backend b(&d);
+        FakeLauncher launcher;
+        Tray tray(&b, &launcher, QDBusConnection::sessionBus(), testName("Watcher"));
+        QCOMPARE(tray.iconState(), QString("unlocked"));
+        for (const char *name : {"trayOpen", "trayQuick", "trayLock", "traySync", "trayQuit"})
+            QVERIFY2(trayAction(tray, name) && trayAction(tray, name)->isVisible(), name);
+        QVERIFY(!trayAction(tray, "trayUnlock")->isVisible());
+
+        // Travou em segundo plano: o ícone e o menu mudam no mesmo evento, sem timer.
+        d.results["status"] = QJsonObject{{"locked", true}};
+        d.notify("locked", QJsonObject{{"reason", "inatividade"}});
+        QCOMPARE(tray.iconState(), QString("locked"));
+        QVERIFY(trayAction(tray, "trayUnlock")->isVisible());
+        QVERIFY(!trayAction(tray, "trayLock")->isVisible());
+
+        QSignalSpy show(&tray, &Tray::showWindowRequested);
+        QSignalSpy quit(&tray, &Tray::quitRequested);
+        trayAction(tray, "trayUnlock")->trigger();
+        trayAction(tray, "trayOpen")->trigger();
+        QCOMPARE(show.count(), 2);
+        trayAction(tray, "trayQuick")->trigger();
+        QCOMPARE(launcher.started, 1);
+        trayAction(tray, "trayQuit")->trigger();
+        QCOMPARE(quit.count(), 1);
+
+        d.results["status"] = QJsonObject{{"locked", false}};
+        d.notify("unlocked");
+        QCOMPARE(tray.iconState(), QString("unlocked"));
+        d.calls.clear();
+        trayAction(tray, "trayLock")->trigger();
+        QVERIFY(d.called("lock"));
+        trayAction(tray, "traySync")->trigger();
+        QVERIFY(d.called("sync"));
+    }
+
+    void trayFollowsTheSettingAndTheBar() {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected())
+            QSKIP("sem barramento de sessão (bin/test usa dbus-run-session)");
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}};
+        Backend b(&d);
+        FakeLauncher launcher;
+        const QString watcherName = testName("Watcher");
+        Tray tray(&b, &launcher, bus, watcherName);
+        QVERIFY(tray.enabled());
+        QVERIFY(!tray.available());
+        QVERIFY(!tray.active());
+
+        // A barra (o StatusNotifierWatcher) aparece depois do app.
+        QDBusConnection watcher = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-watcher");
+        QVERIFY(watcher.registerService(watcherName));
+        QTRY_VERIFY(tray.active());
+        QVERIFY(tray.iconShown());
+        QCOMPARE(tray.registrations(), 1);
+
+        // A barra reinicia: o ícone some com ela e se registra de novo na volta.
+        QVERIFY(watcher.unregisterService(watcherName));
+        QTRY_VERIFY(!tray.available());
+        QVERIFY(!tray.iconShown());
+        QVERIFY(watcher.registerService(watcherName));
+        QTRY_VERIFY(tray.active());
+        QCOMPARE(tray.registrations(), 2);
+
+        // Desligar a opção com o ícone ativo: a janela volta antes de o ícone sumir.
+        QSignalSpy show(&tray, &Tray::showWindowRequested);
+        QSignalSpy active(&tray, &Tray::activeChanged);
+        d.results["settings"] = QJsonObject{{"tray", false}};
+        b.loadSettings();
+        QVERIFY(tray.settingsKnown());
+        QVERIFY(!tray.active());
+        QVERIFY(!tray.iconShown());
+        QCOMPARE(show.count(), 1);
+        QCOMPARE(active.count(), 1);
+        d.results["settings.set"] = QJsonObject{{"tray", true}};
+        b.saveSettings(QVariantMap{{"tray", true}});
+        QVERIFY(tray.active());
+        QCOMPARE(show.count(), 1);
+
+        watcher.unregisterService(watcherName);
+        QDBusConnection::disconnectFromBus("fake-watcher");
+    }
+
+    void trayStartupStaysOnlyWithTheOptionAndABar() {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected())
+            QSKIP("sem barramento de sessão (bin/test usa dbus-run-session)");
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}};
+        Backend b(&d);
+        FakeLauncher launcher;
+
+        // Opção desligada: sai sem janela, mesmo com a barra presente.
+        {
+            const QString name = testName("Watcher");
+            QDBusConnection watcher = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-watcher-1");
+            QVERIFY(watcher.registerService(name));
+            Tray tray(&b, &launcher, bus, name);
+            TrayStartup startup(&tray, 2000, 2000);
+            QSignalSpy finished(&startup, &TrayStartup::finished);
+            startup.start();
+            d.results["settings"] = QJsonObject{{"tray", false}};
+            b.loadSettings();
+            QCOMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toBool(), false);
+            watcher.unregisterService(name);
+            QDBusConnection::disconnectFromBus("fake-watcher-1");
+        }
+        // Ligada, e a barra aparece dentro do prazo: fica.
+        {
+            const QString name = testName("Watcher");
+            Tray tray(&b, &launcher, bus, name);
+            TrayStartup startup(&tray, 2000, 5000);
+            QSignalSpy finished(&startup, &TrayStartup::finished);
+            startup.start();
+            d.results["settings"] = QJsonObject{{"tray", true}};
+            b.loadSettings();
+            QCOMPARE(finished.count(), 0);
+            QDBusConnection watcher = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fake-watcher-2");
+            QVERIFY(watcher.registerService(name));
+            QTRY_COMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toBool(), true);
+            QVERIFY(tray.iconShown());
+            watcher.unregisterService(name);
+            QDBusConnection::disconnectFromBus("fake-watcher-2");
+        }
+        // Ligada, sem barra até o prazo: sai sem janela.
+        {
+            Tray tray(&b, &launcher, bus, testName("Watcher"));
+            TrayStartup startup(&tray, 2000, 150);
+            QSignalSpy finished(&startup, &TrayStartup::finished);
+            startup.start();
+            b.loadSettings();
+            QTRY_COMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toBool(), false);
+        }
+        // O daemon não responde as configurações: vale o padrão (ligada).
+        {
+            d.results.remove("settings");
+            Tray tray(&b, &launcher, bus, testName("Watcher"));
+            TrayStartup startup(&tray, 100, 150);
+            QSignalSpy finished(&startup, &TrayStartup::finished);
+            startup.start();
+            QTRY_COMPARE(finished.count(), 1);
+            QVERIFY(tray.enabled());
+            QCOMPARE(finished.first().first().toBool(), false);
+        }
+    }
+
+    void secondInstanceShowsTheFirstOne() {
+        if (!QDBusConnection::sessionBus().isConnected())
+            QSKIP("sem barramento de sessão (bin/test usa dbus-run-session)");
+        const QString service = testName("Gui");
+        QDBusConnection first = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "instance-1");
+        QDBusConnection second = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "instance-2");
+
+        // A primeira instância atende numa thread própria: a chamada da
+        // segunda bloqueia esta thread enquanto espera a resposta.
+        QThread thread;
+        thread.start();
+        auto *primary = new SingleInstance(first, service);
+        QCOMPARE(primary->claim(), SingleInstance::Primary);
+        QSignalSpy shown(primary, &SingleInstance::showRequested);
+        primary->moveToThread(&thread);
+
+        SingleInstance next(second, service);
+        QCOMPARE(next.claim(2000), SingleInstance::Forwarded);
+        QTRY_COMPARE(shown.count(), 1);
+
+        // Uma primeira instância travada: a nova segue sozinha depois do prazo.
+        QMetaObject::invokeMethod(primary, [] { QThread::msleep(1500); });
+        SingleInstance stuck(second, service);
+        QElapsedTimer t;
+        t.start();
+        QCOMPARE(stuck.claim(300), SingleInstance::Unresponsive);
+        QVERIFY(t.elapsed() < 1400);
+
+        // A primeira sai: a próxima vira a dona.
+        QMetaObject::invokeMethod(primary, [primary] { delete primary; }, Qt::BlockingQueuedConnection);
+        thread.quit();
+        thread.wait();
+        SingleInstance after(second, service);
+        QCOMPARE(after.claim(2000), SingleInstance::Primary);
+        QDBusConnection::disconnectFromBus("instance-1");
+    }
+
+    void autostartIsAPerUserOverride() {
+        QTemporaryDir dir;
+        const QByteArray previous = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+        FakeDaemon d;
+        Backend b(&d);
+        const QString path = dir.filePath("autostart/omapasswd.desktop");
+        QCOMPARE(Backend::autostartOverridePath(), path);
+        QVERIFY(b.autostart());
+        QSignalSpy changed(&b, &Backend::autostartChanged);
+
+        b.setAutostart(false);
+        QVERIFY(!b.autostart());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray content = file.readAll();
+        QVERIFY(content.contains("Hidden=true"));
+        QVERIFY(content.contains("[Desktop Entry]"));
+        file.close();
+
+        b.setAutostart(true);
+        QVERIFY(b.autostart());
+        QVERIFY(!QFile::exists(path));
+        QCOMPARE(changed.count(), 2);
+
+        // Um arquivo do usuário sem Hidden=true não desliga nada.
+        QDir().mkpath(dir.filePath("autostart"));
+        QFile other(path);
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.write("[Desktop Entry]\nType=Application\nExec=omapasswd-gui --tray\n");
+        other.close();
+        QVERIFY(b.autostart());
+
+        if (previous.isNull())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", previous);
+    }
+
+    void legacyExtensionComesFromTheDaemon() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}};
+        Backend b(&d);
+        QVERIFY(!b.legacyExtension());
+        d.results["status"] = QJsonObject{{"locked", true}, {"legacy_extension", true}};
+        d.notify("legacy_extension");
+        QVERIFY(b.legacyExtension());
+    }
 };
 
 QTEST_MAIN(OmapasswdTests)

@@ -48,6 +48,10 @@ class Backend : public QObject {
     // Seconds the local clock is off from the server (0 when within 30 s).
     Q_PROPERTY(int clockSkew READ clockSkew NOTIFY stateChanged)
     Q_PROPERTY(bool extensionConnected READ extensionConnected NOTIFY stateChanged)
+    // A extensão Chromium com o ID antigo, carregada à mão, ainda conecta.
+    Q_PROPERTY(bool legacyExtension READ legacyExtension NOTIFY stateChanged)
+    // "Iniciar com a sessão": o app sobe na bandeja ao entrar no Omarchy.
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(QStringList missingTools READ missingTools NOTIFY stateChanged)
     Q_PROPERTY(bool wayland READ wayland NOTIFY stateChanged)
     Q_PROPERTY(QString daemonStartError READ daemonStartError NOTIFY connectedChanged)
@@ -109,6 +113,12 @@ public:
     int totpPeriod() const { return m_totpPeriod; }
     int clockSkew() const { return m_clockSkew; }
     bool extensionConnected() const { return m_extensionConnected; }
+    bool legacyExtension() const { return m_legacyExtension; }
+    // Desligado por um arquivo do usuário em ~/.config/autostart com
+    // Hidden=true, que cobre o /etc/xdg/autostart/omapasswd.desktop do pacote.
+    bool autostart() const;
+    void setAutostart(bool on);
+    static QString autostartOverridePath();
     QStringList missingTools() const { return m_missingTools; }
     bool wayland() const { return m_wayland; }
     QString daemonStartError() const { return m_daemonStartError; }
@@ -270,6 +280,9 @@ signals:
     void pairingChanged();
     void devicesChanged();
     void settingsChanged();
+    void autostartChanged();
+    // The Chromium extension with the old ID connected (once per daemon run).
+    void legacyExtensionConnected();
     void integrityChanged();
     void wifiChanged();
     void wifiDone(const QString &action, const QVariantMap &result);
@@ -373,6 +386,7 @@ private:
     QVariantMap m_draftStrength;
     int m_clockSkew = 0;
     bool m_extensionConnected = false;
+    bool m_legacyExtension = false;
     QStringList m_missingTools;
     bool m_wayland = true;
     QString m_daemonStartError;

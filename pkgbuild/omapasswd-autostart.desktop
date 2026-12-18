@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Omapasswd
+Comment=Keeps omapasswd in the bar's tray from the start of the session
+Comment[pt_BR]=Deixa o omapasswd na bandeja da barra desde o início da sessão
+Exec=omapasswd-gui --tray
+Icon=omapasswd
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

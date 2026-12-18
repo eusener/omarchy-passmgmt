@@ -311,6 +311,8 @@ pub struct Daemon {
     pub prompts: super::prompts::Prompts,
     /// Conexões abertas da extensão (pelo native host).
     pub native_hosts: Arc<std::sync::atomic::AtomicUsize>,
+    /// A extensão Chromium com o ID antigo se conectou desde que o daemon subiu.
+    pub legacy_extension: Arc<std::sync::atomic::AtomicBool>,
     /// Chaves de segurança FIDO2 (libfido2; nos testes, um autenticador em software).
     pub authenticator: Arc<dyn omapasswd_core::crypto::fido::Authenticator>,
 }
@@ -420,6 +422,7 @@ impl Daemon {
             authorizer: super::quick::Authorizer::Polkit,
             prompts: super::prompts::Prompts::default(),
             native_hosts: Arc::default(),
+            legacy_extension: Arc::default(),
             authenticator: Arc::new(super::libfido2::Libfido2::default()),
             sync_kick: Arc::new(tokio::sync::Notify::new()),
         }
@@ -496,6 +499,8 @@ impl Daemon {
                     "swap_on_disk": super::harden::swap_on_disk(),
                     "screen_lock_integration": s.screen_lock_integration,
                     "extension_connected": self.native_hosts.load(std::sync::atomic::Ordering::SeqCst) > 0,
+                    // A cópia carregada à mão, com o ID antigo, ainda em uso.
+                    "legacy_extension": self.legacy_extension.load(std::sync::atomic::Ordering::SeqCst),
                     "missing_tools": missing_tools(),
                     "wayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
                     // Promoções em cofres órfãos, em destaque até serem dispensadas.

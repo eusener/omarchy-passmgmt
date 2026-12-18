@@ -425,6 +425,7 @@ details.faq > div { margin: 8px 0 0 20px; color: var(--fg); font-size: 14.5px; }
   <a href="#navegador"><span class="dot" style="background:var(--green)"></span>5 · Navegador</a>
   <div class="navlabel">Configurar</div>
   <a href="#desbloqueio"><span class="dot" style="background:var(--periwinkle)"></span>Desbloqueio rápido</a>
+  <a href="#bandeja"><span class="dot" style="background:var(--periwinkle)"></span>Ícone na bandeja</a>
   <a href="#omarchy"><span class="dot" style="background:var(--periwinkle)"></span>Integração com o Omarchy</a>
   <a href="#importar"><span class="dot" style="background:var(--periwinkle)"></span>Trazer suas senhas</a>
   <a href="#ssh"><span class="dot" style="background:var(--periwinkle)"></span>Chaves SSH</a>
@@ -604,9 +605,10 @@ omapasswd status</code></pre>
 cd omapasswd
 bin/install</code></pre>
     <p class="subtitle">O <code>bin/install</code> compila o pacote, instala com o pacman e liga o serviço. Para atualizar: <code>git pull &amp;&amp; bin/install</code>.</p>
+    <p class="subtitle">A extensão que vai nos navegadores precisa de assinatura, e a chave fica só com as releases. Por isso o build local baixa o <code>.crx</code> e o <code>.xpi</code> da última release publicada e só os usa se o <code>SHA256SUMS</code> dela estiver assinado pela chave do repositório e o hash conferir. Se não der (sem internet, ou uma release antiga sem assinatura), o build avisa e o pacote sai sem a extensão daquele navegador: carregue-a à mão, como em <a href="#navegador">Extensão do navegador</a>.</p>
   </div>
 
-  <div class="note ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>O pacote traz o app, o comando <code>omapasswd</code>, o serviço do systemd, o suporte à extensão de navegador e as regras de permissão do sistema. Nada mais precisa ser instalado à mão.</span></div>
+  <div class="note ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>O pacote traz o app, o comando <code>omapasswd</code>, o serviço do systemd, a extensão do Chrome, do Chromium e do Firefox e as regras de permissão do sistema. Na próxima vez que você entrar no Omarchy, o app inicia sozinho na bandeja da barra. Nada mais precisa ser instalado à mão.</span></div>
 </section>
 
 <!-- ================================================================== -->
@@ -697,23 +699,33 @@ bin/install</code></pre>
 <!-- ================================================================== -->
 <section id="navegador">
   <div class="phase"><div class="flow-icon" style="background:var(--cyan)">5</div><h2>Extensão do navegador</h2></div>
-  <p class="section-intro">A extensão fala só com o app do seu computador e não guarda segredos no navegador. Use o navegador instalado pelo pacman: versões em Flatpak ou Snap não conseguem falar com o app.</p>
-  <div class="grid2">
+  <p class="section-intro">A extensão fala só com o app do seu computador e não guarda segredos no navegador. O pacote já a instala: feche e abra o navegador, e ela aparece. Use o navegador instalado pelo pacman: versões em Flatpak ou Snap não conseguem falar com o app.</p>
+  <div class="table-wrap">
+    <table class="simple">
+      <thead><tr><th>Navegador</th><th>Como a extensão chega</th></tr></thead>
+      <tbody>
+        <tr><td>Chrome e Chromium</td><td>Sozinha, em todos os perfis, ao abrir o navegador. Atualizar o pacote atualiza a extensão; remover o pacote a remove.</td></tr>
+        <tr><td>Firefox</td><td>O pacote põe o <code>.xpi</code> assinado pela Mozilla na pasta de extensões do Firefox. Se ela não aparecer em <strong>Complementos</strong>, baixe o <code>.xpi</code> da <a href="https://github.com/eusener/omarchy-passmgmt/releases/latest">página de releases</a> e use a engrenagem › <strong>Instalar de arquivo</strong>.</td></tr>
+        <tr><td>Brave e outros</td><td>À mão, como abaixo.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid2" style="margin-top:14px">
     <div class="card">
-      <h3>Chromium, Chrome e Brave</h3>
+      <h3>Instalar à mão (Brave e outros)</h3>
       <ol class="steps">
-        <li>Abra <code>chrome://extensions</code> (no Brave, <code>brave://extensions</code>).</li>
+        <li>Abra <code>brave://extensions</code> (ou <code>chrome://extensions</code>).</li>
         <li>Ligue o <strong>Modo do desenvolvedor</strong>, no canto superior direito.</li>
         <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta <code>/usr/share/omapasswd/extension/chromium</code>.</li>
       </ol>
       <p class="subtitle">O navegador lembra a cada início que há uma extensão em modo desenvolvedor. É normal.</p>
     </div>
     <div class="card">
-      <h3>Firefox</h3>
+      <h3>Tinha carregado a extensão à mão?</h3>
+      <p class="subtitle">A extensão instalada pelo pacote tem outro ID, então a cópia antiga continua lá e você vê o omapasswd duas vezes. O app avisa quando a cópia antiga se conecta. Para remover:</p>
       <ol class="steps">
-        <li>Baixe o arquivo <code>.xpi</code> da <a href="https://github.com/eusener/omarchy-passmgmt/releases/latest">página de releases</a>.</li>
-        <li>Em <strong>Complementos</strong>, clique na engrenagem e em <strong>Instalar de arquivo</strong>.</li>
-        <li>Escolha o <code>.xpi</code>. O Firefox atualiza a extensão sozinho daí em diante.</li>
+        <li>Abra <code>chrome://extensions</code> e ligue o <strong>Modo do desenvolvedor</strong> para ver os IDs.</li>
+        <li>Remova o omapasswd com o ID <code>jplaacjndnnlppcdgafkfepeccmhibof</code>. O outro, <code>cjlgafjmohgphialochobbgifkkdbkin</code>, é o do pacote e fica.</li>
       </ol>
     </div>
   </div>
@@ -756,6 +768,35 @@ bin/install</code></pre>
       <span class="k">Inatividade</span><span>Depois do tempo escolhido em <strong>Configurações › Travar depois de inatividade</strong>.</span>
       <span class="k">À mão</span><span><kbd>Ctrl</kbd> + <kbd>L</kbd> na janela, ou <code>omapasswd lock</code> no terminal.</span>
       <span class="k">Área de transferência</span><span>Uma senha copiada é apagada da área de transferência depois de alguns segundos.</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section id="bandeja">
+  <h2>Ícone na bandeja</h2>
+  <p class="section-intro">O omapasswd fica na bandeja da barra, com um cadeado que mostra se o cofre está travado ou destravado. Ele inicia sozinho quando você entra no Omarchy, e fechar a janela só a esconde.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>Fixar na barra</h3>
+      <p class="subtitle">Um ícone novo fica escondido atrás da seta da bandeja. Para deixá-lo sempre à vista, clique na seta e, na lista, no alfinete ao lado do omapasswd.</p>
+      <p class="subtitle">Um clique no cadeado abre ou esconde a janela. O outro botão abre o menu:</p>
+      <div class="check">
+        <span class="k">Abrir o omapasswd</span><span>Mostra a janela principal.</span>
+        <span class="k">Acesso rápido</span><span>Abre a busca que desce da barra.</span>
+        <span class="k">Travar / Destravar</span><span>Conforme o estado do cofre.</span>
+        <span class="k">Sincronizar agora</span><span>Sincroniza com o servidor sem esperar.</span>
+        <span class="k">Sair</span><span>Fecha o app até você abri-lo de novo ou entrar outra vez no Omarchy. O serviço continua, e a extensão segue funcionando.</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>As duas opções</h3>
+      <p class="subtitle">Em <strong>Configurações › Barra e sessão</strong>:</p>
+      <div class="check">
+        <span class="k">Mostrar ícone na bandeja</span><span>Desligada, o ícone some e fechar a janela volta a encerrar o app.</span>
+        <span class="k">Iniciar com a sessão</span><span>Desligada, o app não abre mais sozinho ao entrar no Omarchy. Vale só para o seu usuário.</span>
+      </div>
+      <p class="subtitle">Sem barra com bandeja, o app iniciado com a sessão espera alguns segundos e sai, sem abrir janela.</p>
     </div>
   </div>
 </section>
@@ -905,7 +946,8 @@ omapasswd run --env-file .env -- ./app</code></pre>
     <pre><code>sudo pacman -Syu</code></pre>
     <div class="check">
       <span class="k">App e serviço</span><span>Reinicie o app depois de atualizar. O serviço reinicia sozinho no próximo uso.</span>
-      <span class="k">Chromium e Brave</span><span>A extensão nova é carregada ao reiniciar o navegador, ou no botão de recarregar em <code>chrome://extensions</code>.</span>
+      <span class="k">Chrome e Chromium</span><span>A extensão nova é instalada ao reiniciar o navegador.</span>
+      <span class="k">Brave</span><span>A extensão carregada à mão é atualizada ao reiniciar o navegador, ou no botão de recarregar em <code>brave://extensions</code>.</span>
       <span class="k">Firefox</span><span>Atualiza a extensão sozinho.</span>
     </div>
   </div>
@@ -924,6 +966,9 @@ omapasswd run --env-file .env -- ./app</code></pre>
         <tr><td>“Convite inválido, expirado ou já usado”</td><td>O convite passou do prazo ou já foi usado.</td><td>Peça um convite novo ao administrador.</td></tr>
         <tr><td>A impressão digital do servidor não confere</td><td>O endereço está errado, ou há algo entre você e o servidor.</td><td>Não continue. Confira o endereço com o administrador.</td></tr>
         <tr><td>Não dá para copiar senhas</td><td>Falta o <code>wl-copy</code>.</td><td><code>sudo pacman -S wl-clipboard</code></td></tr>
+        <tr><td>A extensão aparece duas vezes</td><td>Uma cópia carregada à mão antes do pacote, com o ID antigo.</td><td>Remova a de ID <code>jplaacjndnnlppcdgafkfepeccmhibof</code>; veja <a href="#navegador">Extensão do navegador</a>.</td></tr>
+        <tr><td>A extensão não apareceu no navegador</td><td>O navegador estava aberto durante a instalação, ou o pacote saiu sem ela (build local sem release conferida; o pacman avisou).</td><td>Feche e abra o navegador. Se ainda faltar, instale à mão, como em <a href="#navegador">Extensão do navegador</a>.</td></tr>
+        <tr><td>O ícone não aparece na barra</td><td>Ele está atrás da seta da bandeja, a opção está desligada, ou o app foi fechado com “Sair”.</td><td>Clique na seta da bandeja e fixe-o; confira <strong>Configurações › Barra e sessão</strong>; ou abra o omapasswd pelo menu de apps.</td></tr>
         <tr><td>A extensão diz que não acha o app</td><td>Navegador em Flatpak ou Snap, ou o app não está instalado.</td><td>Use o navegador do pacman e confira <code>omapasswd status</code>.</td></tr>
         <tr><td>A chave de segurança não funciona</td><td>Falta a <code>libfido2</code>.</td><td><code>sudo pacman -S libfido2</code></td></tr>
         <tr><td>O app pede atualização para sincronizar</td><td>O servidor exige uma versão mais nova do app.</td><td><code>sudo pacman -Syu</code></td></tr>

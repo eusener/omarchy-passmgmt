@@ -27,6 +27,9 @@
 #include "fakepicker.h"
 #include "theme.h"
 #include "translator.h"
+#include "tray.h"
+
+#include <QDBusConnection>
 
 namespace {
 
@@ -148,6 +151,14 @@ class GuiTests : public QObject {
     Translator *m_translator = nullptr;
     QQmlApplicationEngine *m_engine = nullptr;
     bool m_quit = false;
+    // With a watcher name, open() also makes a Tray watching it, wired to the
+    // window like main.cpp does; m_startHidden loads it as `--tray` does.
+    QString m_trayWatcher;
+    bool m_startHidden = false;
+    Tray *m_tray = nullptr;
+    struct NoLauncher : QuickLauncher {
+        void startQuick() override {}
+    } m_launcher;
     // Omarchy's current-theme directory: `theme` is a symlink a theme switch replaces.
     QString m_themeDir;
     // hyprctl used by the Theme; a fake one can report blur on.
@@ -198,6 +209,8 @@ class GuiTests : public QObject {
         m_theme = new Theme(m_themeDir.isEmpty() ? m_lang.path() + "/no-theme" : m_themeDir, nullptr, m_hyprctl);
         m_translator = new Translator(m_lang.path() + "/language");
         QCoreApplication::installTranslator(m_translator);
+        if (!m_trayWatcher.isEmpty())
+            m_tray = new Tray(m_backend, &m_launcher, QDBusConnection::sessionBus(), m_trayWatcher);
         m_engine = new QQmlApplicationEngine;
         m_quit = false;
         connect(m_engine, &QQmlEngine::quit, this, [this] { m_quit = true; });
@@ -208,8 +221,16 @@ class GuiTests : public QObject {
         ctx->setContextProperty("quickMode", quick);
         ctx->setContextProperty("promptOnly", promptOnly);
         ctx->setContextProperty("panelMode", panel);
+        ctx->setContextProperty("tray", m_tray);
+        ctx->setContextProperty("startHidden", m_startHidden);
         m_engine->load(QUrl("qrc:/Main.qml"));
         QVERIFY(!m_engine->rootObjects().isEmpty());
+        if (m_tray) {
+            connect(m_tray, &Tray::showWindowRequested, window(), [this] { window()->show(); });
+            m_backend->loadSettings();
+        }
+        if (m_startHidden)
+            return;
         window()->show();
         QVERIFY(QTest::qWaitForWindowExposed(window()));
         window()->requestActivate();
@@ -221,6 +242,8 @@ class GuiTests : public QObject {
         if (m_translator)
             QCoreApplication::removeTranslator(m_translator);
         delete m_engine;
+        delete m_tray;
+        m_tray = nullptr;
         delete m_backend;
         delete m_picker;
         delete m_daemon;
@@ -315,7 +338,118 @@ private slots:
         QDir().mkpath(m_lang.path());
     }
 
-    void cleanup() { close(); }
+    void cleanup() {
+        close();
+        m_trayWatcher.clear();
+        m_startHidden = false;
+    }
+
+    void closingHidesWithTheTrayAndQuitsWithout() {
+        if (!QDBusConnection::sessionBus().isConnected())
+            QSKIP("sem barramento de sessão (bin/test usa dbus-run-session)");
+        const QString name = QStringLiteral("dev.omapasswd.TestGuiWatcher.p%1").arg(QCoreApplication::applicationPid());
+        QDBusConnection watcher = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "gui-watcher");
+        QVERIFY(watcher.registerService(name));
+        m_trayWatcher = name;
+        auto withTray = [](FakeDaemon &d) {
+            unlocked(d);
+            d.results["settings"] = QJsonObject{{"tray", true}};
+        };
+        open(withTray);
+        QTRY_VERIFY(m_tray->active());
+        QVERIFY(window()->property("hidesOnClose").toBool());
+
+        // Ícone ativo: fechar só esconde, e a janela volta como estava.
+        key(Qt::Key_F, Qt::ControlModifier);
+        type("Git");
+        // close() diz se o fechamento foi aceito: recusado, a janela só some.
+        QVERIFY(!window()->close());
+        QTRY_VERIFY(!window()->isVisible());
+        QVERIFY(!m_quit);
+        window()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window()));
+        QCOMPARE(find("search")->property("text").toString(), QString("Git"));
+
+        // Desligar o ícone com a janela escondida: ela aparece antes de o ícone sumir.
+        QVERIFY(!window()->close());
+        QTRY_VERIFY(!window()->isVisible());
+        m_daemon->results["settings.set"] = QJsonObject{{"tray", false}};
+        m_backend->saveSettings(QVariantMap{{"tray", false}});
+        QVERIFY(!m_tray->active());
+        QTRY_VERIFY(window()->isVisible());
+        QVERIFY(!window()->property("hidesOnClose").toBool());
+
+        // Ícone desligado: o fechamento é aceito, e com ele o app encerra.
+        QVERIFY(window()->close());
+
+        m_trayWatcher.clear();
+        watcher.unregisterService(name);
+        QDBusConnection::disconnectFromBus("gui-watcher");
+    }
+
+    // Configurações: o ícone na bandeja vai para o daemon; o início com a sessão,
+    // para o arquivo do usuário em autostart (no modo de teste do Qt, fora do ~/.config).
+    void barAndSessionSwitches() {
+        QFile::remove(Backend::autostartOverridePath());
+        open([](FakeDaemon &d) {
+            unlocked(d);
+            d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}, {"clipboard_clear_secs", 90}, {"tray", true}};
+            d.results["settings.set"] = QJsonObject{{"auto_lock_minutes", 10}, {"clipboard_clear_secs", 90}, {"tray", false}};
+        });
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        auto click = [this](QQuickItem *item) {
+            QTest::mouseClick(window(), Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        };
+        auto *traySwitch = find("traySwitch");
+        auto *autostartSwitch = find("autostartSwitch");
+        QVERIFY(traySwitch && autostartSwitch);
+        QVERIFY(traySwitch->property("checked").toBool());
+        QVERIFY(autostartSwitch->property("checked").toBool());
+        shot("settings-bar-session");
+
+        click(traySwitch);
+        QTRY_VERIFY(m_daemon->called("settings.set"));
+        QCOMPARE(lastParams("settings.set").toObject().value("tray").toBool(), false);
+        QCOMPARE(lastParams("settings.set").toObject().value("auto_lock_minutes").toInt(), 10);
+        QTRY_VERIFY(!traySwitch->property("checked").toBool());
+
+        click(autostartSwitch);
+        QTRY_VERIFY(!m_backend->autostart());
+        QVERIFY(QFile::exists(Backend::autostartOverridePath()));
+        QVERIFY(!autostartSwitch->property("checked").toBool());
+        click(autostartSwitch);
+        QTRY_VERIFY(m_backend->autostart());
+        QVERIFY(!QFile::exists(Backend::autostartOverridePath()));
+    }
+
+    // A extensão com o ID antigo: aviso na hora e o passo para removê-la em Configurações.
+    void legacyExtensionIsReported() {
+        open(unlocked);
+        m_daemon->results["status"] = QJsonObject{{"locked", false}, {"accounts", 1}, {"legacy_extension", true}};
+        m_daemon->notify("legacy_extension");
+        QTRY_VERIFY(visibleText(window()->contentItem()).contains("old copy of the browser extension"));
+        shot("legacy-extension-toast");
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        auto *row = find("legacyExtensionRow");
+        QVERIFY(row && row->isVisible());
+        QVERIFY(visibleText(row).contains("jplaacjndnnlppcdgafkfepeccmhibof"));
+
+        open(unlocked);
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        QTest::qWait(100);
+        QVERIFY(!find("legacyExtensionRow")->isVisible());
+    }
+
+    void trayStartLoadsTheWindowHidden() {
+        m_startHidden = true;
+        open(unlocked);
+        m_startHidden = false;
+        QTest::qWait(100);
+        QVERIFY(!window()->isVisible());
+        QVERIFY(!window()->property("hidesOnClose").toBool());
+    }
 
     void keyboardOnlyNavigationOpensItems() {
         open(unlocked);

@@ -143,6 +143,14 @@ async fn respond(daemon: &Daemon, role: &mut Option<Role>, peer_pid: Option<i32>
         return match serde_json::from_value::<Hello>(request.params) {
             Ok(h) => {
                 *role = Some(h.role);
+                let legacy = h.role == Role::NativeHost
+                    && h.origin.as_deref().is_some_and(omapasswd_proto::ipc::is_legacy_extension_origin);
+                if legacy && !daemon.legacy_extension.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    tracing::info!("extensão com o ID antigo conectada");
+                    let _ = daemon
+                        .events
+                        .send(super::session::Event { method: "legacy_extension".into(), params: json!(null) });
+                }
                 Response::ok(request.id, json!({ "role": h.role, "version": env!("CARGO_PKG_VERSION") }))
             }
             Err(e) => Response::err(request.id, codes::INVALID_PARAMS, format!("hello inválido: {e}")),

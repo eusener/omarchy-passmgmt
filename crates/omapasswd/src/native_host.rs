@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use omapasswd_proto::ipc::{Role, codes};
+use omapasswd_proto::ipc::{Hello, Role, codes};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
@@ -45,8 +45,22 @@ async fn write_message<W: AsyncWrite + Unpin>(output: &Mutex<W>, value: &Value) 
     out.flush().await
 }
 
-async fn answer(socket: &Path, id: Value, method: &str, params: Value) -> Value {
-    let result = match Client::connect(socket, Role::NativeHost, "native-host").await {
+/// O `hello` do native host, com a origem da extensão quando o navegador a deu.
+fn hello(origin: &Option<String>) -> Hello {
+    Hello { role: Role::NativeHost, client: "native-host".into(), origin: origin.clone() }
+}
+
+/// A origem que o navegador passa ao host: o Chromium dá `chrome-extension://<id>/`;
+/// o Firefox dá o caminho do manifest e depois o ID da extensão.
+pub fn origin_from_args(args: &[String]) -> Option<String> {
+    args.iter()
+        .find(|a| a.starts_with("chrome-extension://"))
+        .or_else(|| args.iter().rev().find(|a| a.contains('@') && !a.contains('/')))
+        .cloned()
+}
+
+async fn answer(socket: &Path, origin: &Option<String>, id: Value, method: &str, params: Value) -> Value {
+    let result = match Client::connect_hello(socket, hello(origin)).await {
         Ok(mut c) => c.call(method, params).await,
         Err(e) => Err(e),
     };
@@ -65,9 +79,9 @@ async fn answer(socket: &Path, id: Value, method: &str, params: Value) -> Value 
 /// aberta), uma conexão ociosa com o daemon diz que a extensão está
 /// conectada. Os pedidos usam conexões próprias e curtas, que sozinhas só
 /// contariam durante um pedido. Se o daemon reiniciar, reconecta.
-async fn presence(socket: Arc<PathBuf>) {
+async fn presence(socket: Arc<PathBuf>, origin: Arc<Option<String>>) {
     loop {
-        if let Ok(mut c) = Client::connect(&socket, Role::NativeHost, "native-host").await {
+        if let Ok(mut c) = Client::connect_hello(&socket, hello(&origin)).await {
             c.closed().await;
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -75,15 +89,16 @@ async fn presence(socket: Arc<PathBuf>) {
 }
 
 /// Repassa mensagens até a entrada fechar (o navegador fecha a porta).
-pub async fn relay<R, W>(mut input: R, output: W, socket: PathBuf) -> std::io::Result<()>
+pub async fn relay<R, W>(mut input: R, output: W, socket: PathBuf, origin: Option<String>) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let output = Arc::new(Mutex::new(output));
     let socket = Arc::new(socket);
+    let origin = Arc::new(origin);
     let mut tasks = tokio::task::JoinSet::new();
-    let present = tokio::spawn(presence(socket.clone()));
+    let present = tokio::spawn(presence(socket.clone(), origin.clone()));
     let _stop = AbortOnDrop(present);
     while let Some(msg) = read_message(&mut input).await? {
         let id = msg.get("id").cloned().unwrap_or(Value::Null);
@@ -93,9 +108,9 @@ where
             continue;
         };
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
-        let (output, socket) = (output.clone(), socket.clone());
+        let (output, socket, origin) = (output.clone(), socket.clone(), origin.clone());
         tasks.spawn(async move {
-            let reply = answer(&socket, id, &method, params).await;
+            let reply = answer(&socket, &origin, id, &method, params).await;
             let _ = write_message(&output, &reply).await;
         });
     }
@@ -111,8 +126,8 @@ impl Drop for AbortOnDrop {
     }
 }
 
-pub async fn run() -> std::process::ExitCode {
-    match relay(tokio::io::stdin(), tokio::io::stdout(), crate::paths::daemon_socket()).await {
+pub async fn run(args: &[String]) -> std::process::ExitCode {
+    match relay(tokio::io::stdin(), tokio::io::stdout(), crate::paths::daemon_socket(), origin_from_args(args)).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(%e, "native messaging");

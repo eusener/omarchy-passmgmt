@@ -13,9 +13,15 @@ pub struct Port {
 impl Port {
     #[allow(dead_code)]
     pub fn open(socket: std::path::PathBuf) -> Port {
+        Self::open_from(socket, None)
+    }
+
+    /// Como o navegador abriria a porta, com a origem da extensão.
+    #[allow(dead_code)]
+    pub fn open_from(socket: std::path::PathBuf, origin: Option<&str>) -> Port {
         let (to_host, host_in) = tokio::io::duplex(1 << 20);
         let (host_out, from_host) = tokio::io::duplex(1 << 20);
-        tokio::spawn(omapasswd::native_host::relay(host_in, host_out, socket));
+        tokio::spawn(omapasswd::native_host::relay(host_in, host_out, socket, origin.map(str::to_owned)));
         Port { to_host, from_host, next: 1 }
     }
 

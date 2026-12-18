@@ -74,7 +74,11 @@ Abra o **Omapasswd** pelo lançador (`Super + Espaço`), escolha "Criar conta", 
 
 ### 4. Extensão do navegador
 
-No Chromium, Chrome ou Brave, carregue `/usr/share/omapasswd/extension/chromium` em `chrome://extensions` (modo do desenvolvedor › Carregar sem compactação). Detalhes e Firefox em [Extensão de navegador › Instalar](#instalar).
+O pacote instala a extensão no Chrome, no Chromium e no Firefox: feche e abra o navegador. No Brave, carregue `/usr/share/omapasswd/extension/chromium` em `brave://extensions` (modo do desenvolvedor › Carregar sem compactação). Detalhes em [Extensão de navegador › Instalar](#instalar).
+
+### 5. Bandeja e início com a sessão
+
+O app inicia sozinho na bandeja da barra ao entrar no Omarchy, com um cadeado que mostra se o cofre está travado. Um ícone novo fica atrás da seta da bandeja: clique na seta e no alfinete ao lado do omapasswd para fixá-lo. O clique abre ou esconde a janela; o menu tem Abrir, Acesso rápido, Travar/Destravar, Sincronizar agora e Sair (que fecha o app até a próxima abertura ou sessão). Com o ícone ligado, fechar a janela só a esconde. Em Configurações › Barra e sessão, "Mostrar ícone na bandeja" e "Iniciar com a sessão" desligam cada coisa; a segunda vale só para o seu usuário (grava um `~/.config/autostart/omapasswd.desktop` com `Hidden=true`).
 
 ## Estrutura
 
@@ -257,15 +261,25 @@ Quando um site pede para criar uma passkey, a extensão pergunta, na própria ab
 
 ### Instalar
 
-O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox e copia a extensão para `/usr/share/omapasswd/extension/`.
+O pacote `omapasswd` instala o host nativo para Chromium, Chrome, Brave e Firefox, copia a extensão para `/usr/share/omapasswd/extension/` e a instala nos navegadores:
 
-**Chromium, Chrome e Brave:** abra `chrome://extensions` (ou `brave://extensions`), ligue o "Modo do desenvolvedor", clique em "Carregar sem compactação" e escolha `/usr/share/omapasswd/extension/chromium`. O id fica sempre `jplaacjndnnlppcdgafkfepeccmhibof`, o que o host nativo aceita. O navegador avisa sobre extensões em modo desenvolvedor a cada início; é o preço de não depender da Chrome Web Store.
+| Navegador | Como |
+|-----------|------|
+| Chrome e Chromium | `.crx` assinado em `/usr/share/omapasswd/extension/omapasswd.crx`, apontado por um `<id>.json` (`external_crx`, `external_version`) em `/usr/share/google-chrome/extensions/`, `/opt/google/chrome/extensions/` e `/usr/share/chromium/extensions/`. O navegador instala em todos os perfis ao abrir, atualiza quando o `external_version` sobe e remove quando o arquivo some. Verificado no Chrome e no Chromium 159. |
+| Firefox | `.xpi` assinado no AMO em `/usr/lib/firefox/browser/extensions/extension@omapasswd.dev.xpi` (escopo da aplicação). Ainda não verificado num Firefox real; se não aparecer, instale o `.xpi` da página de releases (Complementos › engrenagem › Instalar de arquivo). |
+| Brave e outros | À mão: `brave://extensions` › Modo do desenvolvedor › Carregar sem compactação › `/usr/share/omapasswd/extension/chromium`. |
 
-**Firefox:** o Firefox só instala extensões assinadas. Instale o `.xpi` assinado da página de releases (Complementos › engrenagem › Instalar de arquivo). Para testar sem assinatura, use `about:debugging` › Este Firefox › Carregar extensão temporária e escolha `/usr/share/omapasswd/extension/firefox/manifest.json` (ela some ao fechar o navegador).
+O ID no Chromium é `cjlgafjmohgphialochobbgifkkdbkin`, fixado pela chave em `CHROMIUM_KEY` (`extension/src/manifest.ts`). A chave privada só existe no segredo `CHROMIUM_CRX_KEY` do repositório e numa cópia fora dele; o `extension/scripts/pack-crx.mjs` recusa qualquer outra. O host nativo ainda aceita o ID antigo, `jplaacjndnnlppcdgafkfepeccmhibof`, da extensão carregada à mão: o app avisa quando ela se conecta, para que seja removida em `chrome://extensions`.
+
+**Build local:** sem a chave do `.crx` e sem o `.xpi` assinado, o `pkgbuild/extension-files` baixa os dois da última release e só os usa se o `SHA256SUMS` dela estiver assinado pela chave das releases (`1D94BD5B20DDB3DC57B83E84D3A46EFF3C0440FB`) e o hash conferir. Senão, o pacote sai sem a extensão daquele navegador, e o makepkg e o pacman avisam. `tests/extension-files.sh` cobre esses casos com chaves de teste.
+
+**Firefox sem assinatura:** para testar, use `about:debugging` › Este Firefox › Carregar extensão temporária e escolha `/usr/share/omapasswd/extension/firefox/manifest.json` (ela some ao fechar o navegador).
 
 ### Atualizar
 
-**Chromium e Brave:** atualizar o pacote atualiza os arquivos em `/usr/share/omapasswd/extension/chromium`; o navegador carrega a versão nova ao reiniciar (ou no botão de recarregar em `chrome://extensions`).
+**Chrome e Chromium:** atualizar o pacote troca o `.crx` e sobe o `external_version`; o navegador instala a versão nova ao reiniciar.
+
+**Brave (carregada à mão):** atualizar o pacote atualiza os arquivos em `/usr/share/omapasswd/extension/chromium`; o navegador carrega a versão nova ao reiniciar (ou no botão de recarregar em `brave://extensions`).
 
 **Firefox:** o manifest aponta `update_url` para o `updates.json` da última release do GitHub, e o Firefox procura versões novas sozinho. O `.xpi` assinado e o `updates.json` saem do workflow de release (veja [Publicar uma versão](#publicar-uma-versão)).
 
@@ -304,11 +318,14 @@ O workflow `.github/workflows/release.yml` monta a release da tag `vX.Y.Z` num A
 
 - o pacote `omapasswd-X.Y.Z-1-x86_64.pkg.tar.zst` e o banco do repositório pacman `omapasswd` (`omapasswd.db`, `omapasswd.files`), tudo assinado com GPG, mais a chave pública `omapasswd-keyring.asc`;
 - o `.xpi` do Firefox assinado no AMO (canal unlisted) e o `updates.json` que aponta para ele;
-- o `SHA256SUMS` de todos os arquivos.
+- o `.crx` do Chromium, assinado com a chave da extensão (o mesmo que vai no pacote);
+- o `SHA256SUMS` de todos os arquivos e a assinatura GPG dele, `SHA256SUMS.sig`, que o build local confere antes de usar o `.crx` e o `.xpi`.
 
-Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER` e `AMO_JWT_SECRET`. Sem eles, o build sai sem assinatura e sem `.xpi`, só para conferir.
+O `.xpi` é assinado antes de o pacote ser montado, para que o pacote instale a extensão desta mesma versão.
 
-Para testar o build sem o GitHub, num Arch como usuário comum: `bin/release-build /tmp/release` (com `GPGKEY=<id>` para assinar).
+Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` e `CHROMIUM_CRX_KEY` (a chave privada da extensão, em PEM). Sem eles, o build sai sem assinatura, sem `.xpi` e sem `.crx`, só para conferir.
+
+Para testar o build sem o GitHub, num Arch como usuário comum: `bin/release-build /tmp/release` (com `GPGKEY=<id>` para assinar, `OMAPASSWD_CRX_KEY=<pem>` para o `.crx` e `OMAPASSWD_SIGNED_XPI=<xpi>` para o `.xpi`).
 
 Depois de publicada, uma máquina instala pelo repositório assim:
 

@@ -1,14 +1,30 @@
+# O pacote pode sair sem a extensão de um navegador (build local sem release
+# conferida): diz qual, e onde está a cópia para instalar à mão.
+_extension_notes() {
+    if [ ! -e /usr/share/omapasswd/extension/omapasswd.crx ]; then
+        echo ":: A extensão não foi instalada no Chrome e no Chromium por este pacote."
+        echo "   Para carregar à mão: /usr/share/omapasswd/extension/chromium"
+    fi
+    if [ ! -e /usr/lib/firefox/browser/extensions/extension@omapasswd.dev.xpi ]; then
+        echo ":: A extensão não foi instalada no Firefox por este pacote (sem .xpi assinado)."
+    fi
+    echo ":: Reabra o navegador para ele encontrar a extensão."
+}
+
 post_install() {
     # O serviço local sobe por ativação de socket na sessão de cada usuário.
     systemctl --global enable omapasswd.socket >/dev/null 2>&1
     echo ":: Para começar a usar agora, nesta sessão:"
     echo "   systemctl --user start omapasswd.socket"
+    echo ":: Na próxima sessão, o omapasswd inicia na bandeja da barra."
+    _extension_notes
 }
 
 post_upgrade() {
     systemctl --global enable omapasswd.socket >/dev/null 2>&1
     echo ":: Reinicie o serviço para usar a versão nova:"
     echo "   systemctl --user restart omapasswd.service"
+    _extension_notes
 }
 
 pre_remove() {

@@ -3,5 +3,8 @@
   "description": "omapasswd",
   "path": "/usr/lib/omapasswd/native-host",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://jplaacjndnnlppcdgafkfepeccmhibof/"]
+  "allowed_origins": [
+    "chrome-extension://cjlgafjmohgphialochobbgifkkdbkin/",
+    "chrome-extension://jplaacjndnnlppcdgafkfepeccmhibof/"
+  ]
 }

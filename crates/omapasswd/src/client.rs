@@ -27,10 +27,15 @@ pub enum ClientError {
 
 impl Client {
     pub async fn connect(socket: &Path, role: Role, name: &str) -> Result<Self, ClientError> {
+        Self::connect_hello(socket, Hello { role, client: name.into(), origin: None }).await
+    }
+
+    /// Conecta com um `hello` completo (o native host manda a origem da extensão).
+    pub async fn connect_hello(socket: &Path, hello: Hello) -> Result<Self, ClientError> {
         let stream = UnixStream::connect(socket).await?;
         let (read, write) = stream.into_split();
         let mut c = Self { lines: BufReader::new(read).lines(), write, next_id: 1 };
-        c.call("hello", serde_json::to_value(Hello { role, client: name.into() }).expect("serializa")).await?;
+        c.call("hello", serde_json::to_value(hello).expect("serializa")).await?;
         Ok(c)
     }
 

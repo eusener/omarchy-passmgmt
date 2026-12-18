@@ -41,6 +41,18 @@ Flickable {
             }
         }
 
+        SectionTitle { text: qsTr("Bar and session") }
+        SettingRow {
+            title: qsTr("Show icon in the tray")
+            detail: qsTr("The icon in the Omarchy bar shows whether the vault is locked. With it on, closing the window keeps omapasswd running.")
+            control: GSwitch { objectName: "traySwitch"; checked: root.s.tray !== false; onToggled: root.set("tray", checked) }
+        }
+        SettingRow {
+            title: qsTr("Start with the session")
+            detail: qsTr("omapasswd starts in the background, in the tray, when you log in to Omarchy.")
+            control: GSwitch { objectName: "autostartSwitch"; checked: backend.autostart; onToggled: backend.autostart = checked }
+        }
+
         SectionTitle { text: qsTr("Security") }
         SettingRow {
             title: qsTr("Lock after inactivity")
@@ -182,6 +194,12 @@ Flickable {
             ok: backend.extensionConnected
             text: ok ? qsTr("Browser extension connected.")
                      : qsTr("Browser extension not connected. Install it in Chromium or Firefox and keep omapasswd running.")
+        }
+        StatusRow {
+            objectName: "legacyExtensionRow"
+            visible: backend.legacyExtension
+            ok: false
+            text: qsTr("An old copy of the browser extension, loaded by hand, is still connected. In chrome://extensions, remove the omapasswd with the ID jplaacjndnnlppcdgafkfepeccmhibof; the one installed with the package stays.")
         }
         StatusRow {
             ok: backend.wayland
