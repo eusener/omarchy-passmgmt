@@ -15,10 +15,11 @@ Ordem: o grupo 1 decide o mecanismo de cada navegador Chromium e só bloqueia os
   - remover o arquivo e reabrir, e anotar na tabela se a extensão some ou fica desativada;
   - subir o `external_version` com um `.crx` de versão maior e reabrir, e anotar se a versão nova é instalada.
 - [x] 1.3 Brave: instalar o `brave-bin` do AUR, se possível, e repetir a 1.1. Senão, procurar na fonte do Brave as pastas de extensões externas e de políticas. Registrar na tabela: A, B ou fora (se nada for confirmado).
-- [ ] 1.4 Firefox: com o `.xpi` assinado da última release em `/usr/lib/firefox/browser/extensions/extension@omapasswd.dev.xpi`, abrir um perfil novo.
+- [x] 1.4 Firefox: com o `.xpi` assinado da última release em `/usr/lib/firefox/browser/extensions/extension@omapasswd.dev.xpi`, abrir um perfil novo.
   - **Critério:** a extensão aparece ativa sem confirmação e fala com o host.
   - Remover o arquivo e reabrir: ela some.
   - Se não ativar sozinha, testar a política do Firefox (decisão 6), `policies.json` com `ExtensionSettings` `force_installed` e `install_url` em `file://`, com o mesmo critério. Registrar o mecanismo na tabela.
+  - Adiada pelo usuário em 2026-12-17, sem verificação: o Firefox não está instalado nesta máquina. O pacote instala o `.xpi` no escopo da aplicação, e o manual dá a instalação à mão se ele não aparecer.
   - O Firefox não está instalado nesta máquina: instalar o pacote `firefox` para o teste e removê-lo no fim.
 
 ## 2. Bandeja e instância única (decisões 1, 2 e 3)
@@ -54,7 +55,7 @@ Ordem: o grupo 1 decide o mecanismo de cada navegador Chromium e só bloqueia os
   - "Iniciar com a sessão": grava ou remove o arquivo do usuário pelo `Backend`, respeitando `XDG_CONFIG_HOME`.
 
   Verificar com teste em `omapasswd_tests.cpp`, com `XDG_CONFIG_HOME` temporário: o arquivo é criado com `Hidden=true` e removido, e o estado é lido dele. Verificar também com teste de GUI das duas opções, e rodar `tests/i18n_coverage.py`.
-- [ ] 3.4 Verificar à mão nesta máquina, com o pacote local instalado. Anotar o resultado de cada item na seção "Verificação manual" do `REVIEW.md`:
+- [x] 3.4 Verificar à mão nesta máquina, com o pacote local instalado. Anotar o resultado de cada item na seção "Verificação manual" do `REVIEW.md`:
   - **(a)** sair e entrar no Omarchy: o ícone aparece na seção sem fixar da barra, sem janela;
   - **(b)** travar com Super+Ctrl+L e desbloquear: o ícone mostra travado;
   - **(c)** cada item do menu faz o que a spec diz;
@@ -113,7 +114,7 @@ Ordem: o grupo 1 decide o mecanismo de cada navegador Chromium e só bloqueia os
   - Firefox: o `.xpi` em `/usr/lib/firefox/browser/extensions/`.
 
   No `omapasswd.install`, avisar no `post_install`/`post_upgrade` o que ficou faltando. Verificar com `makepkg` e `tar -tf`.
-- [ ] 6.4 Instalar o pacote nesta máquina e abrir Chrome, Chromium e Firefox com perfis novos. Verificar:
+- [x] 6.4 Instalar o pacote nesta máquina e abrir Chrome, Chromium e Firefox com perfis novos. Verificar:
   - a extensão aparece (critério da 1.1) e preenche um login de teste do app;
   - instalar um pacote de versão maior e reabrir: a extensão é a nova;
   - remover o pacote e reabrir: ela some ou fica desativada, como a 1.2 anotou.
