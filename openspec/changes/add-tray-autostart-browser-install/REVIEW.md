@@ -97,3 +97,15 @@ change: add-tray-autostart-browser-install
 ## Verificação manual
 
 Preenchida na implementação (tarefas 3.4 e 6.4).
+
+## Verificação manual
+
+### 6.4 · Pacote nesta máquina (2026-12-17)
+
+- Pacote local 0.7.2 (com a extensão) instalado com `pacman -U`: Chrome 159 e Chromium 159 instalam a extensão `cjlgafjmohgphialochobbgifkkdbkin` num perfil novo, sem clique, e ela fala com o host nativo.
+- Atualização: o pacote 0.8.0 da release publicada (assinatura conferida contra `1D94BD5B…0440FB`) substituiu o 0.7.2. Perfil novo no Chrome e no Chromium: extensão 0.8.0, host nativo 0.8.0. A troca de versão num perfil existente e a remoção foram verificadas antes num namespace com as pastas de extensões externas trocadas (tabela no `design.md`).
+- Pendente: preencher um login de teste com o cofre do usuário; remover o pacote e reabrir os navegadores (precisa de sudo); Firefox (tarefa 1.4, adiada).
+
+### 3.4 · Sessão real
+
+- Pendente: precisa sair e entrar no Omarchy.

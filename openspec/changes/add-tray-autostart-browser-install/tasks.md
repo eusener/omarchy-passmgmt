@@ -133,7 +133,7 @@ Ordem: o grupo 1 decide o mecanismo de cada navegador Chromium e só bloqueia os
 
 ## 8. Verificação integrada
 
-- [ ] 8.1 Rodar `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm test` e `npm run build` em `extension/`, e `desktop/bin/test`. Tudo passa.
+- [x] 8.1 Rodar `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm test` e `npm run build` em `extension/`, e `desktop/bin/test`. Tudo passa.
 - [x] 8.2 Validar a change com `openspec validate add-tray-autostart-browser-install --strict`.
 
 ## Workflow follow-up
