@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1158,8 +1159,10 @@ void Backend::pickImportFile() {
 
 void Backend::previewImport(const QString &path, const QVariant &mapping, const QString &vaultId) {
     QJsonObject p{{"path", path}, {"vault", vaultId.isEmpty() ? writableVault() : vaultId}};
-    if (mapping.isValid() && !mapping.isNull())
-        p.insert("mapping", QJsonValue::fromVariant(mapping));
+    // Um array vindo do QML chega como QJSValue, que o fromVariant vira null.
+    const QVariant m = mapping.metaType() == QMetaType::fromType<QJSValue>() ? mapping.value<QJSValue>().toVariant() : mapping;
+    if (m.isValid() && !m.isNull())
+        p.insert("mapping", QJsonValue::fromVariant(m));
     setBusy(true);
     m_daemon->call("import.preview", p, [this, path](const QJsonValue &r, const QString &error, int) {
         setBusy(false);
