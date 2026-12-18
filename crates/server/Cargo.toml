@@ -14,8 +14,8 @@ futures-util = "0.3.34"
 getrandom = "0.4.3"
 hex = "0.4.3"
 hmac = "0.13.0"
-omapasswd-core = { version = "0.8.0", path = "../core" }
-omapasswd-proto = { version = "0.8.0", path = "../proto" }
+omapasswd-core = { version = "0.8.1", path = "../core" }
+omapasswd-proto = { version = "0.8.1", path = "../proto" }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-webpki = { version = "0.103.16", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -33,7 +33,7 @@ webauthn-rs = { version = "0.6.2", features = ["danger-allow-state-serialisation
 x509-parser = "0.18.1"
 
 [dev-dependencies]
-omapasswd-core = { version = "0.8.0", path = "../core", features = ["soft-authenticator"] }
+omapasswd-core = { version = "0.8.1", path = "../core", features = ["soft-authenticator"] }
 rcgen = "0.14.10"
 reqwest = { version = "0.13.5", features = ["json"] }
 secrecy = "0.10.3"
