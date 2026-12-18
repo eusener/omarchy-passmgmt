@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só no build de depuração: sonda da tarefa 1.4 (área de transferência em segundo plano). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".probe.ClipboardProbeActivity"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -1,0 +1,3 @@
+[bindings.kotlin]
+package_name = "app.omapasswd.ffi"
+cdylib_name = "omapasswd_ffi"

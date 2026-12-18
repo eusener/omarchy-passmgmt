@@ -6,6 +6,7 @@ members = [
     "crates/omapasswd",
     "crates/server",
     "crates/wifi-helper",
+    "crates/ffi",
 ]
 
 [workspace.package]

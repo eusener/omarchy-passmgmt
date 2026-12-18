@@ -1,0 +1,29 @@
+[package]
+name = "omapasswd-ffi"
+description = "Fachada do omapasswd-core para os apps móveis, exposta por UniFFI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# cdylib: a biblioteca que o app Android carrega; lib: os testes e o bindgen.
+crate-type = ["cdylib", "lib"]
+name = "omapasswd_ffi"
+
+[[bin]]
+# Gera os bindings Kotlin a partir da biblioteca compilada (modo biblioteca).
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+omapasswd-core = { workspace = true }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros"] }
+uniffi = { version = "0.33.0", features = ["tokio"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

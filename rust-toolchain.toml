@@ -2,3 +2,5 @@
 channel = "1.99.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
+# Alvos do app Android (mobile/android), compilados com cargo-ndk.
+targets = ["aarch64-linux-android", "x86_64-linux-android"]

@@ -18,6 +18,15 @@ Makefile
 /pkgbuild/src/
 /pkgbuild/pkg/
 *.pkg.tar.zst
+# Android
+/mobile/android/.gradle/
+/mobile/android/build/
+/mobile/android/app/build/
+/mobile/android/local.properties
+/mobile/android/.kotlin/
+# Nunca versionar chaves de assinatura
+*.jks
+*.keystore
 # Local
 .env
 *.opwbackup
