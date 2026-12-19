@@ -3,6 +3,7 @@ import java.io.File
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 // A versão do app vem do arquivo VERSION do repositório (D13 do design):
@@ -54,6 +55,13 @@ android {
             jniLibs.directories.add(layout.buildDirectory.dir("rust/jniLibs").get().asFile.path)
             kotlin.directories.add(layout.buildDirectory.dir("generated/uniffi").get().asFile.path)
         }
+        // O FakeVaultClient serve aos testes na JVM e aos do emulador (D15).
+        getByName("test") { kotlin.directories.add("src/sharedTest/java") }
+        getByName("androidTest") { kotlin.directories.add("src/sharedTest/java") }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -116,6 +124,7 @@ tasks.named("preBuild") { dependsOn(cargoNdkBuild, uniffiBindings) }
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.navigation.suite)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
@@ -130,9 +139,24 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.androidx.test.core)
+}
+
+// As capturas de tela ficam versionadas ao lado dos testes (D15).
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }

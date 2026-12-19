@@ -30,10 +30,10 @@ Cada tarefa move uma parte e faz o daemon chamar a função movida no mesmo comm
 
 ## 4. Base do app Android
 
-- [ ] 4.1 Criar a interface `VaultClient`, implementada pelo FFI real e por um `FakeVaultClient` em memória com relógio injetável (D15), e o `AppContainer`; verificação: testes unitários do `FakeVaultClient` cobrindo os mesmos métodos do FFI.
-- [ ] 4.2 Montar o tema (Material 3 com cores dinâmicas e a paleta dos mockups como fallback, claro e escuro, Roboto Flex e Roboto Mono), a navegação (Cofre, Gerador, Segurança e Ajustes, com `NavigationSuiteScaffold`) e os testes de captura com Roborazzi (D15); verificação: testes de UI que trocam de aba e uma captura em claro e escuro.
-- [ ] 4.3 Implementar o `SecretStore` com uma chave AES-GCM do Keystore (`setUnlockedDeviceRequired`), a exigência de bloqueio de tela, o tratamento da selagem ilegível (D3), `FLAG_SECURE` nas telas com dados do cofre e as regras vazias de extração de dados; verificação: testes instrumentados que selam e abrem um blob e conferem `FLAG_SECURE` na janela com o cofre destravado, e testes de UI com o falso para "Aparelho sem bloqueio de tela" e "Bloqueio de tela removido".
-- [ ] 4.4 Criar `values/strings.xml` (inglês) e `values-pt-rBR/strings.xml`, o `locales_config.xml`, a troca de idioma só do app e a tradução dos códigos de erro do FFI; verificação: teste unitário que compara chaves e marcadores entre as duas línguas, e teste de UI que troca o idioma.
+- [x] 4.1 Criar a interface `VaultClient`, implementada pelo FFI real e por um `FakeVaultClient` em memória com relógio injetável (D15), e o `AppContainer`; verificação: testes unitários do `FakeVaultClient` cobrindo os mesmos métodos do FFI.
+- [x] 4.2 Montar o tema (Material 3 com cores dinâmicas e a paleta dos mockups como fallback, claro e escuro, Roboto Flex e Roboto Mono), a navegação (Cofre, Gerador, Segurança e Ajustes, com `NavigationSuiteScaffold`) e os testes de captura com Roborazzi (D15); verificação: testes de UI que trocam de aba e uma captura em claro e escuro.
+- [x] 4.3 Implementar o `SecretStore` com uma chave AES-GCM do Keystore (`setUnlockedDeviceRequired`), a exigência de bloqueio de tela, o tratamento da selagem ilegível (D3), `FLAG_SECURE` nas telas com dados do cofre e as regras vazias de extração de dados; verificação: testes instrumentados que selam e abrem um blob e conferem `FLAG_SECURE` na janela com o cofre destravado, e testes de UI com o falso para "Aparelho sem bloqueio de tela" e "Bloqueio de tela removido".
+- [x] 4.4 Criar `values/strings.xml` (inglês) e `values-pt-rBR/strings.xml`, o `locales_config.xml`, a troca de idioma só do app e a tradução dos códigos de erro do FFI; verificação: teste unitário que compara chaves e marcadores entre as duas línguas, e teste de UI que troca o idioma.
 
 ## 5. Entrar e destravar
 

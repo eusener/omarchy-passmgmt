@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navegação -->
+    <string name="nav_vault">Cofre</string>
+    <string name="nav_generator">Gerador</string>
+    <string name="nav_security">Segurança</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Entrada e trava -->
+    <string name="gate_enter">Entrar</string>
+    <string name="gate_unlock">Destravar</string>
+
+    <!-- Bloqueio de tela -->
+    <string name="no_lock_title">Defina um bloqueio de tela</string>
+    <string name="no_lock_body">O omapasswd protege a Secret Key guardada neste celular com o bloqueio de tela. Defina um PIN, padrão ou senha nas configurações do Android para continuar.</string>
+    <string name="no_lock_open_settings">Abrir configurações</string>
+    <string name="lock_removed_title">A Secret Key guardada deixou de ser legível</string>
+    <string name="lock_removed_body">O bloqueio de tela foi removido ou trocado, e o Android descartou a proteção da Secret Key. Entre de novo com o QR do desktop ou com o Emergency Kit. Se for a mesma conta, os itens já guardados neste celular são aproveitados; se for outra conta, a cópia antiga é apagada antes.</string>
+    <string name="lock_removed_enter">Entrar de novo</string>
+
+    <!-- Ajustes -->
+    <string name="settings_language">Idioma</string>
+    <string name="language_system">Padrão do sistema</string>
+
+    <!-- Erros do FFI -->
+    <string name="error_bad_credentials">E-mail, senha ou Secret Key incorretos.</string>
+    <string name="error_too_soon">Muitas tentativas. Tente de novo em %1$d s.</string>
+    <string name="error_needs_confirmation">Confira a impressão digital do servidor antes de continuar: %1$s</string>
+    <string name="error_fingerprint_mismatch">A impressão digital do servidor não confere. Não continue: alguém pode estar interceptando a conexão.</string>
+    <string name="error_secret_key_format">Isto não parece uma Secret Key. Confira no Emergency Kit.</string>
+    <string name="error_weak_kdf">O servidor pediu uma proteção de senha fraca. Atualize o omapasswd no desktop e no servidor.</string>
+    <string name="error_invite_rejected">O convite é inválido ou já foi usado.</string>
+    <string name="error_email_taken">Já existe uma conta com este e-mail.</string>
+    <string name="error_second_factor_required">Esta conta exige uma chave de segurança, que o celular ainda não aceita. Entre pelo QR do desktop.</string>
+    <string name="error_unavailable">Não foi possível falar com o servidor. Confira a conexão e tente de novo.</string>
+    <string name="error_server">O servidor respondeu com um erro (%1$d).</string>
+    <string name="error_no_account">Não há conta neste celular.</string>
+    <string name="error_device_unreadable">A Secret Key guardada deixou de ser legível. Entre de novo.</string>
+    <string name="error_locked">O cofre está travado.</string>
+    <string name="error_password_required">Digite a senha mestra.</string>
+    <string name="error_not_found">Não encontrado. Talvez tenha sido apagado em outro aparelho.</string>
+    <string name="error_invalid">Dados inválidos.</string>
+    <string name="error_read_only">Este cofre é só de leitura para você.</string>
+    <string name="error_needs_passphrase">Esta chave é protegida por uma frase.</string>
+    <string name="error_wrong_passphrase">Frase incorreta.</string>
+    <string name="error_key_changed">A chave desta pessoa mudou. Confira a nova impressão digital antes de continuar.</string>
+    <string name="error_sync">O sync falhou. Suas mudanças estão guardadas neste celular e serão enviadas depois.</string>
+    <string name="error_store">O celular não conseguiu proteger os dados com o bloqueio de tela.</string>
+    <string name="error_internal">Algo deu errado. Tente de novo.</string>
+</resources>

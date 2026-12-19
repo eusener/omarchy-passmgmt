@@ -1,5 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Inglês, o idioma de reserva (D11). As mesmas chaves estão em values-pt-rBR. -->
 <resources>
     <string name="app_name" translatable="false">omapasswd</string>
-    <string name="core_version">Core %1$s</string>
+
+    <!-- Navegação -->
+    <string name="nav_vault">Vault</string>
+    <string name="nav_generator">Generator</string>
+    <string name="nav_security">Security</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Entrada e trava (as telas completas chegam no grupo 5) -->
+    <string name="gate_enter">Sign in</string>
+    <string name="gate_unlock">Unlock</string>
+
+    <!-- Bloqueio de tela (D3) -->
+    <string name="no_lock_title">Set a screen lock</string>
+    <string name="no_lock_body">omapasswd keeps the Secret Key on this phone protected by the screen lock. Set a PIN, pattern or password in Android settings to continue.</string>
+    <string name="no_lock_open_settings">Open settings</string>
+    <string name="lock_removed_title">The saved Secret Key can no longer be read</string>
+    <string name="lock_removed_body">The screen lock was removed or changed, so Android discarded the protection of the Secret Key. Sign in again with the QR code from the desktop or with the Emergency Kit. If it is the same account, the items already on this phone are kept; if it is another account, the old copy is deleted first.</string>
+    <string name="lock_removed_enter">Sign in again</string>
+
+    <!-- Ajustes -->
+    <string name="settings_language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_pt_br" translatable="false">Português (Brasil)</string>
+    <string name="language_en" translatable="false">English</string>
+
+    <!-- Erros do FFI (FfiException), traduzidos aqui (D11) -->
+    <string name="error_bad_credentials">Wrong email, password or Secret Key.</string>
+    <string name="error_too_soon">Too many attempts. Try again in %1$d s.</string>
+    <string name="error_needs_confirmation">Confirm the server fingerprint before continuing: %1$s</string>
+    <string name="error_fingerprint_mismatch">The server fingerprint does not match. Do not continue: someone may be intercepting the connection.</string>
+    <string name="error_secret_key_format">This does not look like a Secret Key. Check it on the Emergency Kit.</string>
+    <string name="error_weak_kdf">The server asked for weak password protection. Update omapasswd on the desktop and the server.</string>
+    <string name="error_invite_rejected">The invite is invalid or has already been used.</string>
+    <string name="error_email_taken">There is already an account with this email.</string>
+    <string name="error_second_factor_required">This account requires a security key, which the phone does not support yet. Sign in with the QR code from the desktop.</string>
+    <string name="error_unavailable">Could not reach the server. Check the connection and try again.</string>
+    <string name="error_server">The server returned an error (%1$d).</string>
+    <string name="error_no_account">There is no account on this phone.</string>
+    <string name="error_device_unreadable">The saved Secret Key can no longer be read. Sign in again.</string>
+    <string name="error_locked">The vault is locked.</string>
+    <string name="error_password_required">Enter the master password.</string>
+    <string name="error_not_found">Not found. It may have been deleted on another device.</string>
+    <string name="error_invalid">Invalid data.</string>
+    <string name="error_read_only">This vault is read-only for you.</string>
+    <string name="error_needs_passphrase">This key is protected by a passphrase.</string>
+    <string name="error_wrong_passphrase">Wrong passphrase.</string>
+    <string name="error_key_changed">The key of this person changed. Confirm the new fingerprint before continuing.</string>
+    <string name="error_sync">Sync failed. Your changes are saved on this phone and will be sent later.</string>
+    <string name="error_store">The phone could not protect the data with the screen lock.</string>
+    <string name="error_internal">Something went wrong. Try again.</string>
 </resources>
