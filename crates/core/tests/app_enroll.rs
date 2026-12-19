@@ -10,12 +10,10 @@ use omapasswd_core::app::enroll::{
 use omapasswd_core::app::{AccountError, DeviceFile, Error, PlainSealer, device};
 use omapasswd_core::crypto::account::{NewAccount, UnlockedAccount};
 use omapasswd_core::crypto::kdf::KdfParams;
-use omapasswd_core::crypto::pairing::{Offer, PairingPayload};
+use omapasswd_core::crypto::pairing::Offer;
 use omapasswd_core::net::SecureClient;
-use omapasswd_proto::api::{
-    DeviceSummary, PairingCreateRequest, PairingCreateResponse, PairingResponseBody, PairingStatus,
-};
-use omapasswd_test_support::{self as support, PASSWORD, TestServer};
+use omapasswd_proto::api::DeviceSummary;
+use omapasswd_test_support::{self as support, PASSWORD, TestServer, offer_pairing};
 use secrecy::SecretString;
 
 fn pw(s: &str) -> SecretString {
@@ -67,64 +65,6 @@ async fn devices(device: &DeviceFile, unlocked: &UnlockedAccount, client: &Secur
 async fn desktop(s: &TestServer, email: &str, new: &NewAccount) -> (DeviceFile, UnlockedAccount, SecureClient) {
     let dir = tempfile::tempdir().unwrap().keep();
     enter(&dir, s, email, PASSWORD, new.secret_key.to_display().as_ref(), "desktop").await.unwrap()
-}
-
-/// O lado logado do pareamento (no produto, o `pair.start` do daemon): cria a
-/// oferta, espera o pedido do aparelho novo e responde com a carga.
-async fn offer_pairing(device: &DeviceFile, unlocked: &UnlockedAccount, client: SecureClient) -> String {
-    let token = device.session_token(unlocked).unwrap();
-    let offer = Offer::create().unwrap();
-    let created: PairingCreateResponse = client
-        .http()
-        .post(client.url("/v1/pairings"))
-        .bearer_auth(&token)
-        .json(&PairingCreateRequest { offer: offer.public_key().as_bytes().to_vec() })
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let qr = offer.qr(&device.server_url, &created.pairing_id).encode().to_string();
-    let payload = PairingPayload {
-        server_url: device.server_url.clone(),
-        email: device.email.clone(),
-        account_id: device.account_id.clone(),
-        secret_key: device.secret_key.clone(),
-        server_identity: Some(device.server_identity.clone()),
-    };
-    let id = created.pairing_id;
-    tokio::spawn(async move {
-        let request = loop {
-            let st: PairingStatus = client
-                .http()
-                .get(client.url(&format!("/v1/pairings/{id}")))
-                .bearer_auth(&token)
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            if let Some(r) = st.request {
-                break r;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        };
-        let key = offer.accept(&id, &request).unwrap();
-        let sealed = Offer::seal_payload(&key, &id, &payload).unwrap();
-        client
-            .http()
-            .post(client.url(&format!("/v1/pairings/{id}/response")))
-            .bearer_auth(&token)
-            .json(&PairingResponseBody { response: sealed })
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap();
-    });
-    qr
 }
 
 #[tokio::test]

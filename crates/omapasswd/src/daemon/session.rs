@@ -120,16 +120,7 @@ pub(crate) fn pick_account_mut<'a>(s: &'a mut Session, p: &Value) -> Result<&'a 
     Ok(s.accounts.get_mut(&id).expect("conta existe"))
 }
 
-/// Parâmetros da KDF para contas novas. Os testes de integração usam o piso
-/// (`OMAPASSWD_TEST_KDF_FLOOR=1`) para não gastar 128 MiB por cadastro.
-pub(crate) fn kdf_for_new_accounts() -> omapasswd_core::crypto::kdf::KdfParams {
-    use omapasswd_core::crypto::kdf::KdfParams;
-    if cfg!(debug_assertions) && std::env::var_os("OMAPASSWD_TEST_KDF_FLOOR").is_some() {
-        KdfParams::FLOOR
-    } else {
-        KdfParams::DEFAULT
-    }
-}
+pub(crate) use omapasswd_core::app::kdf_for_new_accounts;
 
 /// Evento para as conexões da GUI.
 #[derive(Debug, Clone, PartialEq)]

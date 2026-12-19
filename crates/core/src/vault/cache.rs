@@ -325,9 +325,15 @@ impl Cache {
         if let Some((rev, epoch, envelope)) = previous
             && envelope != item.envelope
         {
+            // A edição local e a versão remota que a substitui no merge podem
+            // ter o mesmo `rev`: a perdedora de um conflito, arquivada primeiro,
+            // não é sobrescrita pela outra.
             tx.execute(
-                "INSERT OR REPLACE INTO item_revisions (vault_id, item_id, rev, epoch, envelope, created_at, conflict)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO item_revisions (vault_id, item_id, rev, epoch, envelope, created_at, conflict)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(vault_id, item_id, rev) DO UPDATE SET epoch = excluded.epoch,
+                 envelope = excluded.envelope, created_at = excluded.created_at, conflict = excluded.conflict
+                 WHERE item_revisions.conflict = 0 OR excluded.conflict = 1",
                 params![item.vault_id, item.item_id, rev, epoch, envelope, now, conflict],
             )?;
         }
@@ -695,6 +701,20 @@ mod tests {
         let revs = c.revisions("v1", "i1").unwrap();
         assert_eq!(revs.iter().map(|r| r.envelope.as_slice()).collect::<Vec<_>>(), [b"v2".as_slice(), b"v1"]);
         assert!(revs[0].conflict && !revs[1].conflict);
+    }
+
+    #[test]
+    fn a_conflict_loser_is_not_overwritten_by_a_revision_with_the_same_rev() {
+        let mut c = Cache::in_memory().unwrap();
+        c.put_item(&item("i1", 2, b"local"), 100, false).unwrap();
+        // Merge: a remota (rev 2) arquiva a local perdedora...
+        c.put_item(&item("i1", 2, b"remota"), 200, true).unwrap();
+        // ...e o resultado do merge (ainda rev 2) arquiva a remota.
+        c.put_item(&item("i1", 2, b"merge"), 300, false).unwrap();
+        let revs = c.revisions("v1", "i1").unwrap();
+        assert_eq!(revs.len(), 1);
+        assert_eq!(revs[0].envelope, b"local");
+        assert!(revs[0].conflict);
     }
 
     #[test]

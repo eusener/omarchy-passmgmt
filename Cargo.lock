@@ -3128,10 +3128,18 @@ dependencies = [
 name = "omapasswd-ffi"
 version = "0.8.1"
 dependencies = [
+ "axum",
  "omapasswd-core",
+ "omapasswd-proto",
+ "omapasswd-test-support",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

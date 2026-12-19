@@ -21,9 +21,17 @@ bindgen = ["uniffi/cli"]
 
 [dependencies]
 omapasswd-core = { workspace = true }
+secrecy = "0.10.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "sync"] }
 uniffi = { version = "0.33.0", features = ["tokio"] }
+zeroize = "1.9.1"
 
 [dev-dependencies]
+axum = "0.8.9"
+omapasswd-proto = { workspace = true }
+omapasswd-test-support = { path = "../test-support" }
+tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

@@ -38,22 +38,30 @@ async fn fresh_database() -> String {
 }
 
 pub async fn start() -> TestServer {
-    start_with(Identity::ephemeral()).await
+    start_with(Identity::ephemeral(), None).await
+}
+
+/// Servidor que exige do cliente pelo menos esta versão.
+pub async fn start_requiring_client(min_version: &str) -> TestServer {
+    start_with(Identity::ephemeral(), Some(min_version)).await
 }
 
 /// Servidor com a chave de identidade num arquivo, que o teste pode trocar
 /// (e recarregar com `identity.reload()`), como faria quem invadisse o servidor.
 pub async fn start_with_identity_file(path: &std::path::Path) -> TestServer {
     let (id, rotations) = omapasswd_server::identity::load_or_create(path).unwrap();
-    start_with(Identity::new(id, rotations, Some(path.to_owned()))).await
+    start_with(Identity::new(id, rotations, Some(path.to_owned())), None).await
 }
 
-async fn start_with(identity: Identity) -> TestServer {
+async fn start_with(identity: Identity, min_client_version: Option<&str>) -> TestServer {
     omapasswd_core::net::install_crypto_provider();
     let pool = db::pool(&fresh_database().await, 8).unwrap();
     db::migrate(&pool).await.unwrap();
     let mut state = AppState::new(pool.clone());
     state.identity = identity.clone();
+    if let Some(v) = min_client_version {
+        state.min_client_version = v.to_owned();
+    }
 
     let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
     let cert_der = ck.cert.der().clone();
@@ -127,4 +135,66 @@ pub async fn register(s: &TestServer, email: &str) -> NewAccount {
     let r = reqwest::Client::new().post(format!("{}/v1/accounts", s.plain)).json(&req).send().await.unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
     new
+}
+
+/// O lado logado do pareamento (no produto, o `pair.start` do daemon): cria a
+/// oferta, espera o pedido do aparelho novo e responde com a carga.
+pub async fn offer_pairing(
+    device: &omapasswd_core::app::DeviceFile,
+    unlocked: &omapasswd_core::crypto::account::UnlockedAccount,
+    client: omapasswd_core::net::SecureClient,
+) -> String {
+    let token = device.session_token(unlocked).unwrap();
+    let offer = omapasswd_core::crypto::pairing::Offer::create().unwrap();
+    let created: omapasswd_proto::api::PairingCreateResponse = client
+        .http()
+        .post(client.url("/v1/pairings"))
+        .bearer_auth(&token)
+        .json(&omapasswd_proto::api::PairingCreateRequest { offer: offer.public_key().as_bytes().to_vec() })
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let qr = offer.qr(&device.server_url, &created.pairing_id).encode().to_string();
+    let payload = omapasswd_core::crypto::pairing::PairingPayload {
+        server_url: device.server_url.clone(),
+        email: device.email.clone(),
+        account_id: device.account_id.clone(),
+        secret_key: device.secret_key.clone(),
+        server_identity: Some(device.server_identity.clone()),
+    };
+    let id = created.pairing_id;
+    tokio::spawn(async move {
+        let request = loop {
+            let st: omapasswd_proto::api::PairingStatus = client
+                .http()
+                .get(client.url(&format!("/v1/pairings/{id}")))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if let Some(r) = st.request {
+                break r;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        };
+        let key = offer.accept(&id, &request).unwrap();
+        let sealed = omapasswd_core::crypto::pairing::Offer::seal_payload(&key, &id, &payload).unwrap();
+        client
+            .http()
+            .post(client.url(&format!("/v1/pairings/{id}/response")))
+            .bearer_auth(&token)
+            .json(&omapasswd_proto::api::PairingResponseBody { response: sealed })
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    });
+    qr
 }

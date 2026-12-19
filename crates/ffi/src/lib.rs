@@ -6,6 +6,41 @@
 
 uniffi::setup_scaffolding!();
 
+/// O runtime tokio do FFI, para o laço de sync e as tarefas em segundo plano.
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("omapasswd-ffi")
+            .enable_all()
+            .build()
+            .expect("runtime tokio")
+    });
+    &RUNTIME
+}
+
+mod account;
+mod client;
+mod error;
+mod items;
+mod store;
+mod sync;
+
+pub use account::{
+    BreachedItem, DeviceInfo, EmergencyKit, ForkInfo, IntegrityInfo, Member, PendingShare, Permission, Promotion,
+    ReusedGroup, ShareOutcome, VaultIntegrity, VaultMembers, WatchtowerReport, WeakItem,
+};
+pub use client::{
+    AccountInfo, BiometricStatus, Client, EnterOutcome, EnterRequest, KitInfo, PairOffer, RegisterRequest,
+};
+pub use error::FfiError;
+pub use items::{
+    AttachmentInfo, CardData, CustomFieldRecord, FieldKind, IdentityData, ItemData, ItemKind, ItemRecord, ItemRevision,
+    ItemSummary, LoginUrlRecord, PassphraseOptions, PasswordOptions, RecoveryCodeRecord, TotpCode, TotpInfo,
+    TrashedItem, VaultInfo, WifiSecurity, generate_passphrase, generate_password, parse_totp, password_strength,
+};
+pub use store::{LockReason, SecretStore, SyncListener, SyncState, SyncStatus};
+
 /// Versão do `omapasswd-core` embutida na biblioteca. Serve de teste de fumaça
 /// para conferir que o app carregou a biblioteca nativa certa.
 #[uniffi::export]

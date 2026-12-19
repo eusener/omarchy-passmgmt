@@ -4,7 +4,8 @@
 
 use zeroize::Zeroizing;
 
-use crate::vault::item::{AttachmentRef, Item, ItemData, Login, SCHEMA_VERSION, SshKey};
+use crate::vault::formats;
+use crate::vault::item::{AttachmentRef, Item, ItemData, Login, SCHEMA_VERSION, SshKey, WifiSecurity};
 use crate::vault::ssh::{self, KeyType, SshError};
 use crate::vault::store::VaultStore;
 use crate::vault::totp::Totp;
@@ -178,4 +179,63 @@ pub async fn import_ssh_key(text: String, passphrase: Option<String>) -> Result<
         .await
         .map_err(Error::internal)?
         .map_err(ssh_error)
+}
+
+/// Nome de exibição de um cofre (o Pessoal não tem nome cifrado no servidor).
+pub fn vault_name(acc: &OpenAccount, vault_id: &str) -> String {
+    acc.store.vault_name(vault_id).unwrap_or_else(|_| "Pessoal".into())
+}
+
+/// O que a lista mostra abaixo do título de cada item, sem segredos (de um
+/// cartão, só os 4 últimos dígitos).
+pub fn list_detail(item: &Item) -> String {
+    let join = |parts: &[&str]| parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+    match &item.data {
+        ItemData::Login(l) => l.username.clone(),
+        ItemData::Card(c) => {
+            let digits: Vec<char> = c.number.chars().filter(char::is_ascii_digit).collect();
+            let last = if digits.len() >= 4 {
+                format!("•••• {}", digits[digits.len() - 4..].iter().collect::<String>())
+            } else {
+                String::new()
+            };
+            let brand = brand_name(&c.brand, &c.number);
+            [brand.as_str(), last.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
+        }
+        ItemData::WifiNetwork(w) => match w.security {
+            WifiSecurity::WpaPsk => "WPA2".into(),
+            WifiSecurity::Sae => "WPA3".into(),
+            WifiSecurity::Open => String::new(),
+        },
+        ItemData::SshKey(k) => {
+            let algorithm = k.public_key.split_whitespace().next().unwrap_or("").trim_start_matches("ssh-");
+            let fingerprint: String = k.fingerprint.chars().take(14).collect();
+            let fingerprint =
+                if k.fingerprint.chars().count() > 14 { format!("{fingerprint}…") } else { fingerprint };
+            join(&[algorithm, &fingerprint])
+        }
+        ItemData::Identity(i) => {
+            if i.full_name.is_empty() {
+                i.email.clone()
+            } else {
+                i.full_name.clone()
+            }
+        }
+        ItemData::Passkey(p) => join(&[&p.user_name, &p.rp_id]),
+        _ => String::new(),
+    }
+}
+
+/// O nome da bandeira para mostrar: a escolhida (id conhecido vira nome, texto
+/// livre fica como está) ou, vazia, a detectada pelo número.
+pub fn brand_name(brand: &str, number: &str) -> String {
+    let id = if brand.trim().is_empty() { formats::brand(number) } else { brand.trim() };
+    match id.to_ascii_lowercase().as_str() {
+        "visa" => "Visa".into(),
+        "mastercard" => "Mastercard".into(),
+        "elo" => "Elo".into(),
+        "amex" => "Amex".into(),
+        "hipercard" => "Hipercard".into(),
+        _ => id.to_owned(),
+    }
 }

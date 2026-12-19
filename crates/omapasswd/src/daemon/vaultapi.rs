@@ -8,7 +8,7 @@
 
 use omapasswd_core::vault::formats;
 use omapasswd_core::vault::generator::{self, PassphraseOptions, PasswordOptions};
-use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl, WifiSecurity};
+use omapasswd_core::vault::item::{Item, ItemData, Login, LoginUrl};
 use omapasswd_core::vault::reference::{self, Reference};
 use omapasswd_core::vault::search::{self, Filters};
 use omapasswd_core::vault::totp::Totp;
@@ -29,11 +29,6 @@ fn accounts_for<'a>(s: &'a Session, p: &Value) -> impl Iterator<Item = &'a OpenA
     s.accounts
         .values()
         .filter(move |a| wanted.as_deref().is_none_or(|w| a.device.email == w || a.device.account_id == w))
-}
-
-/// Nome de exibição de um cofre (o Pessoal não tem nome cifrado no servidor).
-fn vault_name(acc: &OpenAccount, vault_id: &str) -> String {
-    acc.store.vault_name(vault_id).unwrap_or_else(|_| "Pessoal".into())
 }
 
 /// Localiza um cofre por nome ou id entre as contas abertas.
@@ -95,45 +90,6 @@ pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
         // Alterado aqui e ainda não enviado ao servidor.
         "pending": acc.store.is_pending(vault_id, &item.id).unwrap_or(false),
     })
-}
-
-/// O que a lista mostra abaixo do título de cada item.
-fn list_detail(item: &Item) -> String {
-    let join = |parts: &[&str]| parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" · ");
-    match &item.data {
-        ItemData::Login(l) => l.username.clone(),
-        ItemData::Card(c) => {
-            let digits: Vec<char> = c.number.chars().filter(char::is_ascii_digit).collect();
-            let last = if digits.len() >= 4 {
-                format!("•••• {}", digits[digits.len() - 4..].iter().collect::<String>())
-            } else {
-                String::new()
-            };
-            let brand = brand_name(&c.brand, &c.number);
-            [brand.as_str(), last.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
-        }
-        ItemData::WifiNetwork(w) => match w.security {
-            WifiSecurity::WpaPsk => "WPA2".into(),
-            WifiSecurity::Sae => "WPA3".into(),
-            WifiSecurity::Open => String::new(),
-        },
-        ItemData::SshKey(k) => {
-            let algorithm = k.public_key.split_whitespace().next().unwrap_or("").trim_start_matches("ssh-");
-            let fingerprint: String = k.fingerprint.chars().take(14).collect();
-            let fingerprint =
-                if k.fingerprint.chars().count() > 14 { format!("{fingerprint}…") } else { fingerprint };
-            join(&[algorithm, &fingerprint])
-        }
-        ItemData::Identity(i) => {
-            if i.full_name.is_empty() {
-                i.email.clone()
-            } else {
-                i.full_name.clone()
-            }
-        }
-        ItemData::Passkey(p) => join(&[&p.user_name, &p.rp_id]),
-        _ => String::new(),
-    }
 }
 
 /// Item completo em JSON; segredos substituídos se `reveal` for falso.
@@ -307,22 +263,8 @@ pub fn get(s: &Session, p: &Value) -> MethodResult {
     }))
 }
 
-/// O nome da bandeira para mostrar: a escolhida (id conhecido vira nome, texto
-/// livre fica como está) ou, vazia, a detectada pelo número.
-pub(crate) fn brand_name(brand: &str, number: &str) -> String {
-    let id = if brand.trim().is_empty() { formats::brand(number) } else { brand.trim() };
-    match id.to_ascii_lowercase().as_str() {
-        "visa" => "Visa".into(),
-        "mastercard" => "Mastercard".into(),
-        "elo" => "Elo".into(),
-        "amex" => "Amex".into(),
-        "hipercard" => "Hipercard".into(),
-        _ => id.to_owned(),
-    }
-}
-
 /// Migrações de leitura dos dados do item (hoje, o documento da identidade).
-pub(crate) use omapasswd_core::app::items::migrate;
+pub(crate) use omapasswd_core::app::items::{list_detail, migrate, vault_name};
 
 /// A senha que o item guarda (login ou rede Wi-Fi), se não estiver vazia.
 fn item_password(item: &Item) -> Option<&str> {

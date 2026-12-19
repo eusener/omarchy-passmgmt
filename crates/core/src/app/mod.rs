@@ -10,6 +10,7 @@ pub mod biometric;
 pub mod device;
 pub mod devices;
 pub mod enroll;
+pub mod integrity;
 pub mod items;
 pub mod sharing;
 pub mod watchtower;
@@ -34,6 +35,18 @@ pub fn unlock_delay(failures: u32) -> Duration {
         return Duration::ZERO;
     }
     Duration::from_secs((1u64 << (failures - 3).min(5)).min(30))
+}
+
+/// Parâmetros da KDF para contas novas. Os testes de integração usam o piso
+/// (`OMAPASSWD_TEST_KDF_FLOOR=1`, só em builds de depuração) para não gastar
+/// 128 MiB por cadastro.
+pub fn kdf_for_new_accounts() -> crate::crypto::kdf::KdfParams {
+    use crate::crypto::kdf::KdfParams;
+    if cfg!(debug_assertions) && std::env::var_os("OMAPASSWD_TEST_KDF_FLOOR").is_some() {
+        KdfParams::FLOOR
+    } else {
+        KdfParams::DEFAULT
+    }
 }
 
 /// Erro de uma operação do cofre, com um motivo estável que cada interface

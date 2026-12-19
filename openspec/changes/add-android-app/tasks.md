@@ -22,11 +22,11 @@ Cada tarefa move uma parte e faz o daemon chamar a função movida no mesmo comm
 
 ## 3. Crate FFI
 
-- [ ] 3.1 Expor no `omapasswd-ffi` o objeto `Client` com entrar (pareamento, Kit, convite), destravar (senha e KEK), a contagem de falhas persistida na pasta da conta, ativar e desativar a biometria, travar, sair da conta, as interfaces de callback `SecretStore` e `SyncListener`, e o enum de erros com códigos estáveis; verificação: testes Rust do FFI contra o servidor de teste, com um `SecretStore` em memória, incluindo a contagem de falhas que sobrevive a recriar o `Client`.
-- [ ] 3.2 Expor listar cofres e itens, buscar, filtrar por tipo, ler item, código TOTP atual com o aviso de relógio, salvar, apagar, desfazer, lixeira, anexos por descritor de arquivo, gerar e importar chave SSH e gerador; verificação: testes Rust do FFI cobrindo cada método.
-- [ ] 3.3 Expor sync (sync completo ao destravar, `SyncLoop` com SSE e consulta a cada 5 minutos, cancelamento ao travar, estado, hora do último sync, versão mínima, dispositivo revogado), Watchtower, compartilhamento, dispositivos, Emergency Kit e códigos de integridade; verificação: testes Rust do FFI, incluindo o cancelamento do loop ao travar e o celular revogado.
-- [ ] 3.4 Escrever o teste de integração do critério de sucesso: um `Client` do FFI edita um login offline, um segundo dispositivo da mesma conta (sessão do `core`) edita outro campo do mesmo login, o `Client` volta à rede e sincroniza; verificação: o teste confere o merge por campo nos dois lados e a versão perdedora no histórico.
-- [ ] 3.5 Rodar `cargo clippy --workspace -- -D warnings`; verificação: sem avisos.
+- [x] 3.1 Expor no `omapasswd-ffi` o objeto `Client` com entrar (pareamento, Kit, convite), destravar (senha e KEK), a contagem de falhas persistida na pasta da conta, ativar e desativar a biometria, travar, sair da conta, as interfaces de callback `SecretStore` e `SyncListener`, e o enum de erros com códigos estáveis; verificação: testes Rust do FFI contra o servidor de teste, com um `SecretStore` em memória, incluindo a contagem de falhas que sobrevive a recriar o `Client`.
+- [x] 3.2 Expor listar cofres e itens, buscar, filtrar por tipo, ler item, código TOTP atual com o aviso de relógio, salvar, apagar, desfazer, lixeira, anexos por descritor de arquivo, gerar e importar chave SSH e gerador; verificação: testes Rust do FFI cobrindo cada método.
+- [x] 3.3 Expor sync (sync completo ao destravar, `SyncLoop` com SSE e consulta a cada 5 minutos, cancelamento ao travar, estado, hora do último sync, versão mínima, dispositivo revogado), Watchtower, compartilhamento, dispositivos, Emergency Kit e códigos de integridade; verificação: testes Rust do FFI, incluindo o cancelamento do loop ao travar e o celular revogado.
+- [x] 3.4 Escrever o teste de integração do critério de sucesso: um `Client` do FFI edita um login offline, um segundo dispositivo da mesma conta (sessão do `core`) edita outro campo do mesmo login, o `Client` volta à rede e sincroniza; verificação: o teste confere o merge por campo nos dois lados e a versão perdedora no histórico.
+- [x] 3.5 Rodar `cargo clippy --workspace -- -D warnings`; verificação: sem avisos.
 
 ## 4. Base do app Android
 

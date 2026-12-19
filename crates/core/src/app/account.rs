@@ -67,7 +67,7 @@ impl OpenAccount {
                 crate::net::NetError::Http(_)
                 | crate::net::NetError::NotReady
                 | crate::net::NetError::ServerMisconfigured => {
-                    SyncFailure { message: e.to_string(), offline: true, outdated: None }
+                    SyncFailure { message: e.to_string(), offline: true, outdated: None, revoked: false }
                 }
                 other => SyncFailure::other(other),
             })?;
@@ -88,7 +88,10 @@ impl OpenAccount {
         let (mut syncer, client, token) = self.connect().await?;
         let report = syncer.sync(&mut self.store, now_ms()).await.map_err(|e| match e {
             crate::sync::SyncError::ClientOutdated { ref required } => {
-                SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()) }
+                SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()), revoked: false }
+            }
+            crate::sync::SyncError::Server { status: 401, .. } => {
+                SyncFailure { message: e.to_string(), offline: false, outdated: None, revoked: true }
             }
             other => SyncFailure::other(other),
         })?;
@@ -179,11 +182,14 @@ pub struct SyncFailure {
     pub offline: bool,
     /// O servidor exige esta versão do cliente.
     pub outdated: Option<String>,
+    /// O servidor recusou a sessão deste dispositivo (revogado): nada foi
+    /// enviado, e o dispositivo não deve tentar de novo.
+    pub revoked: bool,
 }
 
 impl SyncFailure {
     pub fn other(e: impl std::fmt::Display) -> Self {
-        Self { message: e.to_string(), offline: false, outdated: None }
+        Self { message: e.to_string(), offline: false, outdated: None, revoked: false }
     }
 }
 

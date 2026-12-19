@@ -332,38 +332,22 @@ pub async fn discover(daemon: Daemon, port: u16) {
 
 /// Estado de integridade por cofre, para a tela "Integridade".
 pub fn integrity(acc: &OpenAccount, lan: &LanStatus, port: u16) -> Value {
-    let cache = acc.store.cache();
-    let now = accounts::now_ms();
-    let devices =
-        cache.meta("device_count").ok().flatten().and_then(|b| b.try_into().ok()).map(u64::from_be_bytes).unwrap_or(1);
-    let vaults: Vec<Value> = cache
-        .vaults()
-        .unwrap_or_default()
+    let vaults: Vec<Value> = omapasswd_core::app::integrity::vaults(acc, accounts::now_ms())
         .into_iter()
         .map(|v| {
-            let head = |log: &str| {
-                cache
-                    .latest_server_head(&v.vault_id, log)
-                    .ok()
-                    .flatten()
-                    .and_then(|(_, b, _)| serde_json::from_slice::<SignedHead>(&b).ok())
-                    .and_then(|h| <[u8; 32]>::try_from(h.hash.as_slice()).ok())
-                    .unwrap_or([0; 32])
-            };
             json!({
                 "vault_id": v.vault_id,
-                "code": omapasswd_core::sync::integrity_code(&head("members"), &head("items")),
-                "last_compared": fork::last_comparison(cache, &v.vault_id),
-                "needs_comparison": fork::needs_comparison(cache, &v.vault_id, now),
-                "fork": fork::fork_proof(cache, &v.vault_id)
-                    .map(|p| json!({ "mine_seq": p.mine.seq, "theirs_seq": p.theirs.seq, "proof": p })),
+                "code": v.code,
+                "last_compared": v.last_compared,
+                "needs_comparison": v.needs_comparison,
+                "fork": v.fork.map(|p| json!({ "mine_seq": p.mine.seq, "theirs_seq": p.theirs.seq, "proof": p })),
                 "frozen": v.frozen,
             })
         })
         .collect();
     json!({
         "account_id": acc.device.account_id,
-        "single_device": devices <= 1,
+        "single_device": omapasswd_core::app::integrity::single_device(acc),
         "lan": {
             "enabled": lan.enabled,
             "listening": lan.listening,
