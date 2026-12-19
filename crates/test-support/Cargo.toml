@@ -1,0 +1,23 @@
+[package]
+name = "omapasswd-test-support"
+description = "Servidor omapasswd em processo para os testes de integração do daemon e do FFI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+deadpool-postgres = "0.14.2"
+hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "service"] }
+omapasswd-core = { workspace = true }
+omapasswd-proto = { workspace = true }
+omapasswd-server = { path = "../server" }
+rcgen = "0.14.10"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+secrecy = "0.10.3"
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-postgres = "0.7.18"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }

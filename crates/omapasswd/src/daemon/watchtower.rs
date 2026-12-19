@@ -8,79 +8,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use hmac::{Hmac, KeyInit, Mac};
-use omapasswd_core::breach::{CACHE_TTL_MS, RangeCache, RangeClient, hash_parts};
-use omapasswd_core::vault::generator::Strength;
-use omapasswd_core::vault::item::{Item, ItemData};
-use omapasswd_core::vault::watchtower::{self, ItemRef, ignore_token, password_of};
+use omapasswd_core::breach::hash_parts;
+use omapasswd_core::vault::watchtower::ItemRef;
 use omapasswd_proto::ipc::codes;
 use serde_json::{Value, json};
-use sha2::Sha256;
 
 use super::accounts::now_ms;
-use super::session::{Daemon, Event, MethodError, MethodResult, OpenAccount, Session, pick_account};
+use super::session::{Daemon, Event, MethodError, MethodResult, Session, pick_account};
 
-const LAST_CHECK: &str = "breach_last_check";
+use omapasswd_core::app::watchtower::{self as core_wt, last_check, range_cache};
 
 fn err(code: i64, msg: impl Into<String>) -> MethodError {
     MethodError::new(code, msg)
 }
 
-/// Endereço da API. Nos builds de depuração, `OMAPASSWD_HIBP_URL` aponta para
-/// um servidor falso dos testes.
-fn base_url() -> String {
-    #[cfg(debug_assertions)]
-    if let Ok(url) = std::env::var("OMAPASSWD_HIBP_URL") {
-        return url;
-    }
-    omapasswd_core::breach::DEFAULT_BASE.to_owned()
+fn client() -> Result<omapasswd_core::breach::RangeClient, MethodError> {
+    Ok(core_wt::client()?)
 }
 
-fn client() -> Result<RangeClient, MethodError> {
-    RangeClient::new(&base_url()).map_err(|e| err(codes::INTERNAL, e.to_string()))
-}
-
-fn range_cache(acc: &OpenAccount) -> RangeCache<'_> {
-    RangeCache::new(
-        acc.store.cache(),
-        &acc.device.account_id,
-        acc.unlocked.local_key("breach-cache"),
-        acc.unlocked.local_key("breach-cache-tag"),
-    )
-}
-
-/// Os itens de todos os cofres da conta.
-fn items(acc: &OpenAccount) -> Vec<(String, Item)> {
-    acc.store
-        .vault_ids()
-        .into_iter()
-        .flat_map(|v| acc.store.list_items(&v).unwrap_or_default().into_iter().map(move |i| (v.clone(), i)))
-        .collect()
-}
-
-fn last_check(acc: &OpenAccount) -> Option<i64> {
-    let bytes = acc.store.cache().meta(LAST_CHECK).ok()??;
-    Some(i64::from_le_bytes(bytes.try_into().ok()?))
-}
-
-/// A força da senha, guardada na memória da conta destravada. A chave da
-/// memória é um HMAC do item (título, usuário) e da senha, nunca a senha.
-/// Usada pelo relatório e pelo detalhe do item (`get`).
-pub(crate) fn memo_strength(acc: &OpenAccount, item: &Item, password: &str) -> Strength {
-    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(acc.unlocked.local_key("watchtower-memo").expose())
-        .expect("HMAC aceita qualquer chave");
-    let user = match &item.data {
-        ItemData::Login(l) => l.username.as_str(),
-        _ => "",
-    };
-    for part in [item.title.as_str(), user, password] {
-        mac.update(&(part.len() as u64).to_le_bytes());
-        mac.update(part.as_bytes());
-    }
-    let key: [u8; 32] = mac.finalize().into_bytes().into();
-    let mut memo = acc.strength_memo.lock().expect("mutex");
-    *memo.entry(key).or_insert_with(|| watchtower::item_strength(item, password))
-}
+pub(crate) use omapasswd_core::app::watchtower::memo_strength;
 
 /// O relatório de todas as contas destravadas, só com o que já está no cache.
 pub fn report(s: &Session) -> MethodResult {
@@ -92,13 +38,7 @@ pub fn report(s: &Session) -> MethodResult {
     let mut unchecked = 0;
     let mut last: Option<i64> = None;
     for acc in s.accounts.values() {
-        let all = items(acc);
-        let cache = range_cache(acc);
-        let r = watchtower::analyze_with(
-            &all,
-            |pw| if enabled { cache.count(pw) } else { None },
-            |item, pw| memo_strength(acc, item, pw),
-        );
+        let (all, r) = core_wt::report(acc, enabled);
         let find = |r: &ItemRef| all.iter().find(|(v, i)| *v == r.vault_id && i.id == r.id).map(|(_, i)| i);
         let summary = |r: &ItemRef| find(r).map(|i| super::vaultapi::summary(acc, &r.vault_id, i));
         breached.extend(r.breached.iter().filter_map(|b| {
@@ -148,15 +88,7 @@ pub async fn check(d: &Daemon, force: bool) -> MethodResult {
         }
         s.accounts
             .values()
-            .map(|acc| {
-                let cache = range_cache(acc);
-                let prefixes = items(acc)
-                    .iter()
-                    .filter_map(|(_, i)| password_of(i).map(|pw| hash_parts(pw).0))
-                    .filter(|p| force || !cache.fresh(p, now))
-                    .collect();
-                (acc.device.account_id.clone(), prefixes)
-            })
+            .map(|acc| (acc.device.account_id.clone(), core_wt::prefixes_to_fetch(acc, force, now)))
             .collect()
     };
     // 2. Sem o lock: as consultas, uma por prefixo, mesmo que várias contas o tenham.
@@ -179,15 +111,8 @@ pub async fn check(d: &Daemon, force: bool) -> MethodResult {
     let s = d.session.lock().await;
     for (account_id, prefixes) in &wanted {
         let Some(acc) = s.accounts.get(account_id) else { continue };
-        let cache = range_cache(acc);
-        for p in prefixes {
-            if let Some(range) = fetched.get(p) {
-                cache.put(p, range, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
-            }
-        }
-        if failure.is_none() {
-            let _ = acc.store.cache().set_meta(LAST_CHECK, &now.to_le_bytes());
-        }
+        let ranges: Vec<_> = prefixes.iter().filter_map(|p| fetched.get(p).map(|r| (p, r))).collect();
+        core_wt::store_ranges(acc, &ranges, failure.is_none(), now)?;
     }
     let mut out = report(&s)?;
     drop(s);
@@ -225,9 +150,8 @@ pub async fn check_password(d: &Daemon, p: &Value) -> MethodResult {
         if !s.settings.breach_check || password.is_empty() {
             return Ok(json!({ "breach_check": s.settings.breach_check, "count": null }));
         }
-        let cache = range_cache(acc);
-        if cache.fresh(&prefix, now) {
-            return Ok(json!({ "breach_check": true, "count": cache.count(&password) }));
+        if let Some(count) = core_wt::cached_password_count(acc, &password, now) {
+            return Ok(json!({ "breach_check": true, "count": count }));
         }
         acc.device.account_id.clone()
     };
@@ -248,24 +172,14 @@ pub fn ignore(s: &mut Session, p: &Value) -> MethodResult {
     let item_id = p.get("item").and_then(Value::as_str).unwrap_or_default();
     let on = p.get("ignored").and_then(Value::as_bool).unwrap_or(true);
     let (acc, vault_id) = super::vaultapi::find_vault_mut(s, p, vault)?;
-    super::vaultapi::require_write(acc, &vault_id)?;
-    let mut item = acc.store.get_item(&vault_id, item_id).map_err(|_| err(codes::NOT_FOUND, "item não encontrado"))?;
-    let token = match password_of(&item) {
-        Some(pw) if on => Some(ignore_token(&item.id, pw)),
-        Some(_) => None,
-        None => return Err(err(codes::INVALID_PARAMS, "o item não tem senha")),
-    };
-    item.watchtower_ignore = token;
-    acc.store.save_item(&vault_id, &item, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    core_wt::ignore(acc, &vault_id, item_id, on)?;
     Ok(json!({ "ignored": on }))
 }
 
 /// A checagem semanal está vencida para alguma conta destravada?
 pub async fn weekly_due(d: &Daemon, now: i64) -> bool {
     let s = d.session.lock().await;
-    !s.locked()
-        && s.settings.breach_check
-        && s.accounts.values().any(|a| last_check(a).is_none_or(|t| now - t >= CACHE_TTL_MS || t > now))
+    !s.locked() && s.settings.breach_check && s.accounts.values().any(|a| core_wt::weekly_due(a, now))
 }
 
 /// Laço da checagem semanal. Com o cofre travado na hora, ela roda na

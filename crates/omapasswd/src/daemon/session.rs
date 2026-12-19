@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use omapasswd_core::crypto::account::UnlockedAccount;
 use omapasswd_core::vault::cache::Cache;
-use omapasswd_core::vault::store::VaultStore;
 use omapasswd_proto::ipc::{Role, codes};
 use secrecy::SecretString;
 use serde::Deserialize;
@@ -31,175 +30,23 @@ impl MethodError {
 
 pub type MethodResult = Result<Value, MethodError>;
 
-/// Uma conta destravada neste dispositivo.
-pub struct OpenAccount {
-    pub device: DeviceFile,
-    pub unlocked: UnlockedAccount,
-    pub store: VaultStore,
-    /// Desvio do relógio em relação ao servidor no último sync, em segundos.
-    pub clock_skew: Option<i64>,
-    /// O registro de chaves veio alterado do servidor (assinado pela conta) e
-    /// ainda não foi gravado; `true` quando a chave de conta foi trocada.
-    pub record_changed: Option<bool>,
-    /// Forças de senha já estimadas pela Watchtower, por HMAC (chave local da
-    /// conta) do item e da senha. Some quando a conta trava.
-    pub strength_memo: std::sync::Mutex<HashMap<[u8; 32], omapasswd_core::vault::generator::Strength>>,
-    /// API do último sync bem-sucedido, para ouvir os avisos de mudança do
-    /// servidor (sync em segundo plano) sem conectar de novo.
-    pub events_api: Option<omapasswd_core::sync::Api>,
-}
+pub use omapasswd_core::app::{OpenAccount, SyncFailure, unlock_delay};
 
-impl OpenAccount {
-    /// Abre a conta e restaura, sem rede, as chaves dos cofres já sincronizados.
-    pub fn open(device: DeviceFile, unlocked: UnlockedAccount, cache: Cache) -> Self {
-        let mut store = VaultStore::new(cache);
-        if let Err(e) = omapasswd_core::sync::restore_keys(
-            &mut store,
-            &unlocked.account_id,
-            &unlocked.public.sign,
-            &unlocked.private.kem,
-        ) {
-            tracing::error!(%e, "falha ao restaurar as chaves dos cofres");
-        }
-        Self {
-            device,
-            unlocked,
-            store,
-            clock_skew: None,
-            record_changed: None,
-            strength_memo: Default::default(),
-            events_api: None,
-        }
-    }
-
-    /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
-    pub async fn connect(
-        &mut self,
-    ) -> Result<(omapasswd_core::sync::Syncer, omapasswd_core::net::SecureClient, String), SyncFailure> {
-        let key = self.device.server_key().map_err(SyncFailure::other)?;
-        let (client, verified) =
-            omapasswd_core::net::SecureClient::connect(&self.device.server_url, &key, accounts::now_ms())
-                .await
-                .map_err(|e| match e {
-                    // Rede, DNS ou servidor fora do ar: o cofre segue offline.
-                    // Servidor mal configurado: também offline, sem alerta de identidade.
-                    omapasswd_core::net::NetError::Http(_)
-                    | omapasswd_core::net::NetError::NotReady
-                    | omapasswd_core::net::NetError::ServerMisconfigured => {
-                        SyncFailure { message: e.to_string(), offline: true, outdated: None }
-                    }
-                    other => SyncFailure::other(other),
-                })?;
-        let token = self.device.session_token(&self.unlocked).map_err(SyncFailure::other)?;
-        let api = omapasswd_core::sync::Api::new(client.http().clone(), &self.device.server_url, &token);
-        let mut syncer = omapasswd_core::sync::Syncer::new(
-            api,
-            &self.unlocked.account_id,
-            self.unlocked.private.sign.clone(),
-            self.unlocked.private.kem.clone(),
-        );
-        syncer.pin_server_key(verified.current);
-        Ok((syncer, client, token))
-    }
-
-    /// Sincroniza com o servidor, conferindo a identidade fixada.
-    pub async fn sync(&mut self) -> Result<omapasswd_core::sync::SyncReport, SyncFailure> {
-        let (mut syncer, client, token) = self.connect().await?;
-        let report = syncer.sync(&mut self.store, accounts::now_ms()).await.map_err(|e| match e {
-            omapasswd_core::sync::SyncError::ClientOutdated { ref required } => {
-                SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()) }
-            }
-            other => SyncFailure::other(other),
-        })?;
-        // Revogações de dispositivos e quantos dispositivos a conta tem (para a
-        // comparação na rede local e o aviso de dispositivo único).
-        if let Ok(r) = client.http().get(client.url("/v1/devices/revocations")).bearer_auth(&token).send().await
-            && let Ok(list) = r.json::<omapasswd_proto::api::RevocationList>().await
-        {
-            let _ =
-                self.store.cache().set_meta("revocations", &serde_json::to_vec(&list.revocations).expect("serializa"));
-        }
-        if let Ok(r) = client.http().get(client.url("/v1/devices")).bearer_auth(&token).send().await
-            && let Ok(list) = r.json::<Vec<omapasswd_proto::api::DeviceSummary>>().await
-        {
-            let _ = self.store.cache().set_meta("device_count", &(list.len() as u64).to_be_bytes());
-        }
-        // Métodos de desbloqueio acrescentados ou removidos em outro dispositivo.
-        if let Ok(r) = client.http().get(client.url("/v1/account")).bearer_auth(&token).send().await
-            && let Ok(me) = r.json::<omapasswd_proto::api::AccountResponse>().await
-        {
-            // O servidor mostra aos outros as chaves públicas desta conta. Se
-            // elas não forem as nossas (nem assinadas por nós), quem
-            // compartilhar com esta conta estaria cifrando para outra pessoa.
-            let theirs =
-                serde_json::from_slice::<omapasswd_core::crypto::account::AccountKeyRecord>(&me.key_record).ok();
-            let signed = me.key_record_signature.as_deref().is_some_and(|sig| {
-                omapasswd_core::crypto::account::verify_key_record(&me.key_record, sig, &self.unlocked.public.sign)
-                    .is_ok()
-            });
-            let ours = &self.device.key_record;
-            if theirs
-                .as_ref()
-                .is_none_or(|r| r.account_id != ours.account_id || (r.public_keys != ours.public_keys && !signed))
-            {
-                return Err(SyncFailure::other(
-                    "o servidor está apresentando chaves públicas desta conta que não são as suas: quem compartilhar com você pode estar cifrando para outra pessoa. Se você trocou as chaves em outro dispositivo (conta comprometida), entre de novo neste",
-                ));
-            }
-            if let Some(rotated) = super::security_keys::adopt_record(self, &me) {
-                self.record_changed = Some(self.record_changed.unwrap_or(false) || rotated);
-            }
-        }
-        super::sharing::remember(&self.store, &report);
-        self.clock_skew = report.clock_skew;
-        self.events_api = Some(syncer.api().clone());
-        Ok(report)
-    }
-
-    /// Valor de um campo de item, para copiar.
-    pub fn field(&self, vault_id: &str, item_id: &str, field: &str) -> Result<String, MethodError> {
-        use omapasswd_core::vault::item::ItemData;
-        let item =
-            self.store.get_item(vault_id, item_id).map_err(|e| MethodError::new(codes::NOT_FOUND, e.to_string()))?;
-        if field == "totp" {
-            return super::vaultapi::current_totp(&item);
-        }
-        let value = match (field, &item.data) {
-            ("password", ItemData::Login(l)) => Some(l.password.clone()),
-            ("username", ItemData::Login(l)) => Some(l.username.clone()),
-            ("password", ItemData::WifiNetwork(w)) => Some(w.password.clone()),
-            ("number", ItemData::Card(c)) => Some(c.number.clone()),
-            ("cvv", ItemData::Card(c)) => Some(c.cvv.clone()),
-            ("cpf", ItemData::Identity(i)) => {
-                let mut i = i.clone();
-                i.migrate_document();
-                Some(i.cpf.clone()).filter(|c| !c.is_empty())
-            }
-            ("public_key", ItemData::SshKey(k)) => Some(k.public_key.clone()),
-            ("fingerprint", ItemData::SshKey(k)) => Some(k.fingerprint.clone()),
-            _ => item
-                .fields
-                .iter()
-                .find(|f| f.label.eq_ignore_ascii_case(field) || f.id == field)
-                .map(|f| f.value.clone()),
+impl From<omapasswd_core::app::Error> for MethodError {
+    fn from(e: omapasswd_core::app::Error) -> Self {
+        use omapasswd_core::app::Error;
+        let code = match &e {
+            Error::NotFound(_) => codes::NOT_FOUND,
+            Error::Invalid(_) => codes::INVALID_PARAMS,
+            Error::Unavailable(_) => codes::UNAVAILABLE,
+            Error::ReadOnly(_) => codes::DENIED,
+            Error::KeyChanged(_) => codes::KEY_CHANGED,
+            Error::Sync(_) => codes::SYNC,
+            Error::NeedsPassphrase(_) => codes::PASSPHRASE_REQUIRED,
+            Error::WrongPassphrase(_) => codes::UNLOCK_FAILED,
+            Error::Internal(_) => codes::INTERNAL,
         };
-        value.ok_or_else(|| MethodError::new(codes::NOT_FOUND, format!("o item não tem o campo {field}")))
-    }
-}
-
-/// Por que um sync falhou, para a GUI mostrar o estado certo.
-#[derive(Debug, Clone)]
-pub struct SyncFailure {
-    pub message: String,
-    /// Servidor inacessível: as alterações ficam na fila.
-    pub offline: bool,
-    /// O servidor exige esta versão do cliente.
-    pub outdated: Option<String>,
-}
-
-impl SyncFailure {
-    fn other(e: impl std::fmt::Display) -> Self {
-        Self { message: e.to_string(), offline: false, outdated: None }
+        Self::new(code, e.to_string())
     }
 }
 
@@ -282,15 +129,6 @@ pub(crate) fn kdf_for_new_accounts() -> omapasswd_core::crypto::kdf::KdfParams {
     } else {
         KdfParams::DEFAULT
     }
-}
-
-/// Atraso depois de `failures` erros seguidos de senha: nenhum nos dois
-/// primeiros, depois 1, 2, 4… até 30 segundos.
-pub fn unlock_delay(failures: u32) -> Duration {
-    if failures < 3 {
-        return Duration::ZERO;
-    }
-    Duration::from_secs((1u64 << (failures - 3).min(5)).min(30))
 }
 
 /// Evento para as conexões da GUI.
@@ -568,7 +406,7 @@ impl Daemon {
                     .iter()
                     .find(|d| wanted.is_none_or(|w| w == d.account_id))
                     .ok_or_else(|| MethodError::new(codes::NOT_FOUND, "conta não encontrada"))?;
-                device.unlock(&password).map_err(account_error)?;
+                omapasswd_core::app::devices::Kit::with_password(device, &password).map_err(account_error)?;
                 super::devices::kit(device)
             }
             "account.compromised" => {
@@ -1014,16 +852,14 @@ impl Daemon {
                 opened.push(d.account_id.clone());
                 continue;
             }
-            let Ok(unlocked) = d.unlock(&password) else {
-                continue;
-            };
-            let cache = Cache::open(&accounts::account_dir(&data_dir, &d.account_id).join("cache.db"))
-                .map_err(|e| MethodError::new(codes::INTERNAL, e.to_string()))?;
-            let mut device = d.clone();
-            device.password_used_at = accounts::now_ms();
-            let _ = accounts::save(&data_dir, &device);
+            let account =
+                match omapasswd_core::app::unlock_with_password(&data_dir, &accounts::PlainSealer, &d, &password) {
+                    Ok(a) => a,
+                    Err(AccountError::Invalid(e)) => return Err(MethodError::new(codes::INTERNAL, e)),
+                    Err(_) => continue,
+                };
             opened.push(d.account_id.clone());
-            s.accounts.insert(d.account_id.clone(), OpenAccount::open(device, unlocked, cache));
+            s.accounts.insert(d.account_id.clone(), account);
         }
         if opened.is_empty() {
             s.failed_unlocks += 1;
@@ -1110,8 +946,9 @@ impl Daemon {
             p.secret_key = payload.secret_key.clone();
         }
         let password = SecretString::from(p.password);
-        let result = accounts::first_access(
+        let result = omapasswd_core::app::enroll::first_access(
             &data_dir,
+            &accounts::PlainSealer,
             FirstAccess {
                 server_url: &p.server_url,
                 email: &p.email,
@@ -1119,6 +956,7 @@ impl Daemon {
                 secret_key: &p.secret_key,
                 confirmed_fingerprint: p.fingerprint.as_deref(),
                 device_name: &p.device_name,
+                device_kind: "desktop",
                 second_factor: p
                     .security_key_pin
                     .clone()
@@ -1147,8 +985,9 @@ impl Daemon {
             (s.data_dir.clone(), kdf_for_new_accounts())
         };
         let password = SecretString::from(p.password);
-        let result = accounts::register(
+        let result = omapasswd_core::app::enroll::register(
             &data_dir,
+            &accounts::PlainSealer,
             accounts::Register {
                 server_url: &p.server_url,
                 invite: &p.invite,
@@ -1156,6 +995,7 @@ impl Daemon {
                 password: &password,
                 confirmed_fingerprint: p.fingerprint.as_deref(),
                 device_name: &p.device_name,
+                device_kind: "desktop",
                 kdf,
             },
         )

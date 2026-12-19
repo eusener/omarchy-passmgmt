@@ -108,8 +108,9 @@ pub async fn run(
         }
     }
 
-    accounts::rekey_device(
+    omapasswd_core::app::enroll::rekey_device(
         data_dir,
+        &accounts::PlainSealer,
         &client,
         &token,
         &mut acc.device,

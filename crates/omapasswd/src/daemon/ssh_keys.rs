@@ -1,25 +1,15 @@
 //! Itens Chave SSH: gerar no cofre ou importar um arquivo OpenSSH. A chave
 //! privada é criada e decifrada aqui, no daemon; a GUI só recebe o id do item.
 
-use omapasswd_core::vault::item::{Item, ItemData};
-use omapasswd_core::vault::ssh::{self, KeyType, SshError};
+use omapasswd_core::vault::ssh::KeyType;
 use omapasswd_proto::ipc::codes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::accounts::now_ms;
 use super::session::{Daemon, MethodError, MethodResult};
 
 fn err(code: i64, message: impl Into<String>) -> MethodError {
     MethodError::new(code, message)
-}
-
-fn ssh_error(e: SshError) -> MethodError {
-    match e {
-        SshError::NeedsPassphrase => err(codes::PASSPHRASE_REQUIRED, e.to_string()),
-        SshError::WrongPassphrase => err(codes::UNLOCK_FAILED, e.to_string()),
-        other => err(codes::INVALID_PARAMS, other.to_string()),
-    }
 }
 
 #[derive(Deserialize)]
@@ -53,9 +43,6 @@ async fn save(
     title: Option<String>,
     key: omapasswd_core::vault::item::SshKey,
 ) -> MethodResult {
-    let title = title
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| Some(ssh::comment(&key)).filter(|c| !c.is_empty()).unwrap_or_else(|| "Chave SSH".into()));
     let fingerprint = key.fingerprint.clone();
     let public_key = key.public_key.clone();
     let mut s = d.session.lock().await;
@@ -67,14 +54,8 @@ async fn save(
         .values_mut()
         .find(|a| a.store.vault_ids().iter().any(|v| v == vault))
         .ok_or_else(|| err(codes::NOT_FOUND, "cofre não encontrado"))?;
-    if super::sharing::vault_info(acc, vault).0 == Some("read") {
-        return Err(err(codes::DENIED, "você só tem permissão de leitura neste cofre"));
-    }
-    let now = now_ms();
-    let id = omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?;
-    let item = Item::new(id.clone(), title, ItemData::SshKey(key), now);
-    acc.store.save_item(vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
-    Ok(json!({ "vault_id": vault, "id": id, "fingerprint": fingerprint, "public_key": public_key }))
+    let item = acc.save_ssh_key(vault, title, key)?;
+    Ok(json!({ "vault_id": vault, "id": item.id, "fingerprint": fingerprint, "public_key": public_key }))
 }
 
 /// `ssh.generate {vault, title?, kind: "ed25519"|"rsa4096", comment?}`
@@ -86,11 +67,7 @@ pub async fn generate(d: &Daemon, p: &Value) -> MethodResult {
         other => return Err(err(codes::INVALID_PARAMS, format!("tipo de chave desconhecido: {other}"))),
     };
     let comment = p.comment.clone().unwrap_or_else(|| p.title.clone().unwrap_or_default());
-    // RSA de 4096 bits leva alguns segundos: fora do executor.
-    let key = tokio::task::spawn_blocking(move || ssh::generate(kind, &comment))
-        .await
-        .map_err(|e| err(codes::INTERNAL, e.to_string()))?
-        .map_err(ssh_error)?;
+    let key = omapasswd_core::app::items::generate_ssh_key(kind, comment).await?;
     save(d, &p.vault, p.title, key).await
 }
 
@@ -104,11 +81,6 @@ pub async fn import(d: &Daemon, p: &Value) -> MethodResult {
         }
         _ => return Err(err(codes::INVALID_PARAMS, "informe o arquivo da chave")),
     };
-    let pass = p.passphrase.clone();
-    // A derivação bcrypt da senha da chave também demora.
-    let key = tokio::task::spawn_blocking(move || ssh::import(&text, pass.as_deref()))
-        .await
-        .map_err(|e| err(codes::INTERNAL, e.to_string()))?
-        .map_err(ssh_error)?;
+    let key = omapasswd_core::app::items::import_ssh_key(text, p.passphrase.clone()).await?;
     save(d, &p.vault, p.title, key).await
 }

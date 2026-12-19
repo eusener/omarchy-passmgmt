@@ -3043,6 +3043,7 @@ dependencies = [
  "omapasswd-core",
  "omapasswd-proto",
  "omapasswd-server",
+ "omapasswd-test-support",
  "p256 0.13.2",
  "qrcode",
  "rcgen",
@@ -3087,6 +3088,7 @@ dependencies = [
  "libcrux-ml-kem",
  "ml-dsa",
  "omapasswd-proto",
+ "omapasswd-test-support",
  "p256 0.13.2",
  "psl",
  "rand_core 0.10.1",
@@ -3110,6 +3112,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tracing",
  "unicode-normalization",
  "uuid",
  "webauthn-rs",
@@ -3174,6 +3177,26 @@ dependencies = [
  "uuid",
  "webauthn-rs",
  "x509-parser",
+]
+
+[[package]]
+name = "omapasswd-test-support"
+version = "0.8.1"
+dependencies = [
+ "axum",
+ "deadpool-postgres",
+ "hyper-util",
+ "omapasswd-core",
+ "omapasswd-proto",
+ "omapasswd-server",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tokio-rustls",
 ]
 
 [[package]]

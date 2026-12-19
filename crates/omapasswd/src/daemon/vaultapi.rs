@@ -69,13 +69,9 @@ pub(crate) fn find_vault_mut<'a>(
     Ok((s.accounts.get_mut(&acc_id).expect("conta existe"), vault_id))
 }
 
-/// Membro somente leitura não grava nem localmente: a alteração ficaria na
-/// fila para sempre, recusada pelo servidor.
+/// Membro somente leitura não grava nem localmente (regra no `core`).
 pub(crate) fn require_write(acc: &OpenAccount, vault_id: &str) -> Result<(), MethodError> {
-    match super::sharing::vault_info(acc, vault_id).0 {
-        Some("read") => Err(err(codes::DENIED, "você só tem permissão de leitura neste cofre")),
-        _ => Ok(()),
-    }
+    Ok(acc.require_write(vault_id)?)
 }
 
 pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &Item) -> Value {
@@ -326,11 +322,7 @@ pub(crate) fn brand_name(brand: &str, number: &str) -> String {
 }
 
 /// Migrações de leitura dos dados do item (hoje, o documento da identidade).
-pub(crate) fn migrate(item: &mut Item) {
-    if let ItemData::Identity(i) = &mut item.data {
-        i.migrate_document();
-    }
-}
+pub(crate) use omapasswd_core::app::items::migrate;
 
 /// A senha que o item guarda (login ou rede Wi-Fi), se não estiver vazia.
 fn item_password(item: &Item) -> Option<&str> {
@@ -357,13 +349,7 @@ pub fn read(s: &Session, p: &Value) -> MethodResult {
     Ok(json!(value))
 }
 
-pub fn current_totp(item: &Item) -> Result<String, MethodError> {
-    let ItemData::Login(Login { totp: Some(t), .. }) = &item.data else {
-        return Err(err(codes::NOT_FOUND, "o item não tem código 2FA"));
-    };
-    let totp = Totp::parse(t).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
-    Ok(totp.code_at((now_ms() / 1000) as u64))
-}
+pub use omapasswd_core::app::account::current_totp;
 
 pub fn totp(s: &Session, p: &Value) -> MethodResult {
     let (_, _, item) = item_of(s, p)?;
@@ -418,7 +404,6 @@ pub fn create(s: &mut Session, p: &Value) -> MethodResult {
         .filter(|t| !t.is_empty())
         .ok_or_else(|| err(codes::INVALID_PARAMS, "informe o título"))?;
     let (acc, vault) = find_vault_mut(s, p, vault_name)?;
-    require_write(acc, &vault)?;
     let now = now_ms();
     let id = omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?;
     let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -439,7 +424,7 @@ pub fn create(s: &mut Session, p: &Value) -> MethodResult {
     };
     let mut item = Item::new(id.clone(), title.into(), data, now);
     item.notes = text("notes");
-    acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    acc.save_item(&vault, item)?;
     Ok(json!({ "vault_id": vault, "id": id }))
 }
 
@@ -471,11 +456,8 @@ pub fn edit(s: &mut Session, p: &Value) -> MethodResult {
             l.totp = Some(t);
         }
     }
-    let now = now_ms();
-    item.updated_at = now;
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
-    require_write(acc, &vault)?;
-    acc.store.save_item(&vault, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    let item = acc.save_item(&vault, item)?;
     Ok(json!({ "vault_id": vault, "id": item.id }))
 }
 
@@ -485,8 +467,7 @@ pub fn delete(s: &mut Session, p: &Value) -> MethodResult {
         (acc.device.account_id.clone(), vault, item)
     };
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
-    require_write(acc, &vault)?;
-    acc.store.trash_item(&vault, &item.id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    acc.trash_item(&vault, &item.id)?;
     Ok(json!({ "vault_id": vault, "id": item.id, "trashed": true }))
 }
 
@@ -514,29 +495,16 @@ pub fn generate(p: &Value) -> MethodResult {
 pub fn save_item(s: &mut Session, p: &Value) -> MethodResult {
     let vault = p.get("vault").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o cofre"))?;
     let mut raw = p.get("item").cloned().ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?;
-    let now = now_ms();
-    if raw.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {
-        raw["id"] = json!(omapasswd_core::crypto::account::new_id().map_err(|e| err(codes::INTERNAL, e.to_string()))?);
-        raw["created_at"] = json!(now);
-    }
-    raw["schema"] = json!(omapasswd_core::vault::item::SCHEMA_VERSION);
-    raw["updated_at"] = json!(now);
-    if raw.get("created_at").is_none() {
-        raw["created_at"] = json!(now);
+    // Os campos que o `core` preenche ao gravar podem faltar no que a GUI manda.
+    for (key, empty) in [("id", json!("")), ("schema", json!(0)), ("created_at", json!(0)), ("updated_at", json!(0))] {
+        if raw.get(key).is_none_or(Value::is_null) {
+            raw[key] = empty;
+        }
     }
     let item: Item =
         serde_json::from_value(raw).map_err(|e| err(codes::INVALID_PARAMS, format!("item inválido: {e}")))?;
-    if item.title.trim().is_empty() {
-        return Err(err(codes::INVALID_PARAMS, "o título não pode ficar vazio"));
-    }
-    let mut item = item;
-    migrate(&mut item);
-    if let ItemData::Login(Login { totp: Some(t), .. }) = &item.data {
-        Totp::parse(t).map_err(|e| err(codes::INVALID_PARAMS, e.to_string()))?;
-    }
     let (acc, vault_id) = find_vault_mut(s, p, vault)?;
-    require_write(acc, &vault_id)?;
-    acc.store.save_item(&vault_id, &item, now).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    let item = acc.save_item(&vault_id, item)?;
     Ok(json!({ "vault_id": vault_id, "id": item.id }))
 }
 
@@ -554,8 +522,7 @@ pub fn history_restore(s: &mut Session, p: &Value) -> MethodResult {
         (acc.device.account_id.clone(), vault, item)
     };
     let acc = s.accounts.get_mut(&acc_id).expect("conta existe");
-    require_write(acc, &vault)?;
-    acc.store.restore_revision(&vault, &item.id, rev, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    acc.restore_revision(&vault, &item.id, rev)?;
     Ok(json!({ "restored": rev }))
 }
 
@@ -579,7 +546,6 @@ pub fn trash_restore(s: &mut Session, p: &Value) -> MethodResult {
     let id =
         p.get("item").and_then(Value::as_str).ok_or_else(|| err(codes::INVALID_PARAMS, "informe o item"))?.to_owned();
     let (acc, vault_id) = find_vault_mut(s, p, vault)?;
-    require_write(acc, &vault_id)?;
-    acc.store.restore_item(&vault_id, &id, now_ms()).map_err(|e| err(codes::INTERNAL, e.to_string()))?;
+    acc.restore_item(&vault_id, &id)?;
     Ok(json!({ "restored": id }))
 }

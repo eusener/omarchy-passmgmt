@@ -31,6 +31,7 @@ sha2 = "0.11.1"
 sha3 = "0.12.0"
 shake = "0.1.0"
 thiserror = "2.0.21"
+tracing = "0.1.44"
 tokio = { version = "1.54.1", features = ["time", "macros", "io-util", "net", "rt"] }
 unicode-normalization = "0.1.26"
 webpki-roots = "1.0.11"
@@ -51,6 +52,9 @@ tar = "0.4.46"
 soft-authenticator = []
 
 [dev-dependencies]
+# Ciclo só de testes: os testes de integração do `app` usam o servidor em processo.
+omapasswd-test-support = { path = "../test-support" }
+secrecy = "0.10.3"
 axum = "0.8.9"
 hex = "0.4.3"
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1"] }

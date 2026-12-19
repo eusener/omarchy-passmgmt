@@ -36,6 +36,7 @@ axum = "0.8.9"
 deadpool-postgres = "0.14.2"
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "service"] }
 omapasswd-server = { path = "../server" }
+omapasswd-test-support = { path = "../test-support" }
 rcgen = "0.14.10"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 secrecy = "0.10.3"

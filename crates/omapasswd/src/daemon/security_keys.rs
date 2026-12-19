@@ -11,7 +11,7 @@
 
 use omapasswd_core::crypto::account::{
     AccountKeyRecord, PASSWORD_METHOD, add_fido2_method, rotate_account_key, sign_key_record, unlock_with_account_key,
-    unlock_with_method, verify_key_record,
+    unlock_with_method,
 };
 use omapasswd_core::crypto::fido::{self, Fido2Method, FidoError};
 use omapasswd_core::crypto::kdf::{self, SecretKey};
@@ -173,24 +173,7 @@ impl Remote {
     }
 }
 
-/// Adota o registro do servidor quando ele vem assinado pela conta e não
-/// volta a uma geração anterior. Devolve `Some(trocou_a_chave_de_conta)`.
-pub fn adopt_record(acc: &mut OpenAccount, me: &AccountResponse) -> Option<bool> {
-    let sig = me.key_record_signature.as_deref()?;
-    verify_key_record(&me.key_record, sig, &acc.unlocked.public.sign).ok()?;
-    let record: AccountKeyRecord = serde_json::from_slice(&me.key_record).ok()?;
-    let current = &acc.device.key_record;
-    if record.account_id != current.account_id
-        || record.public_keys != current.public_keys
-        || record.account_key_generation < current.account_key_generation
-        || record == *current
-    {
-        return None;
-    }
-    let rotated = record.account_key_generation > current.account_key_generation;
-    acc.device.key_record = record;
-    Some(rotated)
-}
+pub use omapasswd_core::app::account::adopt_record;
 
 /// Depois de um sync: grava os registros adotados e, se a chave de conta
 /// mudou em outro dispositivo, descarta o desbloqueio rápido (ele guardava a
