@@ -1,0 +1,171 @@
+package app.omapasswd.android.ui
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.omapasswd.android.platform.BiometricAvailability
+import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** "Cofre travado": senha, atraso e biometria (tarefa 5.3). */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = PHONE)
+class UnlockTest {
+    @get:Rule val compose = createComposeRule()
+    private val app = AppHarness(compose)
+    private val fake get() = app.fake
+
+    private fun unlockButton() = compose.onNode(hasText("Unlock") and hasClickAction())
+    private fun bioButton() = compose.onNode(hasText("Use fingerprint or face") and hasClickAction())
+
+    private fun wrong() {
+        app.type("Master password", "errada")
+        app.click("Unlock")
+    }
+
+    @Test
+    fun destravarComASenha() {
+        fake.seedAccount()
+        app.show()
+        app.shows("Vault locked")
+        compose.onRoot().captureRoboImage("src/test/screenshots/locked_light.png")
+        app.type("Master password", fake.server.password)
+        app.click("Unlock")
+        app.unlocked()
+    }
+
+    @Test
+    fun senhaErradaTresVezesEspera() {
+        fake.seedAccount()
+        app.show()
+        repeat(3) { wrong() }
+        app.shows("Wrong master password.")
+        app.shows("Wait 1 s to try again.")
+        app.type("Master password", fake.server.password)
+        unlockButton().assertIsNotEnabled()
+        app.clock.advance(Duration.ofSeconds(1))
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        unlockButton().assertIsEnabled()
+        app.click("Unlock")
+        app.unlocked()
+    }
+
+    @Test
+    fun oAtrasoSobreviveAoAppFechado() {
+        fake.seedAccount()
+        app.show()
+        repeat(5) { i ->
+            if (i > 0) {
+                // Espera o atraso passar: tentativas durante ele nem contam.
+                app.clock.advance(Duration.ofSeconds(30))
+                compose.mainClock.advanceTimeBy(1_500)
+                compose.waitForIdle()
+            }
+            wrong()
+        }
+        app.restart()
+        app.shows("Wait 4 s to try again.")
+    }
+
+    @Test
+    fun destravarComADigital() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.show()
+        // O pedido abre sozinho e o sensor aceita.
+        app.unlocked()
+        assertEquals(1, app.bio.prompts)
+    }
+
+    @Test
+    fun digitalNovaNoAparelhoPedeASenha() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.bio.invalidated = true
+        app.show()
+        app.shows("A new fingerprint or face was added to this phone.")
+        bioButton().assertDoesNotExist()
+        assertFalse(fake.biometricStatus().enabled)
+        assertFalse(app.bio.isEnrolled())
+    }
+
+    @Test
+    fun depoisDeReiniciarPedeASenha() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.boot.value = 8
+        app.show()
+        app.shows("The phone restarted")
+        bioButton().assertDoesNotExist()
+        assertEquals(0, app.bio.prompts)
+    }
+
+    @Test
+    fun bootCountIlegivelPedeASenha() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.boot.value = null
+        app.show()
+        app.shows("The phone restarted")
+        assertEquals(0, app.bio.prompts)
+    }
+
+    @Test
+    fun quatorzeDiasSemASenha() {
+        fake.seedAccount()
+        app.enableBiometric()
+        fake.passwordExpired = true
+        app.show()
+        app.shows("14 days without the master password")
+        assertEquals(0, app.bio.prompts)
+    }
+
+    @Test
+    fun aparelhoSemBiometriaForte() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.bio.availability = BiometricAvailability.NoStrongBiometric
+        app.show()
+        bioButton().assertIsNotEnabled()
+        app.shows("This phone has no strong biometrics.")
+    }
+
+    @Test
+    fun senhaTrocadaNoDesktop() {
+        fake.seedAccount()
+        app.enableBiometric()
+        app.show()
+        app.unlocked()
+        // O primeiro sync descobre a troca: o `core` desliga a biometria e trava.
+        fake.disableBiometric()
+        fake.lockFromElsewhere()
+        compose.waitForIdle()
+        app.shows("The master password changed on another device.")
+        bioButton().assertDoesNotExist()
+        assertFalse(app.bio.isEnrolled())
+        compose.onRoot().captureRoboImage("src/test/screenshots/locked_unlock_changed_light.png")
+    }
+
+    @Test
+    fun celularComChavesCadastradasNaContaNaoOfereceFido2() {
+        fake.seedAccount()
+        app.show()
+        app.shows("Vault locked")
+        for (t in listOf("FIDO", "security key", "Security key", "passkey")) {
+            compose.onNode(hasText(t, substring = true, ignoreCase = true)).assertDoesNotExist()
+        }
+    }
+}

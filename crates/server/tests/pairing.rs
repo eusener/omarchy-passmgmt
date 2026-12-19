@@ -61,6 +61,7 @@ async fn new_device_gets_the_secret_key_and_logs_in_with_only_the_password() {
         .unwrap();
     let key = offer.accept(&created.pairing_id, &status.request.unwrap()).unwrap();
     let payload = PairingPayload {
+        heads: Vec::new(),
         server_url: SERVER.into(),
         email: "eu@exemplo.com".into(),
         account_id: new.record.account_id.clone(),

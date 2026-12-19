@@ -56,12 +56,12 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         val url: String = "https://cofre.exemplo",
         val email: String = "ana@exemplo.com",
         val password: String = "senha mestra certa",
-        val secretKey: String = "A3-ABCDEF-GHJKLM-NPQRST-UVWXYZ-23456-789AB",
+        val secretKey: String = "OP1-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFF",
         val fingerprint: String = "SHA256:fake-fingerprint",
         val accountId: String = "conta-1",
         val invite: String = "convite-1",
         /** O texto do QR de pareamento que o desktop mostra. */
-        val pairQr: String = "omapasswd-pair:fake",
+        val pairQr: String = "omapasswd-pair:1:fake",
     )
 
     var server = Server()
@@ -80,6 +80,16 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     /** Os "descritores de arquivo" dos anexos: o teste abre um com [openFd]. */
     val files = mutableMapOf<Int, ByteArray>()
+
+    /** O QR de pareamento expirou (mais de 5 minutos) ou já foi usado. */
+    var pairExpired = false
+
+    /** O `core` conta 14 dias sem a senha mestra. */
+    var passwordExpired = false
+
+    /** Quantas vezes o app mandou credenciais ao servidor (entrar ou cadastrar). */
+    var credentialsSent = 0
+        private set
 
     /** A frase das chaves SSH cifradas aceitas por [importSshKey]. */
     var sshPassphrase = "frase ssh"
@@ -147,7 +157,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         return id
     }
 
-    fun kitQr(): String = "omapasswd-kit:${server.url}|${server.email}|${server.secretKey}"
+    fun kitQr(): String = "$KIT_PREFIX${server.url}|${server.email}|${server.secretKey}"
 
     /** O que o laço de sync faria quando a senha muda em outro aparelho. */
     fun lockFromElsewhere() {
@@ -169,19 +179,22 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     }
 
     override fun readKitQr(text: String): KitInfo {
-        val parts = text.removePrefix("omapasswd-kit:").split('|')
-        if (!text.startsWith("omapasswd-kit:") || parts.size != 3) throw FfiException.Invalid("não é o QR do Emergency Kit")
+        val t = text.trim()
+        val parts = t.removePrefix(KIT_PREFIX).split('|')
+        if (!t.startsWith(KIT_PREFIX) || parts.size != 3) throw FfiException.Invalid("não é o QR do Emergency Kit")
         return KitInfo(parts[0], parts[1], parts[2])
     }
 
     override suspend fun pairJoin(qr: String): PairOffer {
         if (offline) throw FfiException.Unavailable("sem rede")
-        if (qr != server.pairQr) throw FfiException.Invalid("QR de pareamento inválido ou expirado")
+        if (!qr.trim().startsWith(PAIR_PREFIX)) throw FfiException.Invalid("não é um QR de pareamento")
+        if (pairExpired || qr.trim() != server.pairQr) throw FfiException.NotFound("QR expirado ou já usado")
         return PairOffer(server.url, server.email, server.fingerprint).also { pendingPaired = it }
     }
 
     override suspend fun enterPaired(password: String, deviceName: String): EnterOutcome {
-        pendingPaired ?: throw FfiException.Invalid("nenhum pareamento em andamento")
+        pendingPaired ?: throw FfiException.NotFound("leia o QR de novo")
+        credentialsSent++
         if (password != server.password) throw FfiException.BadCredentials()
         pendingPaired = null
         return arrive(deviceName)
@@ -191,8 +204,9 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         if (offline || req.serverUrl != server.url) throw FfiException.Unavailable("sem resposta de ${req.serverUrl}")
         if (req.fingerprint == null) throw FfiException.NeedsConfirmation(server.fingerprint)
         if (req.fingerprint != server.fingerprint) throw FfiException.FingerprintMismatch()
-        if (!req.secretKey.startsWith("A3-")) throw FfiException.SecretKeyFormat()
-        if (req.email != server.email || req.secretKey != server.secretKey || req.password != server.password) {
+        if (!normalizeKey(req.secretKey).startsWith("OP1")) throw FfiException.SecretKeyFormat()
+        credentialsSent++
+        if (req.email != server.email || normalizeKey(req.secretKey) != normalizeKey(server.secretKey) || req.password != server.password) {
             throw FfiException.BadCredentials()
         }
         return arrive(req.deviceName)
@@ -202,6 +216,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         if (offline || req.serverUrl != server.url) throw FfiException.Unavailable("sem resposta de ${req.serverUrl}")
         if (req.fingerprint == null) throw FfiException.NeedsConfirmation(server.fingerprint)
         if (req.fingerprint != server.fingerprint) throw FfiException.FingerprintMismatch()
+        credentialsSent++
         if (req.invite != server.invite) throw FfiException.InviteRejected()
         if (req.password.length < 8) throw FfiException.WeakKdf("senha curta demais")
         server = server.copy(email = req.email, password = req.password)
@@ -236,9 +251,9 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     }
 
     override suspend fun finishEnter(replaceOther: Boolean): EnterOutcome {
-        val acc = pending ?: throw FfiException.Invalid("nenhuma entrada pendente")
+        val acc = pending ?: throw FfiException.NotFound("nenhuma entrada em andamento")
         pending = null
-        if (!replaceOther) return EnterOutcome.ReplaceOther(account?.email)
+        if (!replaceOther) throw FfiException.Invalid("entrada cancelada")
         return settle(acc)
     }
 
@@ -280,7 +295,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         events.onState(SyncState(if (offline) SyncStatus.OFFLINE else SyncStatus.IDLE, lastSyncAt, null))
     }
 
-    override fun biometricStatus(): BiometricStatus = BiometricStatus(kek != null, passwordExpired = false)
+    override fun biometricStatus(): BiometricStatus = BiometricStatus(kek != null, passwordExpired)
 
     override suspend fun enableBiometric(password: String): ByteArray {
         requireUnlocked()
@@ -718,7 +733,11 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         else -> "application/octet-stream"
     }
 
+    private fun normalizeKey(k: String) = k.uppercase().filterNot { it == '-' || it.isWhitespace() }
+
     companion object {
+        const val KIT_PREFIX = "omapasswd-kit:1:"
+        const val PAIR_PREFIX = "omapasswd-pair:1:"
         private val WORDS = listOf("abacate", "bicicleta", "caderno", "dado", "elefante", "farol", "girassol", "horta", "ilha", "janela", "kiwi", "lanterna", "montanha", "navio", "orvalho", "pipoca")
 
         /** Um item vazio do tipo dado, para criar. */

@@ -14,6 +14,7 @@ use omapasswd_core::app::{
 use omapasswd_core::crypto::SymmetricKey;
 use omapasswd_core::crypto::account::UnlockedAccount;
 use omapasswd_core::crypto::pairing::PairingPayload;
+use omapasswd_core::crypto::server_identity::SignedHead;
 use omapasswd_core::vault::cache::Cache;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,9 @@ struct Attempts {
 struct PendingEntry {
     device: DeviceFile,
     unlocked: UnlockedAccount,
+    /// As cabeças do dispositivo que mostrou o QR, para comparar depois do
+    /// primeiro sync.
+    heads: Vec<SignedHead>,
 }
 
 #[derive(Default)]
@@ -119,6 +123,7 @@ pub(crate) struct State {
     pub(crate) open: Option<OpenAccount>,
     pending: Option<PendingEntry>,
     pairing: Option<PairingPayload>,
+    pairing_heads: Vec<SignedHead>,
 }
 
 #[derive(uniffi::Object)]
@@ -218,14 +223,17 @@ impl Client {
         write_attempts(&self.root, &id, &Attempts::default())?;
         let cache = Cache::open(&device::account_dir(&self.root, &id).join("cache.db")).map_err(FfiError::internal)?;
         let account = self.info(&device);
-        st.open = Some(OpenAccount::open(device, p.unlocked, cache));
+        let open = OpenAccount::open(device, p.unlocked, cache);
+        app::integrity::remember_pairing_heads(&open, &p.heads);
+        st.open = Some(open);
         Ok(EnterOutcome::Done { account, reused_cache, removed_accounts })
     }
 
     /// Entrou no servidor (em `.pending`): guarda e tenta terminar.
     fn entered(&self, st: &mut State, device: DeviceFile, unlocked: UnlockedAccount) -> Result<EnterOutcome, FfiError> {
         st.open = None;
-        st.pending = Some(PendingEntry { device, unlocked });
+        let heads = std::mem::take(&mut st.pairing_heads);
+        st.pending = Some(PendingEntry { device, unlocked, heads });
         self.commit(st, false)
     }
 
@@ -302,13 +310,13 @@ impl Client {
         password: String,
         device_name: String,
     ) -> Result<EnterOutcome, FfiError> {
-        let payload = self
-            .state
-            .lock()
-            .await
-            .pairing
-            .clone()
-            .ok_or_else(|| FfiError::NotFound { detail: "leia o QR de novo".into() })?;
+        let payload = {
+            let mut st = self.state.lock().await;
+            let payload =
+                st.pairing.clone().ok_or_else(|| FfiError::NotFound { detail: "leia o QR de novo".into() })?;
+            st.pairing_heads = payload.heads.clone();
+            payload
+        };
         let fingerprint = enroll::payload_fingerprint(&payload)?;
         let out = self
             .clone()
@@ -321,8 +329,10 @@ impl Client {
                 device_name,
             })
             .await;
+        let mut st = self.state.lock().await;
+        st.pairing_heads.clear();
         if !matches!(out, Err(FfiError::BadCredentials)) {
-            self.state.lock().await.pairing = None;
+            st.pairing = None;
         }
         out
     }

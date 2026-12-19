@@ -6,7 +6,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use omapasswd_core::app::{after_sync, device, now_ms};
+use omapasswd_core::app::{after_sync, device, integrity, now_ms};
 use omapasswd_core::sync::Wake;
 
 use crate::client::Client;
@@ -58,6 +58,9 @@ impl Client {
                     self.listener.on_locked(LockReason::UnlockChanged);
                     return Ok(self.emit(SyncStatus::Locked, None));
                 }
+                // Primeiro sync depois do pareamento por QR: compara as
+                // cabeças com as do dispositivo que mostrou o QR.
+                integrity::settle_pairing_heads(acc, now_ms());
                 drop(st);
                 self.listener.on_items_changed();
                 self.state_of(SyncStatus::Idle, None)

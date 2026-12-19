@@ -3,15 +3,18 @@ package app.omapasswd.android.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,18 +68,27 @@ fun MainScaffold(container: AppContainer) {
         },
     ) {
         NavHost(nav, startDestination = Tab.Vault.route) {
-            composable(Tab.Vault.route) { TabTitle(Tab.Vault) }
-            composable(Tab.Generator.route) { TabTitle(Tab.Generator) }
-            composable(Tab.Security.route) { TabTitle(Tab.Security) }
+            composable(Tab.Vault.route) { TabTitle(Tab.Vault, container.autoLock::button) }
+            composable(Tab.Generator.route) { TabTitle(Tab.Generator, container.autoLock::button) }
+            composable(Tab.Security.route) { TabTitle(Tab.Security, container.autoLock::button) }
             composable(Tab.Settings.route) { SettingsScreen(container.language) }
         }
     }
 }
 
-/** O título de uma aba cujo conteúdo chega nos próximos grupos. */
+/** O título de uma aba cujo conteúdo chega nos próximos grupos, com o botão "Travar". */
 @Composable
-fun TabTitle(tab: Tab) {
+fun TabTitle(tab: Tab, onLock: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        Text(stringResource(tab.label), style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(tab.label),
+                style = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            IconButton(onClick = onLock) {
+                Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.action_lock))
+            }
+        }
     }
 }

@@ -431,9 +431,13 @@ impl Daemon {
                 r
             }
             "pair.start" | "devices" | "device.revoke" => {
-                let ctx = pick_account(&*self.session.lock().await, p)?.ctx()?;
+                let (ctx, heads) = {
+                    let s = self.session.lock().await;
+                    let acc = pick_account(&s, p)?;
+                    (acc.ctx()?, omapasswd_core::vault::fork::local_heads(acc.store.cache()))
+                };
                 match method {
-                    "pair.start" => super::devices::pair_start(&ctx, self.events.clone()).await,
+                    "pair.start" => super::devices::pair_start(&ctx, heads, self.events.clone()).await,
                     "devices" => super::devices::list(&ctx).await,
                     _ => {
                         let id = p.get("device_id").and_then(Value::as_str).unwrap_or_default();

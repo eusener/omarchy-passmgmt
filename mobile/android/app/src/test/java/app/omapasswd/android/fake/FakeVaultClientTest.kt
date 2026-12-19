@@ -59,6 +59,10 @@ class FakeVaultClientTest {
     @Test
     fun parearECadastrar() = runTest {
         assertTrue(runCatching { fake.pairJoin("errado") }.exceptionOrNull() is FfiException.Invalid)
+        assertTrue(runCatching { fake.enterPaired(s.password, "Pixel") }.exceptionOrNull() is FfiException.NotFound)
+        fake.pairExpired = true
+        assertTrue(runCatching { fake.pairJoin(s.pairQr) }.exceptionOrNull() is FfiException.NotFound)
+        fake.pairExpired = false
         assertEquals(s.email, fake.pairJoin(s.pairQr).email)
         assertTrue(fake.enterPaired(s.password, "Pixel") is EnterOutcome.Done)
 
@@ -75,8 +79,8 @@ class FakeVaultClientTest {
         fake.login(vault, "Banco", "ana", "x")
         fake.server = s.copy(accountId = "conta-2", email = "bia@exemplo.com")
         assertEquals(EnterOutcome.ReplaceOther("ana@exemplo.com"), fake.enter(req()))
-        assertEquals(EnterOutcome.ReplaceOther("ana@exemplo.com"), fake.finishEnter(false))
-        assertTrue(runCatching { fake.finishEnter(true) }.exceptionOrNull() is FfiException.Invalid)
+        assertTrue(runCatching { fake.finishEnter(false) }.exceptionOrNull() is FfiException.Invalid)
+        assertTrue(runCatching { fake.finishEnter(true) }.exceptionOrNull() is FfiException.NotFound)
         fake.enter(req())
         val done = fake.finishEnter(true) as EnterOutcome.Done
         assertEquals(listOf("conta-1"), done.removedAccounts)

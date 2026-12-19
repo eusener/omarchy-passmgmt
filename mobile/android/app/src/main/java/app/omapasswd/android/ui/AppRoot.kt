@@ -1,14 +1,28 @@
 package app.omapasswd.android.ui
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omapasswd.android.AppContainer
-import app.omapasswd.android.R
+import app.omapasswd.android.ui.enter.EnterFlow
+import app.omapasswd.android.ui.enter.EnterViewModel
+import app.omapasswd.android.ui.unlock.LockedScreen
+import app.omapasswd.android.ui.unlock.LockedViewModel
 
 /** A raiz do app: escolhe entre os portões (D3) e as abas. */
 @Composable
@@ -21,17 +35,39 @@ fun AppRoot(container: AppContainer) {
         onPauseOrDispose { }
     }
     val activity = LocalActivity.current
-    when (gate) {
-        null -> Unit
-        Gate.NoScreenLock -> NoScreenLockScreen(onOpenSettings = {
-            activity?.startActivity(container.deviceSecurity.lockSettingsIntent())
-        })
-        Gate.ScreenLockRemoved -> ScreenLockRemovedScreen(onEnterAgain = vm::reenter)
-        Gate.NoAccount -> PendingScreen(stringResource(R.string.gate_enter))
-        Gate.Locked -> PendingScreen(stringResource(R.string.gate_unlock))
-        Gate.Unlocked -> {
-            SecureWindow()
-            MainScaffold(container)
+    // Qualquer toque reinicia a contagem de inatividade (D5).
+    val touches = Modifier.pointerInput(container) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                container.autoLock.touched()
+            }
         }
     }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(touches)) {
+        when (val g = gate) {
+            null -> Unit
+            Gate.NoScreenLock -> NoScreenLockScreen(onOpenSettings = {
+                activity?.startActivity(container.deviceSecurity.lockSettingsIntent())
+            })
+            Gate.ScreenLockRemoved -> ScreenLockRemovedScreen(onEnterAgain = vm::reenter)
+            Gate.NoAccount -> GateScope(vm.store(g)) {
+                EnterFlow(viewModel { EnterViewModel(container, vm::entered) })
+            }
+            Gate.Locked -> GateScope(vm.store(g)) {
+                LockedScreen(viewModel { LockedViewModel(container, vm::unlocked) })
+            }
+            Gate.Unlocked -> GateScope(vm.store(g)) {
+                SecureWindow()
+                MainScaffold(container)
+            }
+        }
+    }
+}
+
+/** Os ViewModels de dentro de um portão ficam no armazém dele. */
+@Composable
+private fun GateScope(store: ViewModelStore, content: @Composable () -> Unit) {
+    val owner = remember(store) { object : ViewModelStoreOwner { override val viewModelStore = store } }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
 }

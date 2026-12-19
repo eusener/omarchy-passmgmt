@@ -102,7 +102,7 @@ async fn pareamento_convite_e_troca_de_conta_com_confirmacao() {
         other => panic!("{:?}", other.err()),
     };
     let (d, u, c) = enroll::first_access(dir.path(), &PlainSealer, req(Some(&fp))).await.unwrap();
-    let qr = offer_pairing(&d, &u, c).await;
+    let qr = offer_pairing(&d, &u, c, Vec::new()).await;
 
     let p = Phone::new();
     let offer = p.client.pair_join(qr).await.unwrap();

@@ -143,6 +143,7 @@ pub async fn offer_pairing(
     device: &omapasswd_core::app::DeviceFile,
     unlocked: &omapasswd_core::crypto::account::UnlockedAccount,
     client: omapasswd_core::net::SecureClient,
+    heads: Vec<omapasswd_core::crypto::server_identity::SignedHead>,
 ) -> String {
     let token = device.session_token(unlocked).unwrap();
     let offer = omapasswd_core::crypto::pairing::Offer::create().unwrap();
@@ -164,6 +165,7 @@ pub async fn offer_pairing(
         account_id: device.account_id.clone(),
         secret_key: device.secret_key.clone(),
         server_identity: Some(device.server_identity.clone()),
+        heads,
     };
     let id = created.pairing_id;
     tokio::spawn(async move {

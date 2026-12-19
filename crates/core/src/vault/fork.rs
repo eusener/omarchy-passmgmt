@@ -110,6 +110,56 @@ pub fn last_comparison(cache: &Cache, vault_id: &str) -> Option<i64> {
     cache.meta(&format!("compared:{vault_id}")).ok().flatten().and_then(|b| b.try_into().ok()).map(i64::from_be_bytes)
 }
 
+/// As cabeças assinadas mais recentes do log de itens de cada cofre, para
+/// mandar a outro dispositivo.
+pub fn local_heads(cache: &Cache) -> Vec<SignedHead> {
+    cache.vaults().unwrap_or_default().iter().filter_map(|v| latest_head(cache, &v.vault_id, ITEMS_LOG)).collect()
+}
+
+const ITEMS_LOG: &str = "items";
+
+fn latest_head(cache: &Cache, vault_id: &str, log: &str) -> Option<SignedHead> {
+    let (_, signed, _) = cache.latest_server_head(vault_id, log).ok().flatten()?;
+    serde_json::from_slice(&signed).ok()
+}
+
+/// Compara as cabeças recebidas de outro dispositivo com as deste e registra
+/// o resultado: comparação consistente ou fork (o cofre congela com a prova).
+/// Cofres que este dispositivo não tem, ou em que ele está atrás, ficam sem
+/// resultado.
+pub fn compare_and_record(
+    cache: &Cache,
+    server_key: &SigningPublicKey,
+    theirs: &[SignedHead],
+    now: i64,
+) -> Vec<(String, Comparison)> {
+    let mut out = Vec::new();
+    for t in theirs {
+        let Some(mine) = latest_head(cache, &t.vault_id, &t.log) else { continue };
+        let between: Option<Vec<ItemEntry>> = (mine.seq > t.seq).then(|| {
+            cache
+                .log_entries_from(&t.vault_id, &t.log, t.seq)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(seq, _)| *seq > t.seq && *seq <= mine.seq)
+                .filter_map(|(_, b)| serde_json::from_slice(&b).ok())
+                .collect()
+        });
+        let Ok(c) = compare(server_key, &mine, t, between.as_deref()) else { continue };
+        match &c {
+            Comparison::Consistent => {
+                let _ = record_comparison(cache, &t.vault_id, now);
+            }
+            Comparison::Fork(proof) => {
+                let _ = record_fork(cache, proof);
+            }
+            Comparison::NeedEntries { .. } => {}
+        }
+        out.push((t.vault_id.clone(), c));
+    }
+    out
+}
+
 /// Se o app deve sugerir uma conferência (nunca comparado, ou há mais de 30 dias).
 pub fn needs_comparison(cache: &Cache, vault_id: &str, now: i64) -> bool {
     last_comparison(cache, vault_id).is_none_or(|t| now - t > COMPARE_STALE_MS)
@@ -209,6 +259,60 @@ mod tests {
             compare(&server.public_key(), &head(&server, &log[0]), &head(&other, &log[0]), None),
             Err(CompareError::BadSignature)
         );
+    }
+
+    /// Um cache com o cofre "v", o log de itens e a cabeça assinada da última entrada.
+    fn cache_with(server: &ServerIdentity, log: &[ItemEntry]) -> Cache {
+        let cache = Cache::in_memory().unwrap();
+        cache
+            .put_vault(&StoredVault {
+                vault_id: "v".into(),
+                name_envelope: None,
+                epoch: 0,
+                wrapped_key: None,
+                frozen: false,
+            })
+            .unwrap();
+        for e in log {
+            cache.append_log("v", "items", e.seq, &serde_json::to_vec(e).unwrap()).unwrap();
+        }
+        let last = log.last().unwrap();
+        cache.put_server_head("v", "items", last.seq, &serde_json::to_vec(&head(server, last)).unwrap(), 1).unwrap();
+        cache
+    }
+
+    #[test]
+    fn pairing_heads_record_a_comparison_or_a_fork() {
+        let server = ServerIdentity::generate().unwrap();
+        let key = server.public_key();
+        let ana = Person::new("ana");
+        let log = chain(&ana, &["a", "b", "c"]);
+
+        // O celular sincronizou depois do QR e está à frente do desktop.
+        let phone = cache_with(&server, &log);
+        let heads = local_heads(&phone);
+        assert_eq!(
+            heads.iter().map(|h| (h.seq, h.hash.clone())).collect::<Vec<_>>(),
+            vec![(3, log[2].hash().to_vec())]
+        );
+        let desktop_heads = vec![head(&server, &log[1])];
+        let out = compare_and_record(&phone, &key, &desktop_heads, 5_000);
+        assert_eq!(out, vec![("v".to_string(), Comparison::Consistent)]);
+        assert_eq!(last_comparison(&phone, "v"), Some(5_000));
+
+        // Um cofre que o celular não tem fica sem resultado.
+        let mut unknown = head(&server, &log[0]);
+        unknown.vault_id = "outro".into();
+        assert!(compare_and_record(&phone, &key, &[unknown], 6_000).is_empty());
+
+        // O servidor mostrou ao desktop outra história: fork, cofre congelado.
+        let forked = chain(&ana, &["a", "x"]);
+        let phone2 = cache_with(&server, &log);
+        let out = compare_and_record(&phone2, &key, &[head(&server, &forked[1])], 7_000);
+        assert!(matches!(out[0].1, Comparison::Fork(_)));
+        assert!(phone2.vault("v").unwrap().frozen);
+        assert!(fork_proof(&phone2, "v").is_some());
+        assert_eq!(last_comparison(&phone2, "v"), None);
     }
 
     #[test]

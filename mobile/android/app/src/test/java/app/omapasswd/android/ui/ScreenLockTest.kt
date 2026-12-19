@@ -43,7 +43,7 @@ class ScreenLockTest {
     @Test
     fun comBloqueioVaiParaAEntrada() {
         show(secure = true)
-        compose.onNodeWithText("Sign in").assertIsDisplayed()
+        compose.onNodeWithText("Use the Emergency Kit").assertIsDisplayed()
     }
 
     @Test
@@ -53,7 +53,7 @@ class ScreenLockTest {
         compose.onNodeWithText("The saved Secret Key can no longer be read").assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/screenshots/screen_lock_removed_light.png")
         compose.onNodeWithText("Sign in again").performClick()
-        compose.onNodeWithText("Sign in").assertIsDisplayed()
+        compose.onNodeWithText("Use the Emergency Kit").assertIsDisplayed()
     }
 
     @Test

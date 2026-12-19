@@ -42,7 +42,7 @@ class SecureWindowTest {
 
             runBlocking { fake.lock() }
             compose.waitUntil { secureFlag(scenario) == 0 }
-            compose.onNodeWithText(app.getString(R.string.gate_unlock)).assertExists()
+            compose.onNodeWithText(app.getString(R.string.locked_title)).assertExists()
         }
     }
 }

@@ -72,7 +72,7 @@ async fn pareamento_por_qr_entra_so_com_a_senha_e_registra_como_celular() {
     let s = support::start().await;
     let new = support::register(&s, "ana@exemplo.com").await;
     let (d, u, c) = desktop(&s, "ana@exemplo.com", &new).await;
-    let qr = offer_pairing(&d, &u, c.clone()).await;
+    let qr = offer_pairing(&d, &u, c.clone(), Vec::new()).await;
 
     let payload = enroll::pair_join(&qr).await.unwrap();
     assert_eq!(payload.email, "ana@exemplo.com");

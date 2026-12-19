@@ -20,7 +20,7 @@ Na primeira abertura, o app MUST oferecer três formas de entrar: ler o QR de in
 
 #### Scenario: Entrar pelo QR do desktop
 - **WHEN** o desktop logado mostra o QR de "Adicionar dispositivo" e o celular o lê
-- **THEN** o celular recebe servidor e Secret Key pelo canal cifrado do pareamento, mostra o código de conferência igual ao do desktop e, depois da senha mestra, abre o cofre
+- **THEN** o celular recebe servidor e Secret Key pelo canal cifrado do pareamento (autenticado pelo hash que vai no QR), mostra a conta e o servidor para o usuário confirmar e, depois da senha mestra, abre o cofre
 
 #### Scenario: Entrar pelo Emergency Kit
 - **WHEN** o usuário lê o QR do Emergency Kit, confirma a impressão digital do servidor e digita a senha mestra correta

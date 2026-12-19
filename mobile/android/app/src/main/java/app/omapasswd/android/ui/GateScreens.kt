@@ -74,13 +74,3 @@ fun ScreenLockRemovedScreen(onEnterAgain: () -> Unit) = NoticeScreen(
     onAction = onEnterAgain,
     iconTint = MaterialTheme.colorScheme.error,
 )
-
-/** Lugar da entrada e do destravar, que chegam no grupo 5. */
-@Composable
-fun PendingScreen(title: String) {
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.Start) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        }
-    }
-}

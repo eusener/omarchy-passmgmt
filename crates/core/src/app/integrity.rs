@@ -49,6 +49,38 @@ pub fn vaults(acc: &OpenAccount, now: i64) -> Vec<VaultIntegrity> {
         .collect()
 }
 
+const PAIRING_HEADS: &str = "pairing_heads";
+
+/// Guarda as cabeças que vieram no pareamento por QR, para comparar depois
+/// do primeiro sync (quando este aparelho já tem as suas).
+pub fn remember_pairing_heads(acc: &OpenAccount, heads: &[SignedHead]) {
+    if !heads.is_empty() {
+        let _ = acc.store.cache().set_meta(PAIRING_HEADS, &serde_json::to_vec(heads).expect("serializa"));
+    }
+}
+
+/// Depois de um sync: compara as cabeças guardadas no pareamento e registra
+/// o resultado de cada cofre. Roda uma vez só. Devolve os cofres com fork.
+pub fn settle_pairing_heads(acc: &OpenAccount, now: i64) -> Vec<String> {
+    let cache = acc.store.cache();
+    let Some(heads) = cache
+        .meta(PAIRING_HEADS)
+        .ok()
+        .flatten()
+        .filter(|b| !b.is_empty())
+        .and_then(|b| serde_json::from_slice::<Vec<SignedHead>>(&b).ok())
+    else {
+        return Vec::new();
+    };
+    let _ = cache.set_meta(PAIRING_HEADS, &[]);
+    let Ok(server_key) = acc.device.server_key() else { return Vec::new() };
+    fork::compare_and_record(cache, &server_key, &heads, now)
+        .into_iter()
+        .filter(|(_, c)| matches!(c, fork::Comparison::Fork(_)))
+        .map(|(v, _)| v)
+        .collect()
+}
+
 /// A conta tem só este dispositivo (ninguém com quem comparar).
 pub fn single_device(acc: &OpenAccount) -> bool {
     acc.store

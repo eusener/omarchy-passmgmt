@@ -142,6 +142,12 @@ pub struct PairingPayload {
     pub secret_key: String,
     /// Impressão digital da chave de identidade do servidor, para fixar sem perguntar.
     pub server_identity: Option<String>,
+    /// As cabeças assinadas dos cofres no dispositivo logado. O novo as compara
+    /// com as suas depois do primeiro sync (detecção de fork). Clientes antigos
+    /// não mandam nada.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub heads: Vec<crate::crypto::server_identity::SignedHead>,
 }
 
 /// Lado do dispositivo novo, depois de enviar o pedido.
@@ -225,6 +231,7 @@ mod tests {
 
     fn payload() -> PairingPayload {
         PairingPayload {
+            heads: Vec::new(),
             server_url: "https://senhas.exemplo.com".into(),
             email: "eu@exemplo.com".into(),
             account_id: "a".repeat(32),

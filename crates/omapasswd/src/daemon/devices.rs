@@ -47,7 +47,11 @@ pub fn kit(device: &DeviceFile) -> MethodResult {
 
 /// Começa a inclusão de um dispositivo novo: devolve o texto do QR e deixa uma
 /// tarefa respondendo ao pedido quando ele chegar.
-pub async fn pair_start(acc: &AccountCtx, events: tokio::sync::broadcast::Sender<Event>) -> MethodResult {
+pub async fn pair_start(
+    acc: &AccountCtx,
+    heads: Vec<omapasswd_core::crypto::server_identity::SignedHead>,
+    events: tokio::sync::broadcast::Sender<Event>,
+) -> MethodResult {
     let (client, token) = acc.client().await?;
     let offer = Offer::create().map_err(internal)?;
     let created: PairingCreateResponse = client
@@ -69,6 +73,7 @@ pub async fn pair_start(acc: &AccountCtx, events: tokio::sync::broadcast::Sender
         account_id: acc.device.account_id.clone(),
         secret_key: acc.device.secret_key.clone(),
         server_identity: Some(acc.device.server_identity.clone()),
+        heads,
     };
     let pairing_id = created.pairing_id.clone();
     tokio::spawn(async move {
