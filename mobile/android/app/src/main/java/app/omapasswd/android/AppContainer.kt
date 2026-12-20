@@ -15,6 +15,7 @@ import app.omapasswd.android.platform.BootCount
 import app.omapasswd.android.platform.DeviceSecurity
 import app.omapasswd.android.platform.KeystoreBiometricGate
 import app.omapasswd.android.platform.KeystoreSecretStore
+import app.omapasswd.android.data.Watchtower
 import app.omapasswd.android.platform.Prefs
 import app.omapasswd.android.platform.SystemAppLanguage
 import app.omapasswd.android.platform.SystemBootCount
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
 
@@ -41,6 +43,8 @@ class AppContainer(
     /** Os anexos decifrados para abrir (D9). */
     val openDir: File?,
     val clipboard: SecureClipboard,
+    /** Apaga a chave do `SecretStore` que sela o `device.json` (sair da conta). */
+    val deleteDeviceKey: () -> Unit = {},
     /** Onde rodam as chamadas que tocam disco ou Keystore; os testes passam o principal. */
     val io: CoroutineDispatcher = Dispatchers.IO,
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -48,6 +52,21 @@ class AppContainer(
     val lockSettings = LockSettings(prefs)
     val biometricPolicy = BiometricPolicy(prefs, bootCount, biometric)
     val autoLock = AutoLock(client, lockSettings, clock, appScope, openDir)
+    val watchtower = Watchtower(client, prefs)
+
+    /**
+     * Sair da conta neste celular: a pasta da conta (Secret Key, cópia do
+     * cofre, anexos), a chave do `SecretStore`, a chave de biometria e os
+     * anexos decifrados (D3, D4). A fila de alterações não é enviada.
+     */
+    suspend fun signOut() {
+        client.signOut()
+        withContext(io) {
+            deleteDeviceKey()
+            biometric.clear()
+            openDir?.deleteRecursively()
+        }
+    }
 
     init {
         // A senha mudou em outro aparelho: o `core` já travou e desligou a
@@ -67,8 +86,9 @@ class AppContainer(
         fun create(context: Context): AppContainer {
             val app = context.applicationContext as OmapasswdApp
             val prefs = app.prefs
+            val store = KeystoreSecretStore()
             return AppContainer(
-                client = FfiVaultClient.open(File(app.filesDir, "accounts"), KeystoreSecretStore()),
+                client = FfiVaultClient.open(File(app.filesDir, "accounts"), store),
                 clock = Clock.systemDefaultZone(),
                 deviceSecurity = SystemDeviceSecurity(app),
                 language = SystemAppLanguage(app),
@@ -79,6 +99,7 @@ class AppContainer(
                     .distinct().joinToString(" ").take(60),
                 openDir = File(app.filesDir, OPEN_DIR),
                 clipboard = app.clipboard,
+                deleteDeviceKey = store::deleteKey,
             )
         }
     }

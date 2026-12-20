@@ -133,7 +133,9 @@ fun ItemScreen(
             if (vm.readOnly) Banner(stringResource(R.string.item_read_only), warn = false)
             val totp = vm.totp
             if (totp?.clockWarning == true) Banner(stringResource(R.string.totp_clock), warn = true)
-            if (vm.warnings.reusedIn > 1) {
+            if (vm.warnings.breaches > 0) {
+                Banner(stringResource(R.string.warn_breached, vm.warnings.breaches.toInt()), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)
+            } else if (vm.warnings.reusedIn > 1) {
                 Banner(stringResource(R.string.warn_reused, vm.warnings.reusedIn), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)
             } else if (vm.warnings.weak) {
                 Banner(stringResource(R.string.warn_weak), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)

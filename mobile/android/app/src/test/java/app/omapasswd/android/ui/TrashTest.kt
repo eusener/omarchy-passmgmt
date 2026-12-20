@@ -42,7 +42,7 @@ class TrashTest {
         app.clock.advance(Duration.ofDays(10))
         compose.onNode(hasText("Settings") and isSelectable()).performClick()
         compose.waitForIdle()
-        app.click("Trash")
+        app.scrollClick("Trash")
         app.shows("Restore")
         app.click("Restore")
         app.shows("“Banco Exemplo” is back in its vault.")

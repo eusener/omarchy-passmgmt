@@ -3,6 +3,7 @@ package app.omapasswd.android.ui
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -40,9 +41,9 @@ class LanguageTest {
         compose.onNode(hasText("Ajustes") and isSelectable()).performClick()
         compose.onRoot().captureRoboImage("src/test/screenshots/settings_light_pt.png")
         compose.onNodeWithText("Padrão do sistema").assertIsSelected()
-        compose.onNodeWithText("English").performClick()
+        compose.onNodeWithText("English").performScrollTo().performClick()
         compose.onNodeWithText("English").assertIsSelected()
-        compose.onNodeWithText("Padrão do sistema").performClick()
+        compose.onNodeWithText("Padrão do sistema").performScrollTo().performClick()
         assertEquals(listOf("en", null), language.changes)
     }
 }

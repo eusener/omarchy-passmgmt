@@ -3132,6 +3132,7 @@ dependencies = [
  "omapasswd-core",
  "omapasswd-proto",
  "omapasswd-test-support",
+ "qrcode",
  "secrecy",
  "serde",
  "serde_json",

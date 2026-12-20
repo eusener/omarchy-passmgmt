@@ -23,6 +23,7 @@ mod account;
 mod client;
 mod error;
 mod items;
+mod qr;
 mod store;
 mod sync;
 
@@ -40,6 +41,7 @@ pub use items::{
     TrashedItem, VaultInfo, WifiSecurity, generate_passphrase, generate_password, parse_totp, password_strength,
     totp_code,
 };
+pub use qr::{QrMatrix, qr_matrix};
 pub use store::{LockReason, SecretStore, SyncListener, SyncState, SyncStatus};
 
 /// Versão do `omapasswd-core` embutida na biblioteca. Serve de teste de fumaça

@@ -96,6 +96,7 @@ async fn edicao_offline_no_celular_e_no_desktop_converge_campo_a_campo() {
     eventually(10, "estado offline", || async { p.events.saw(SyncStatus::Offline) }).await;
     assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Offline);
     assert!(p.client.get_item(vault.clone(), item.id.clone()).await.unwrap().pending);
+    assert_eq!(p.client.pending_changes().await.unwrap(), 1, "\"Sair da conta\" avisaria de 1 alteração");
 
     // Enquanto isso, o desktop muda as notas do mesmo login.
     let mut theirs = desk.store.get_item(&vault, &item.id).unwrap();
@@ -110,6 +111,7 @@ async fn edicao_offline_no_celular_e_no_desktop_converge_campo_a_campo() {
     assert_eq!(state.status, SyncStatus::Idle, "{state:?}");
     let mine = p.client.get_item(vault.clone(), item.id.clone()).await.unwrap();
     assert!(!mine.pending);
+    assert_eq!(p.client.pending_changes().await.unwrap(), 0);
     assert_eq!(mine.notes, "agência 1234");
     let ItemData::Login { password, username, .. } = &mine.data else { panic!() };
     assert_eq!((password.as_str(), username.as_str()), ("senha-nova-do-celular", "ana"));

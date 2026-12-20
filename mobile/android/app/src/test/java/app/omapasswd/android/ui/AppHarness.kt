@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -112,6 +113,12 @@ class AppHarness(val compose: ComposeContentTestRule) {
 
     fun click(text: String) {
         compose.onNode(hasText(text) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
+    /** Clica num item que pode estar fora da tela, rolando até ele. */
+    fun scrollClick(text: String) {
+        compose.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
         compose.waitForIdle()
     }
 

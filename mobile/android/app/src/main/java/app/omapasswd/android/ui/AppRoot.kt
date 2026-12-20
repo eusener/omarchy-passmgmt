@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.ui.enter.EnterFlow
 import app.omapasswd.android.ui.enter.EnterViewModel
+import app.omapasswd.android.ui.settings.RevokedScreen
 import app.omapasswd.android.ui.unlock.LockedScreen
 import app.omapasswd.android.ui.unlock.LockedViewModel
 
@@ -54,12 +55,13 @@ fun AppRoot(container: AppContainer) {
             Gate.NoAccount -> GateScope(vm.store(g)) {
                 EnterFlow(viewModel { EnterViewModel(container, vm::entered) })
             }
+            Gate.Revoked -> RevokedScreen(container, onSignedOut = vm::refresh)
             Gate.Locked -> GateScope(vm.store(g)) {
                 LockedScreen(viewModel { LockedViewModel(container, vm::unlocked) })
             }
             Gate.Unlocked -> GateScope(vm.store(g)) {
                 SecureWindow()
-                MainScaffold(container)
+                MainScaffold(container, onSignedOut = vm::refresh)
             }
         }
     }

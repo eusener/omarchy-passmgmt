@@ -29,6 +29,10 @@ class VaultViewModel(private val container: AppContainer) : ViewModel() {
     var loaded by mutableStateOf(false)
         private set
 
+    /** Convites de compartilhamento esperando aceite. */
+    var invites by mutableStateOf(0)
+        private set
+
     val vault: VaultInfo? get() = vaults.firstOrNull { it.vaultId == vaultId }
 
     init {
@@ -49,6 +53,7 @@ class VaultViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun reload() {
         val all = runCatching { client.vaults() }.getOrNull() ?: return
         vaults = all
+        invites = runCatching { client.pendingShares().size }.getOrDefault(0)
         val current = vaultId?.takeIf { id -> all.any { it.vaultId == id } }
             ?: (all.firstOrNull { !it.shared } ?: all.firstOrNull())?.vaultId
         if (current != vaultId) {

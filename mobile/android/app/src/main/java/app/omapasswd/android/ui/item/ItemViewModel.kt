@@ -22,7 +22,7 @@ import java.io.File
 import kotlinx.coroutines.launch
 
 /** Avisos do Watchtower que valem para o item (sem consultar vazamentos). */
-data class ItemWarnings(val reusedIn: Int = 0, val weak: Boolean = false)
+data class ItemWarnings(val reusedIn: Int = 0, val weak: Boolean = false, val breaches: Long = 0)
 
 class ItemViewModel(
     private val container: AppContainer,
@@ -73,10 +73,11 @@ class ItemViewModel(
 
     private suspend fun warningsFor(r: ItemRecord): ItemWarnings {
         if ((r.data as? ItemData.Login)?.password.isNullOrEmpty()) return ItemWarnings()
-        val report = runCatching { client.watchtowerReport(false) }.getOrNull() ?: return ItemWarnings()
+        val report = runCatching { client.watchtowerReport(container.watchtower.breachCheck) }.getOrNull() ?: return ItemWarnings()
         val mine = { s: app.omapasswd.ffi.ItemSummary -> s.vaultId == vaultId && s.id == itemId }
         val reused = report.reused.firstOrNull { g -> g.items.any(mine) }?.total?.toInt() ?: 0
-        return ItemWarnings(reusedIn = reused, weak = report.weak.any { mine(it.item) })
+        val breaches = report.breached.firstOrNull { mine(it.item) }?.count?.toLong() ?: 0
+        return ItemWarnings(reusedIn = reused, weak = report.weak.any { mine(it.item) }, breaches = breaches)
     }
 
     suspend fun delete() = client.deleteItem(vaultId, itemId)

@@ -11,13 +11,13 @@ cargo build -q --manifest-path "$root/Cargo.toml" -p omapasswd-test-support --bi
 "$root/target/debug/android-test-server" >"$log" &
 server=$!
 trap 'kill $server 2>/dev/null || true; rm -f "$log"' EXIT
-for _ in $(seq 100); do grep -q '^INVITE=' "$log" && break; sleep 0.1; done
+for _ in $(seq 100); do grep -q '^INVITES=' "$log" && break; sleep 0.1; done
 url="$(sed -n 's/^URL=//p' "$log")"
-invite="$(sed -n 's/^INVITE=//p' "$log")"
+invites="$(sed -n 's/^INVITES=//p' "$log")"
 port="${url##*:}"
 adb reverse "tcp:$port" "tcp:$port"
 trap 'adb reverse --remove "tcp:$port" >/dev/null 2>&1 || true; kill $server 2>/dev/null || true; rm -f "$log"' EXIT
 cd "$here"
 ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.serverUrl="$url" \
-    -Pandroid.testInstrumentationRunnerArguments.invite="$invite" "$@"
+    -Pandroid.testInstrumentationRunnerArguments.invites="$invites" "$@"

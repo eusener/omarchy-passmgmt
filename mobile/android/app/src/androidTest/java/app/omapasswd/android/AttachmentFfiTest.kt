@@ -1,7 +1,6 @@
 package app.omapasswd.android
 
 import android.os.ParcelFileDescriptor
-import android.system.Os
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,11 +11,8 @@ import app.omapasswd.android.lock.AutoLock
 import app.omapasswd.android.lock.LockSettings
 import app.omapasswd.android.platform.KeystoreSecretStore
 import app.omapasswd.android.platform.MemoryPrefs
-import app.omapasswd.ffi.EnterOutcome
-import app.omapasswd.ffi.FfiException
 import app.omapasswd.ffi.ItemData
 import app.omapasswd.ffi.ItemRecord
-import app.omapasswd.ffi.RegisterRequest
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
@@ -27,21 +23,17 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * Anexar, abrir e travar com o FFI de verdade (tarefa 6.6): a cópia decifrada
- * em `filesDir/open/` some ao travar. Precisa do servidor de teste, que o
- * `tools/connected-test.sh` sobe e passa pelos argumentos `serverUrl` e `invite`;
- * sem eles o teste é pulado.
+ * em `filesDir/open/` some ao travar. Precisa do servidor de teste
+ * ([TestAccount]); sem ele, o teste é pulado.
  */
 @RunWith(AndroidJUnit4::class)
 class AttachmentFfiTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-    private val args = InstrumentationRegistry.getArguments()
     private val dir = File(ctx.cacheDir, "attach-test").apply { deleteRecursively() }
     private val alias = "omapasswd-attach-test"
 
@@ -54,21 +46,9 @@ class AttachmentFfiTest {
 
     @Test
     fun anexaAbreTravaEACopiaSome() = runBlocking {
-        val url = args.getString("serverUrl")
-        val invite = args.getString("invite")
-        assumeTrue("sem servidor de teste (use tools/connected-test.sh)", url != null && invite != null)
-        Os.setenv("OMAPASSWD_TEST_KDF_FLOOR", "1", true)
-
+        TestAccount.requireServer()
         val client = FfiVaultClient.open(File(dir, "accounts"), KeystoreSecretStore(alias))
-        val req = RegisterRequest(url!!, invite!!, "anexo@exemplo.com", "senha mestra de teste", null, "Emulador")
-        val fp = try {
-            client.register(req)
-            error("devia pedir a confirmação da impressão digital")
-        } catch (e: FfiException.NeedsConfirmation) {
-            e.fingerprint
-        }
-        val out = withTimeout(120_000) { client.register(req.copy(fingerprint = fp)) }
-        assertTrue(out is EnterOutcome.Done)
+        TestAccount.register(client, "anexo@exemplo.com", slot = 0)
 
         val vault = client.vaults().first().vaultId
         val item = client.saveItem(

@@ -107,3 +107,10 @@ fun timeOf(ms: Long, clock: Clock): String =
 
 fun dateOf(ms: Long, clock: Clock): String =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(clock.zone).format(Instant.ofEpochMilli(ms))
+
+/** A hora, se foi hoje; a data, se não. */
+fun whenOf(ms: Long, clock: Clock): String {
+    val zone = clock.zone
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return if (day == java.time.LocalDate.now(clock)) timeOf(ms, clock) else dateOf(ms, clock)
+}

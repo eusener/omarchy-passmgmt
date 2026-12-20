@@ -24,6 +24,7 @@ import app.omapasswd.ffi.PairOffer
 import app.omapasswd.ffi.PassphraseOptions
 import app.omapasswd.ffi.PasswordOptions
 import app.omapasswd.ffi.PendingShare
+import app.omapasswd.ffi.QrMatrix
 import app.omapasswd.ffi.Permission
 import app.omapasswd.ffi.Promotion
 import app.omapasswd.ffi.RegisterRequest
@@ -97,6 +98,24 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     /** A frase das chaves SSH cifradas aceitas por [importSshKey]. */
     var sshPassphrase = "frase ssh"
 
+    /** Contas cuja chave pública mudou desde a conferência: convidar para com `KeyChanged`. */
+    val keyChanged = mutableSetOf<String>()
+
+    /** O que a Integridade mostra; `null` usa um código fixo por cofre. */
+    var integrityInfo: IntegrityInfo? = null
+
+    /** O sorteio do gerador; as capturas de tela usam um com semente fixa. */
+    var random: java.util.Random = SecureRandom()
+
+    /** A última verificação completa de vazamentos tem mais de 7 dias. */
+    var checkDue = false
+
+    /** Quantas verificações completas rodaram. */
+    var checks = 0
+
+    /** Dispositivos revogados por `revokeDevice`. */
+    val revokedDevices = mutableListOf<String>()
+
     private var account: AccountInfo? = null
     private var pending: AccountInfo? = null
     private var pendingPaired: PairOffer? = null
@@ -121,6 +140,13 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     // ---------------------------------------------------------------- testes
 
+    /** O desktop revogou este celular, e o sync percebeu. */
+    fun revokeThisPhone() {
+        account = account?.copy(revoked = true)
+        unlocked = false
+        events.onState(SyncState(SyncStatus.REVOKED, lastSyncAt, "aparelho revogado"))
+    }
+
     /** Começa com a conta já neste aparelho, travada, e um cofre "Pessoal". */
     fun seedAccount(): AccountInfo {
         val acc = AccountInfo(server.accountId, server.email, server.url, "celular-1", false)
@@ -135,9 +161,19 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     fun addVault(name: String, shared: Boolean = false, readOnly: Boolean = false): String {
         val id = "cofre-${vaults.size + 1}"
         vaults[id] = VaultInfo(id, name, shared, if (shared) (if (readOnly) "read" else "write") else null, readOnly, 0u)
-        members[id] = mutableListOf(Member(server.accountId, server.email, Permission.MANAGE, you = true, creator = true))
+        members[id] = if (readOnly) {
+            mutableListOf(
+                Member("conta-dona", "carla@empresa.exemplo", Permission.MANAGE, you = false, creator = true),
+                Member(server.accountId, server.email, Permission.READ, you = true, creator = false),
+            )
+        } else {
+            mutableListOf(Member(server.accountId, server.email, Permission.MANAGE, you = true, creator = true))
+        }
         return id
     }
+
+    /** Os membros de um cofre, como o servidor os tem. */
+    fun membersOf(vaultId: String): List<Member> = members.getValue(vaultId).toList()
 
     /** O id do cofre com este nome. */
     fun vaultId(name: String): String = vaults.values.first { it.name == name }.vaultId
@@ -547,12 +583,14 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
             ignored = live().filter { (it.vaultId to it.id) in ignored }.map(::summary),
             unchecked = 0uL,
             lastCheck = if (breachCheck) now() else null,
-            checkDue = false,
+            checkDue = breachCheck && checkDue,
             error = null,
         )
     }
 
     override suspend fun watchtowerCheck(force: Boolean): WatchtowerReport {
+        checks++
+        checkDue = false
         if (offline) {
             return watchtowerReport(false).copy(error = "sem rede")
         }
@@ -596,6 +634,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         if (offline) throw FfiException.Unavailable("sem rede")
         val list = members[vaultId] ?: throw FfiException.NotFound(vaultId)
         val known = users[email] ?: throw FfiException.NotFound(email)
+        if (email in keyChanged) throw FfiException.KeyChanged("a chave de $email mudou desde que você a conferiu")
         if (fingerprint == null) return ShareOutcome.NeedsConfirmation(email, known)
         if (fingerprint != known) throw FfiException.FingerprintMismatch()
         list.removeAll { it.email == email }
@@ -656,6 +695,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         val d = devices.firstOrNull { it.deviceId == deviceId } ?: throw FfiException.NotFound(deviceId)
         if (d.current) throw FfiException.Invalid("este aparelho")
         devices.remove(d)
+        revokedDevices += deviceId
         return lostOrStolen
     }
 
@@ -668,13 +708,25 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     override suspend fun integrity(): IntegrityInfo {
         requireUnlocked()
+        integrityInfo?.let { return it }
         return IntegrityInfo(
             singleDevice = devices.size <= 1,
             vaults = vaults.values.map { VaultIntegrity(it.vaultId, it.name, "1234 5678", null, needsComparison = false, fork = null, frozen = false) },
         )
     }
 
+    override suspend fun pendingChanges(): ULong {
+        requireUnlocked()
+        return live().count { it.pending }.toULong() + deleted.keys.count { items[it]?.pending == true }.toULong()
+    }
+
     // ---------------------------------------------------------------- funções soltas
+
+    /** Um desenho fixo: o QR de verdade vem do `core`, testado no Rust. */
+    override fun qrMatrix(text: String): QrMatrix {
+        val n = 21
+        return QrMatrix(n.toUInt(), ByteArray(n * n) { i -> if ((i / n + i % n + text.length) % 3 == 0) 1 else 0 })
+    }
 
     override fun generatePassword(options: PasswordOptions): String {
         val sets = buildList {
@@ -684,7 +736,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
             if (options.symbols) add("!@#$%&*-_=+?")
         }
         if (sets.isEmpty() || options.length < sets.size.toUInt()) throw FfiException.Invalid("opções do gerador")
-        val rnd = SecureRandom()
+        val rnd = random
         val chars = sets.map { it[rnd.nextInt(it.length)] }.toMutableList()
         val all = sets.joinToString("")
         while (chars.size < options.length.toInt()) chars += all[rnd.nextInt(all.length)]
@@ -694,7 +746,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     override fun generatePassphrase(options: PassphraseOptions): String {
         if (options.words < 3u) throw FfiException.Invalid("poucas palavras")
-        val rnd = SecureRandom()
+        val rnd = random
         val words = List(options.words.toInt()) { WORDS[rnd.nextInt(WORDS.size)] }
             .map { if (options.capitalize) it.replaceFirstChar(Char::uppercase) else it }
             .toMutableList()

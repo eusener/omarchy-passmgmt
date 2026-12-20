@@ -5,6 +5,7 @@ import app.omapasswd.ffi.ClientInterface
 import app.omapasswd.ffi.PassphraseOptions
 import app.omapasswd.ffi.PasswordOptions
 import app.omapasswd.ffi.SecretStore
+import app.omapasswd.ffi.QrMatrix
 import app.omapasswd.ffi.TotpCode
 import app.omapasswd.ffi.TotpInfo
 import java.io.File
@@ -26,6 +27,9 @@ interface VaultClient : ClientInterface {
     /** O código atual de um segredo 2FA ainda não salvo. */
     fun totpCode(text: String): TotpCode
 
+    /** Os módulos do QR (o do Emergency Kit), para desenhar. */
+    fun qrMatrix(text: String): QrMatrix
+
     /** Força de 0 (fraquíssima) a 4 (forte). */
     fun passwordStrength(password: String, context: List<String>): UByte
 }
@@ -44,6 +48,8 @@ class FfiVaultClient private constructor(
     override fun parseTotp(text: String): TotpInfo = app.omapasswd.ffi.parseTotp(text)
 
     override fun totpCode(text: String): TotpCode = app.omapasswd.ffi.totpCode(text)
+
+    override fun qrMatrix(text: String): QrMatrix = app.omapasswd.ffi.qrMatrix(text)
 
     override fun passwordStrength(password: String, context: List<String>): UByte =
         app.omapasswd.ffi.passwordStrength(password, context)

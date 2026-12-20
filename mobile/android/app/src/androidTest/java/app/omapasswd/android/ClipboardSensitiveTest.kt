@@ -18,6 +18,14 @@ class ClipboardSensitiveTest {
     fun copiaMarcadaComoSensivel() {
         // Só o app em primeiro plano lê a área de transferência.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // O Android só deixa ler com a janela em foco.
+            val deadline = System.currentTimeMillis() + 10_000
+            var focused = false
+            while (!focused && System.currentTimeMillis() < deadline) {
+                scenario.onActivity { focused = it.hasWindowFocus() }
+                if (!focused) Thread.sleep(100)
+            }
+            assertTrue("a janela não ganhou foco", focused)
             scenario.onActivity { activity ->
                 val port = AndroidClipboardPort(activity)
                 port.setSensitive("Senha", "s3nha-do-banco")

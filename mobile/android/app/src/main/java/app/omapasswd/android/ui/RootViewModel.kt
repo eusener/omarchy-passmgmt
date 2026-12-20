@@ -20,6 +20,9 @@ enum class Gate {
     /** Há conta, mas a Secret Key guardada não abre mais (D3). */
     ScreenLockRemoved,
     NoAccount,
+
+    /** O aparelho foi revogado em outro dispositivo: só resta sair da conta. */
+    Revoked,
     Locked,
     Unlocked,
 }
@@ -84,6 +87,7 @@ class RootViewModel(private val container: AppContainer) : ViewModel() {
         return when {
             account == null && !secure -> Gate.NoScreenLock
             account == null -> Gate.NoAccount
+            account.revoked -> Gate.Revoked
             !secure -> Gate.ScreenLockRemoved
             container.client.isUnlocked() -> Gate.Unlocked
             else -> Gate.Locked

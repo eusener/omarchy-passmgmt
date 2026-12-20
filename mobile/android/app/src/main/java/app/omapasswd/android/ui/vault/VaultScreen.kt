@@ -94,6 +94,8 @@ fun VaultScreen(
     onOpen: (ItemSummary) -> Unit,
     onNew: (NewKind, String?) -> Unit,
     onLock: () -> Unit,
+    onShare: (String) -> Unit = {},
+    onInvites: () -> Unit = {},
 ) {
     val sync by container.client.events.state.collectAsStateWithLifecycle()
     val copy = rememberCopy(container)
@@ -105,7 +107,7 @@ fun VaultScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { Header(vm, sync, container, onLock) }
+            item { Header(vm, sync, container, onLock, onShare, onInvites) }
             item { Search(vm) }
             item { Filters(vm) }
             if (vm.loaded && vm.items.isEmpty()) {
@@ -179,7 +181,14 @@ fun VaultScreen(
 }
 
 @Composable
-private fun Header(vm: VaultViewModel, sync: SyncState, container: AppContainer, onLock: () -> Unit) {
+private fun Header(
+    vm: VaultViewModel,
+    sync: SyncState,
+    container: AppContainer,
+    onLock: () -> Unit,
+    onShare: (String) -> Unit,
+    onInvites: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -216,6 +225,27 @@ private fun Header(vm: VaultViewModel, sync: SyncState, container: AppContainer,
                             onClick = {
                                 open = false
                                 vm.select(v.vaultId)
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                    vm.vaultId?.let { id ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.share_menu)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_person_add), contentDescription = null) },
+                            onClick = {
+                                open = false
+                                onShare(id)
+                            },
+                        )
+                    }
+                    if (vm.invites > 0) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.invites_menu, vm.invites)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_mail), contentDescription = null) },
+                            onClick = {
+                                open = false
+                                onInvites()
                             },
                         )
                     }

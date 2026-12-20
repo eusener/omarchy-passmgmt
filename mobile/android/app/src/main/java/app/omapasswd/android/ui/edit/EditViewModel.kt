@@ -36,7 +36,8 @@ class EditViewModel(
     private val itemId: String?,
     kind: ItemKind?,
     prefill: LoginPrefill?,
-    private val onSaved: (vaultId: String, itemId: String) -> Unit,
+    /** Salvo; o último número é em quantos vazamentos a senha nova aparece. */
+    private val onSaved: (vaultId: String, itemId: String, leaks: Long) -> Unit,
 ) : ViewModel() {
     private val client get() = container.client
     private var original: ItemRecord? = null
@@ -142,7 +143,8 @@ class EditViewModel(
         viewModelScope.launch {
             try {
                 val saved = if (kind == ItemKind.SSH_KEY && isNew) newSshKey(vault) else client.saveItem(record(vault))
-                onSaved(saved.vaultId, saved.id)
+                val leaks = container.watchtower.checkSaved(original, saved)
+                onSaved(saved.vaultId, saved.id, leaks)
             } catch (_: InvalidTotp) {
                 error = UiError.Text(R.string.scan2fa_invalid)
             } catch (e: FfiException.NeedsPassphrase) {

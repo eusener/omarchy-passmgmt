@@ -5,6 +5,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,7 +42,7 @@ class LanguageSwitchTest {
         app.container = testContainer(fake, FakeDeviceSecurity(true), language)
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNode(hasText("Ajustes") and isSelectable()).performClick()
-            compose.onNodeWithText("English").performClick()
+            compose.onNodeWithText("English").performScrollTo().performClick()
             // O Android recria a tela no idioma novo.
             compose.waitUntil(10_000) { compose.onAllNodes(hasText("Settings") and isSelectable()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasText("Vault") and isSelectable()).performClick()

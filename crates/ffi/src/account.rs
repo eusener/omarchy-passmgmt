@@ -478,6 +478,14 @@ impl Client {
                 .collect(),
         })
     }
+
+    /// Quantas alterações estão na fila, ainda não enviadas ao servidor: o
+    /// "Sair da conta" avisa que elas seriam perdidas.
+    pub async fn pending_changes(&self) -> Result<u64, FfiError> {
+        let st = self.state.lock().await;
+        let acc = st.open.as_ref().ok_or(FfiError::Locked)?;
+        Ok(acc.store.cache().outbox().map_err(FfiError::internal)?.len() as u64)
+    }
 }
 
 fn promotion(p: sharing::Promotion) -> Promotion {

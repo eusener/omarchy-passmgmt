@@ -136,7 +136,7 @@
 ### D10. Watchtower e vazamentos
 
 - O Watchtower usa as funções do `core` (`vault/watchtower.rs`, `breach.rs`): consulta k-anônima por prefixo, verificação ao salvar e verificação completa ao destravar quando a última tem mais de 7 dias.
-- A opção de desligar e o "ignorar" de cada item são os mesmos campos sincronizados do desktop.
+- O "ignorar" de cada item é o mesmo campo sincronizado do desktop. A opção de desligar a verificação fica no aparelho, como o `breach_check` dos ajustes locais do desktop.
 
 ### D11. Idiomas
 

@@ -56,6 +56,30 @@ import androidx.navigation.compose.rememberNavController
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
 import app.omapasswd.android.ui.settings.SettingsScreen
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import app.omapasswd.android.ui.generator.GeneratorScreen
+import app.omapasswd.android.ui.generator.GeneratorViewModel
+import app.omapasswd.android.ui.security.SecurityScreen
+import app.omapasswd.android.ui.security.SecurityViewModel
+import app.omapasswd.android.ui.settings.DevicesScreen
+import app.omapasswd.android.ui.settings.DevicesViewModel
+import app.omapasswd.android.ui.settings.IntegrityScreen
+import app.omapasswd.android.ui.settings.IntegrityViewModel
+import app.omapasswd.android.ui.settings.KitScreen
+import app.omapasswd.android.ui.settings.KitViewModel
+import app.omapasswd.android.ui.settings.SettingsNav
+import app.omapasswd.android.ui.settings.SettingsViewModel
+import app.omapasswd.android.ui.settings.SignOutScreen
+import app.omapasswd.android.ui.settings.SignOutViewModel
+import app.omapasswd.android.ui.share.InvitesScreen
+import app.omapasswd.android.ui.share.InvitesViewModel
+import app.omapasswd.android.ui.share.ShareScreen
+import app.omapasswd.android.ui.share.ShareViewModel
+import app.omapasswd.android.ui.vault.tell
+import kotlinx.coroutines.launch
 
 /** As quatro abas do app destravado. */
 enum class Tab(val route: String, @StringRes val label: Int, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
@@ -70,10 +94,12 @@ enum class Tab(val route: String, @StringRes val label: Int, @DrawableRes val ic
  * D1). Cada aba guarda sua pilha ao trocar.
  */
 @Composable
-fun MainScaffold(container: AppContainer) {
+fun MainScaffold(container: AppContainer, onSignedOut: () -> Unit = {}) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = Tab.entries.firstOrNull { tab -> entry?.destination?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Vault
+    // A verificação completa de vazamentos ao destravar, se a última tem mais de 7 dias (D10).
+    LaunchedEffect(container) { container.watchtower.checkIfDue() }
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             Tab.entries.forEach { tab ->
@@ -88,18 +114,39 @@ fun MainScaffold(container: AppContainer) {
         },
     ) {
         val snack = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        val res = LocalContext.current.resources
+        val handoff = remember { Handoff() }
+        val leaks: (Long) -> Unit = { n ->
+            if (n > 0) scope.launch { snack.tell(res.getString(R.string.warn_breached, n.toInt()), SnackbarDuration.Long) }
+        }
         CompositionLocalProvider(LocalSnackbar provides snack) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(nav, startDestination = Tab.Vault.route) {
-                    vaultGraph(container, nav)
-                    composable(Tab.Generator.route) { TabTitle(Tab.Generator, container.autoLock::button) }
-                    composable(Tab.Security.route) { TabTitle(Tab.Security, container.autoLock::button) }
-                    navigation(startDestination = SETTINGS_HOME, route = Tab.Settings.route) {
-                        composable(SETTINGS_HOME) { SettingsScreen(container.language, onTrash = { nav.navigate(SETTINGS_TRASH) }) }
-                        composable(SETTINGS_TRASH) {
-                            TrashScreen(container, viewModel { TrashViewModel(container) }, onBack = { nav.popBackStack() })
-                        }
+                    vaultGraph(container, nav, handoff, leaks)
+                    composable(Tab.Generator.route) {
+                        GeneratorScreen(
+                            container,
+                            viewModel { GeneratorViewModel(container) },
+                            onSaveAsLogin = { pw ->
+                                handoff.prefill = LoginPrefill(password = pw)
+                                nav.tab(Tab.Vault)
+                                nav.navigate(editRoute(null, null, ItemKind.LOGIN, handoff = true))
+                            },
+                            onLock = container.autoLock::button,
+                        )
                     }
+                    composable(Tab.Security.route) {
+                        SecurityScreen(
+                            container,
+                            viewModel { SecurityViewModel(container) },
+                            onChange = { nav.navigate(editRoute(it.vaultId, it.id, null)) },
+                            onAdd2fa = { nav.navigate(VAULT_SCAN2FA) },
+                            onOpenSettings = { nav.tab(Tab.Settings) },
+                            onLock = container.autoLock::button,
+                        )
+                    }
+                    settingsGraph(container, nav, onSignedOut)
                 }
                 SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 72.dp))
             }
@@ -107,21 +154,35 @@ fun MainScaffold(container: AppContainer) {
     }
 }
 
+/**
+ * O preenchimento de um login novo vindo do Gerador ou da leitura de 2FA. Fica
+ * em memória e não nos argumentos da rota: a senha e o segredo 2FA não vão para
+ * o estado salvo da navegação.
+ */
+private class Handoff {
+    var prefill: LoginPrefill? = null
+
+    fun take(): LoginPrefill? = prefill.also { prefill = null }
+}
+
 private const val VAULT_LIST = "vault/list"
 private const val VAULT_SCAN2FA = "vault/scan2fa"
+private const val VAULT_INVITES = "vault/invites"
 private const val SETTINGS_HOME = "settings/home"
 private const val SETTINGS_TRASH = "settings/trash"
+private const val SETTINGS_DEVICES = "settings/devices"
+private const val SETTINGS_KIT = "settings/kit"
+private const val SETTINGS_INTEGRITY = "settings/integrity"
+private const val SETTINGS_SIGN_OUT = "settings/sign-out"
 
 private fun itemRoute(vaultId: String, itemId: String) = "vault/item/${Uri.encode(vaultId)}/${Uri.encode(itemId)}"
 
-private fun editRoute(vaultId: String?, itemId: String?, kind: ItemKind?, prefill: LoginPrefill? = null): String {
+private fun editRoute(vaultId: String?, itemId: String?, kind: ItemKind?, handoff: Boolean = false): String {
     val q = listOfNotNull(
         vaultId?.let { "v=" + Uri.encode(it) },
         itemId?.let { "i=" + Uri.encode(it) },
         kind?.let { "kind=" + it.name },
-        prefill?.title?.let { "title=" + Uri.encode(it) },
-        prefill?.username?.let { "user=" + Uri.encode(it) },
-        prefill?.totp?.let { "totp=" + Uri.encode(it) },
+        "handoff=1".takeIf { handoff },
     )
     return "vault/edit?" + q.joinToString("&")
 }
@@ -133,7 +194,7 @@ private fun NavHostController.tab(tab: Tab) = navigate(tab.route) {
     restoreState = true
 }
 
-private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController) {
+private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, leaks: (Long) -> Unit) {
     navigation(startDestination = VAULT_LIST, route = Tab.Vault.route) {
         composable(VAULT_LIST) {
             VaultScreen(
@@ -148,6 +209,8 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
                     }
                 },
                 onLock = container.autoLock::button,
+                onShare = { nav.navigate("vault/share/" + Uri.encode(it)) },
+                onInvites = { nav.navigate(VAULT_INVITES) },
             )
         }
         composable(
@@ -165,8 +228,8 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
             )
         }
         composable(
-            "vault/edit?v={v}&i={i}&kind={kind}&title={title}&user={user}&totp={totp}",
-            arguments = listOf("v", "i", "kind", "title", "user", "totp").map { name ->
+            "vault/edit?v={v}&i={i}&kind={kind}&handoff={handoff}",
+            arguments = listOf("v", "i", "kind", "handoff").map { name ->
                 navArgument(name) {
                     type = NavType.StringType
                     nullable = true
@@ -176,7 +239,6 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
         ) { entry ->
             val a = entry.arguments
             val itemId = a?.getString("i")
-            val prefill = a?.getString("totp")?.let { LoginPrefill(a.getString("title").orEmpty(), a.getString("user").orEmpty(), it) }
             EditScreen(
                 viewModel {
                     EditViewModel(
@@ -184,12 +246,15 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
                         a?.getString("v"),
                         itemId,
                         a?.getString("kind")?.let(ItemKind::valueOf),
-                        prefill,
-                        onSaved = { v, i ->
-                            nav.navigate(itemRoute(v, i)) {
-                                // Editar volta ao item já aberto; criar troca a edição pelo item.
-                                popUpTo(if (itemId != null) "vault/item/{v}/{i}" else VAULT_LIST) { inclusive = itemId != null }
+                        if (a?.getString("handoff") != null) handoff.take() else null,
+                        onSaved = { v, i, n ->
+                            if (itemId != null) {
+                                // Editar volta para onde estava (o item, a Segurança).
+                                nav.popBackStack()
+                            } else {
+                                nav.navigate(itemRoute(v, i)) { popUpTo(entry.destination.id) { inclusive = true } }
                             }
+                            leaks(n)
                         },
                     )
                 },
@@ -205,26 +270,41 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
                 },
                 onBack = { nav.popBackStack() },
                 onNewLogin = { p ->
-                    nav.navigate(editRoute(null, null, ItemKind.LOGIN, p)) { popUpTo(VAULT_LIST) }
+                    handoff.prefill = p
+                    nav.navigate(editRoute(null, null, ItemKind.LOGIN, handoff = true)) { popUpTo(VAULT_LIST) }
                 },
             )
+        }
+        composable("vault/share/{v}", arguments = listOf(navArgument("v") { type = NavType.StringType })) { entry ->
+            val v = entry.arguments?.getString("v")!!
+            ShareScreen(viewModel { ShareViewModel(container, v) }, onBack = { nav.popBackStack() })
+        }
+        composable(VAULT_INVITES) {
+            InvitesScreen(viewModel { InvitesViewModel(container) }, onBack = { nav.popBackStack() })
         }
     }
 }
 
-/** O título de uma aba cujo conteúdo chega nos próximos grupos, com o botão "Travar". */
-@Composable
-fun TabTitle(tab: Tab, onLock: () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(tab.label),
-                style = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.weight(1f).semantics { heading() },
+private fun NavGraphBuilder.settingsGraph(container: AppContainer, nav: NavHostController, onSignedOut: () -> Unit) {
+    val back: () -> Unit = { nav.popBackStack() }
+    navigation(startDestination = SETTINGS_HOME, route = Tab.Settings.route) {
+        composable(SETTINGS_HOME) {
+            SettingsScreen(
+                container,
+                viewModel { SettingsViewModel(container) },
+                SettingsNav(
+                    trash = { nav.navigate(SETTINGS_TRASH) },
+                    devices = { nav.navigate(SETTINGS_DEVICES) },
+                    kit = { nav.navigate(SETTINGS_KIT) },
+                    integrity = { nav.navigate(SETTINGS_INTEGRITY) },
+                    signOut = { nav.navigate(SETTINGS_SIGN_OUT) },
+                ),
             )
-            IconButton(onClick = onLock) {
-                Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.action_lock))
-            }
         }
+        composable(SETTINGS_TRASH) { TrashScreen(container, viewModel { TrashViewModel(container) }, onBack = back) }
+        composable(SETTINGS_DEVICES) { DevicesScreen(container, viewModel { DevicesViewModel(container) }, onBack = back) }
+        composable(SETTINGS_KIT) { KitScreen(container, viewModel { KitViewModel(container) }, onBack = back) }
+        composable(SETTINGS_INTEGRITY) { IntegrityScreen(container, viewModel { IntegrityViewModel(container) }, onBack = back) }
+        composable(SETTINGS_SIGN_OUT) { SignOutScreen(viewModel { SignOutViewModel(container, onSignedOut) }, onBack = back) }
     }
 }
