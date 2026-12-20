@@ -9,7 +9,7 @@ use common::{Phone, enter_kit};
 use omapasswd_ffi::{
     CardData, CustomFieldRecord, FfiError, FieldKind, IdentityData, ItemData, ItemKind, ItemRecord, LoginUrlRecord,
     PassphraseOptions, PasswordOptions, WifiSecurity, generate_passphrase, generate_password, parse_totp,
-    password_strength,
+    password_strength, totp_code,
 };
 use omapasswd_test_support as support;
 
@@ -133,6 +133,10 @@ async fn cofres_itens_busca_filtros_2fa_e_lixeira() {
     let info = parse_totp(TOTP.into()).unwrap();
     assert_eq!((info.issuer.as_deref(), info.account.as_deref()), (Some("Banco"), Some("ana")));
     assert!(parse_totp("não é 2FA".into()).is_err());
+    // O código de um segredo ainda não salvo é o mesmo do item que o guarda.
+    let loose = totp_code(TOTP.into()).unwrap();
+    assert_eq!((loose.code.len(), loose.period_secs, loose.clock_warning), (6, 30, false));
+    assert!(totp_code("não é 2FA".into()).is_err());
 
     // Editar mantém o que não mudou.
     let mut edit = banco.clone();

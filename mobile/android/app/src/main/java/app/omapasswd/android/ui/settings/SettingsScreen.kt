@@ -12,6 +12,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +31,18 @@ import app.omapasswd.android.platform.AppLanguage
 
 /** Ajustes. Por ora só o idioma do app (D11); o resto chega no grupo 7. */
 @Composable
-fun SettingsScreen(language: AppLanguage) {
+fun SettingsScreen(language: AppLanguage, onTrash: () -> Unit = {}) {
     var chosen by remember { mutableStateOf(language.current()?.let(::normalize)) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
         Text(
             stringResource(R.string.nav_settings),
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
+        )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_trash)) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+            modifier = Modifier.padding(top = 16.dp).clickable(role = Role.Button, onClick = onTrash),
         )
         Text(
             stringResource(R.string.settings_language),

@@ -2,7 +2,8 @@ package app.omapasswd.android
 
 import android.view.WindowManager
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
@@ -37,7 +38,7 @@ class SecureWindowTest {
         runBlocking { fake.unlock(fake.server.password) }
         app.container = testContainer(fake, FakeDeviceSecurity(true))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNode(hasText(app.getString(R.string.nav_vault)) and isHeading()).assertExists()
+            compose.onNode(hasText(app.getString(R.string.nav_vault)) and isSelectable()).assertIsSelected()
             assertEquals(WindowManager.LayoutParams.FLAG_SECURE, secureFlag(scenario))
 
             runBlocking { fake.lock() }

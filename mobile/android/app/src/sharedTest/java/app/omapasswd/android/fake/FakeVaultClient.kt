@@ -84,6 +84,9 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     /** O QR de pareamento expirou (mais de 5 minutos) ou já foi usado. */
     var pairExpired = false
 
+    /** O relógio do aparelho difere do servidor no último sync. */
+    var clockWarning = false
+
     /** O `core` conta 14 dias sem a senha mestra. */
     var passwordExpired = false
 
@@ -135,6 +138,12 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         members[id] = mutableListOf(Member(server.accountId, server.email, Permission.MANAGE, you = true, creator = true))
         return id
     }
+
+    /** O id do cofre com este nome. */
+    fun vaultId(name: String): String = vaults.values.first { it.name == name }.vaultId
+
+    /** Todos os itens guardados, apagados ou não. */
+    fun allItems(): List<ItemRecord> = items.values.toList()
 
     /** Guarda um item direto, sem passar pela trava. */
     fun put(item: ItemRecord): ItemRecord {
@@ -401,7 +410,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         val spec = TotpSpec.parse(secret)
         val period = spec.info.periodSecs.toLong()
         val elapsed = (now() / 1000) % period
-        return TotpCode(spec.code(now()), period.toULong(), (period - elapsed).toULong(), clockWarning = false)
+        return TotpCode(spec.code(now()), period.toULong(), (period - elapsed).toULong(), clockWarning)
     }
 
     override suspend fun saveItem(item: ItemRecord): ItemRecord {
@@ -694,6 +703,12 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     }
 
     override fun parseTotp(text: String): TotpInfo = TotpSpec.parse(text).info
+
+    override fun totpCode(text: String): TotpCode {
+        val spec = TotpSpec.parse(text)
+        val period = spec.info.periodSecs.toLong()
+        return TotpCode(spec.code(now()), period.toULong(), (period - (now() / 1000) % period).toULong(), clockWarning = false)
+    }
 
     override fun passwordStrength(password: String, context: List<String>): UByte {
         if (context.any { it.isNotEmpty() && password.contains(it, ignoreCase = true) }) return 0u

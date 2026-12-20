@@ -5,6 +5,7 @@ import android.hardware.biometrics.BiometricManager
 import android.os.Build
 import app.omapasswd.android.data.FfiVaultClient
 import app.omapasswd.android.data.VaultClient
+import app.omapasswd.android.clip.SecureClipboard
 import app.omapasswd.android.lock.AutoLock
 import app.omapasswd.android.lock.LockSettings
 import app.omapasswd.android.platform.AppLanguage
@@ -15,7 +16,6 @@ import app.omapasswd.android.platform.DeviceSecurity
 import app.omapasswd.android.platform.KeystoreBiometricGate
 import app.omapasswd.android.platform.KeystoreSecretStore
 import app.omapasswd.android.platform.Prefs
-import app.omapasswd.android.platform.SharedPrefs
 import app.omapasswd.android.platform.SystemAppLanguage
 import app.omapasswd.android.platform.SystemBootCount
 import app.omapasswd.android.platform.SystemDeviceSecurity
@@ -40,6 +40,7 @@ class AppContainer(
     val deviceName: String,
     /** Os anexos decifrados para abrir (D9). */
     val openDir: File?,
+    val clipboard: SecureClipboard,
     /** Onde rodam as chamadas que tocam disco ou Keystore; os testes passam o principal. */
     val io: CoroutineDispatcher = Dispatchers.IO,
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -60,9 +61,12 @@ class AppContainer(
     }
 
     companion object {
+        /** A pasta dos anexos decifrados para abrir, dentro de `filesDir` (D9). */
+        const val OPEN_DIR = "open"
+
         fun create(context: Context): AppContainer {
-            val app = context.applicationContext
-            val prefs = SharedPrefs(app.getSharedPreferences("omapasswd", Context.MODE_PRIVATE))
+            val app = context.applicationContext as OmapasswdApp
+            val prefs = app.prefs
             return AppContainer(
                 client = FfiVaultClient.open(File(app.filesDir, "accounts"), KeystoreSecretStore()),
                 clock = Clock.systemDefaultZone(),
@@ -73,7 +77,8 @@ class AppContainer(
                 bootCount = SystemBootCount(app),
                 deviceName = listOf(Build.MANUFACTURER.replaceFirstChar(Char::uppercase), Build.MODEL)
                     .distinct().joinToString(" ").take(60),
-                openDir = File(app.cacheDir, "open"),
+                openDir = File(app.filesDir, OPEN_DIR),
+                clipboard = app.clipboard,
             )
         }
     }

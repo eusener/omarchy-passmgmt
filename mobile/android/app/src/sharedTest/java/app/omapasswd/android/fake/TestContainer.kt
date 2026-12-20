@@ -1,6 +1,7 @@
 package app.omapasswd.android.fake
 
 import app.omapasswd.android.AppContainer
+import app.omapasswd.android.clip.SecureClipboard
 import app.omapasswd.android.platform.AppLanguage
 import app.omapasswd.android.platform.BootCount
 import app.omapasswd.android.platform.DeviceSecurity
@@ -35,6 +36,7 @@ fun testContainer(
     bootCount: FakeBootCount = FakeBootCount(),
     prefs: Prefs = MemoryPrefs(),
     openDir: java.io.File? = null,
+    clipboard: FakeClipboard = FakeClipboard(),
 ) = AppContainer(
     client = client,
     clock = client.clock,
@@ -45,5 +47,6 @@ fun testContainer(
     bootCount = bootCount,
     deviceName = "Pixel de teste",
     openDir = openDir,
+    clipboard = SecureClipboard(clipboard, client.clock, prefs, clipboard),
     io = Dispatchers.Main.immediate,
 )

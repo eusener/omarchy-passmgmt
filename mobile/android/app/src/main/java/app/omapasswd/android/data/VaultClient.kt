@@ -5,6 +5,7 @@ import app.omapasswd.ffi.ClientInterface
 import app.omapasswd.ffi.PassphraseOptions
 import app.omapasswd.ffi.PasswordOptions
 import app.omapasswd.ffi.SecretStore
+import app.omapasswd.ffi.TotpCode
 import app.omapasswd.ffi.TotpInfo
 import java.io.File
 
@@ -22,6 +23,9 @@ interface VaultClient : ClientInterface {
 
     fun parseTotp(text: String): TotpInfo
 
+    /** O código atual de um segredo 2FA ainda não salvo. */
+    fun totpCode(text: String): TotpCode
+
     /** Força de 0 (fraquíssima) a 4 (forte). */
     fun passwordStrength(password: String, context: List<String>): UByte
 }
@@ -38,6 +42,8 @@ class FfiVaultClient private constructor(
         app.omapasswd.ffi.generatePassphrase(options)
 
     override fun parseTotp(text: String): TotpInfo = app.omapasswd.ffi.parseTotp(text)
+
+    override fun totpCode(text: String): TotpCode = app.omapasswd.ffi.totpCode(text)
 
     override fun passwordStrength(password: String, context: List<String>): UByte =
         app.omapasswd.ffi.passwordStrength(password, context)

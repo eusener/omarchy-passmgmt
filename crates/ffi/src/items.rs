@@ -845,6 +845,15 @@ pub fn parse_totp(text: String) -> Result<TotpInfo, FfiError> {
     Ok(TotpInfo { issuer: t.issuer.clone(), account: t.account.clone(), digits: t.digits, period_secs: t.period })
 }
 
+/// O código atual de um segredo 2FA ainda não salvo (a leitura do QR mostra
+/// o código antes de guardar). Sem conta aberta, não há aviso de relógio.
+#[uniffi::export]
+pub fn totp_code(text: String) -> Result<TotpCode, FfiError> {
+    let t = Totp::parse(&text).map_err(|e| FfiError::Invalid { detail: e.to_string() })?;
+    let now = (now_ms() / 1000) as u64;
+    Ok(TotpCode { code: t.code_at(now), period_secs: t.period, remaining_secs: t.remaining(now), clock_warning: false })
+}
+
 #[uniffi::export]
 pub fn generate_password(options: PasswordOptions) -> Result<String, FfiError> {
     let value = generator::password(&generator::PasswordOptions {

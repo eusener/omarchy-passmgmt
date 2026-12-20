@@ -42,11 +42,12 @@ class NavigationTest {
     fun trocaDeAba() {
         show()
         tab("Vault").assertIsSelected()
-        compose.onNode(hasText("Vault") and isHeading()).assertExists()
+        // O título do cofre é o nome dele.
+        compose.onNode(hasText("Pessoal") and isHeading()).assertExists()
         for (label in listOf("Generator", "Security", "Settings", "Vault")) {
             tab(label).performClick()
             tab(label).assertIsSelected()
-            compose.onNode(hasText(label) and isHeading()).assertExists()
+            compose.onNode(hasText(if (label == "Vault") "Pessoal" else label) and isHeading()).assertExists()
         }
     }
 

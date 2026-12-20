@@ -38,6 +38,7 @@ pub use items::{
     AttachmentInfo, CardData, CustomFieldRecord, FieldKind, IdentityData, ItemData, ItemKind, ItemRecord, ItemRevision,
     ItemSummary, LoginUrlRecord, PassphraseOptions, PasswordOptions, RecoveryCodeRecord, TotpCode, TotpInfo,
     TrashedItem, VaultInfo, WifiSecurity, generate_passphrase, generate_password, parse_totp, password_strength,
+    totp_code,
 };
 pub use store::{LockReason, SecretStore, SyncListener, SyncState, SyncStatus};
 

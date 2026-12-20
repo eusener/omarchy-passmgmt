@@ -59,15 +59,19 @@ fun QrScanner(
     hint: String,
     onResult: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** A mensagem para um QR de outro tipo; a câmera continua procurando. */
+    wrongKindText: String? = null,
+    /** Aceita também um texto digitado que não tem o prefixo (a chave 2FA em base32). */
+    acceptTyped: ((String) -> Boolean)? = null,
     permission: CameraPermission = LocalQrOverrides.current?.permission ?: rememberCameraPermission(),
     camera: @Composable (onText: (String) -> Unit) -> Unit = LocalQrOverrides.current?.camera ?: { CameraPreview(it, Modifier) },
 ) {
     var wrongKind by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
-    val accept: (String) -> Unit = { text ->
+    val accept: (String, Boolean) -> Unit = { text, typed ->
         if (!done) {
-            if (QrKind.of(text) in expected) {
+            if (QrKind.of(text) in expected || (typed && acceptTyped?.invoke(text.trim()) == true)) {
                 done = true
                 onResult(text.trim())
             } else {
@@ -86,10 +90,10 @@ fun QrScanner(
         ) {
             when {
                 permission.granted -> {
-                    camera(accept)
+                    camera { accept(it, false) }
                     Box(Modifier.size(220.dp).border(3.dp, Color(0xFF82D5CB), RoundedCornerShape(32.dp)))
                     Text(
-                        stringResource(if (wrongKind) R.string.qr_wrong_kind else R.string.qr_searching),
+                        if (wrongKind) wrongKindText ?: stringResource(R.string.qr_wrong_kind) else stringResource(R.string.qr_searching),
                         color = Color(0xFFECF2EF),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -105,7 +109,7 @@ fun QrScanner(
                 onDone = {
                     typing = false
                     wrongKind = false
-                    accept(it)
+                    accept(it, true)
                 },
             )
         } else {
@@ -115,7 +119,7 @@ fun QrScanner(
             }
         }
         if (wrongKind && !permission.granted) {
-            Text(stringResource(R.string.qr_wrong_kind), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            Text(wrongKindText ?: stringResource(R.string.qr_wrong_kind), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

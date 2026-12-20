@@ -18,4 +18,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Com a janela em foco o Android deixa ler a área de transferência (D7). */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) (application as OmapasswdApp).clipboard.onForeground()
+    }
 }
