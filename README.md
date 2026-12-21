@@ -80,6 +80,10 @@ O pacote instala a extensão no Chrome, no Chromium e no Firefox: feche e abra o
 
 O app inicia sozinho na bandeja da barra ao entrar no Omarchy, com um cadeado que mostra se o cofre está travado. Um ícone novo fica atrás da seta da bandeja: clique na seta e no alfinete ao lado do omapasswd para fixá-lo. O clique abre ou esconde a janela; o menu tem Abrir, Acesso rápido, Travar/Destravar, Sincronizar agora e Sair (que fecha o app até a próxima abertura ou sessão). Com o ícone ligado, fechar a janela só a esconde. Em Configurações › Barra e sessão, "Mostrar ícone na bandeja" e "Iniciar com a sessão" desligam cada coisa; a segunda vale só para o seu usuário (grava um `~/.config/autostart/omapasswd.desktop` com `Hidden=true`).
 
+### 6. App Android (opcional)
+
+O app do celular entra na mesma conta e funciona offline. A instalação é pelo APK da release; veja [Android](#android).
+
 ## Estrutura
 
 | Caminho | O que é |
@@ -91,6 +95,8 @@ O app inicia sozinho na bandeja da barra ao entrar no Omarchy, com um cadeado qu
 | `crates/wifi-helper` | Helper privilegiado para perfis do iwd |
 | `desktop/` | App desktop Qt/QML |
 | `extension/` | Extensão para Chromium e Firefox |
+| `crates/ffi` | Biblioteca do app Android (UniFFI sobre o `core`) |
+| `mobile/android/` | App Android (Kotlin e Jetpack Compose) |
 | `deploy/` | Docker Compose do servidor (com Caddy, ou para o Dokploy) |
 | `docs/` | Modelo de ameaça, protocolo criptográfico, sync, auto-hospedagem |
 
@@ -291,11 +297,31 @@ npm test           # detecção de formulários e porta nativa (vitest)
 npm run test:e2e   # Chromium do sistema com um host nativo falso (Playwright)
 ```
 
+## Android
+
+O app Android acessa os mesmos cofres do desktop: lista, busca, copia com limpeza automática da área de transferência, mostra códigos 2FA, cria e edita itens, anexa arquivos, gera senhas, mostra a Watchtower e compartilha cofres. Ele funciona offline e manda as mudanças na próxima conexão. Destrava com a senha mestra ou com a digital (ou o rosto), e trava ao apagar a tela, ao sair do app e depois do tempo de inatividade.
+
+**Requisitos:** Android 14 ou mais novo e um bloqueio de tela (PIN, padrão ou senha). A Secret Key fica guardada no Android Keystore, que só a libera com o aparelho destravado. Sem bloqueio de tela, o app não entra na conta.
+
+**Instalar:**
+
+1. Baixe o `omapasswd-X.Y.Z.apk` e o `SHA256SUMS` da [última release](https://github.com/eusener/omarchy-passmgmt/releases/latest).
+2. Confira o hash num computador: `sha256sum --check --ignore-missing SHA256SUMS`. Para ter certeza de que a lista é do projeto, confira também a assinatura dela: baixe o `SHA256SUMS.sig` e rode `gpg --verify SHA256SUMS.sig SHA256SUMS`, com a chave das releases importada (veja [Publicar uma versão](#publicar-uma-versão)).
+3. Opcional: `apksigner verify --print-certs omapasswd-X.Y.Z.apk` mostra o certificado `CN=omapasswd`, com SHA-256 `d1914ed15df469716c371bd3d33ca7c0e1b743e29e3822fd12d4855e64a3b247`. Toda versão sai com esse mesmo certificado, e por isso o Android aceita a atualização por cima, sem perder os dados.
+4. Passe o APK para o celular e abra-o. O Android pede para permitir a instalação vinda daquele app (o navegador ou o gerenciador de arquivos).
+
+**Entrar:** no desktop, abra "Adicionar dispositivo" e leia o QR com o celular. Outras formas: o Emergency Kit (digitando servidor, e-mail e Secret Key, ou lendo o QR do Kit) ou uma conta nova com um convite. Em todas, o último passo é a senha mestra.
+
+**Atualizar:** baixe o APK da versão nova e instale-o por cima. Os dados ficam.
+
+**Ainda não tem**, e fica para as próximas versões: preenchimento automático em outros apps, provedor de passkeys do Android, Wi-Fi (conectar a uma rede do cofre e o QR de visitas), agente SSH para o Termux e publicação na Google Play.
+
 ## Testes
 
 - `just check`: formatação, clippy e todos os testes (Rust, desktop e extensão). Os testes do daemon e do servidor usam o PostgreSQL de teste em `127.0.0.1:55432` (ou `TEST_DATABASE_URL`). Eles incluem a suíte de servidor adversário (`crates/omapasswd/tests/adversarial.rs`) e a conferência do `pg_dump` sem texto em claro (`security_review.rs`).
 - `tests/e2e.sh`: sobe o `deploy/compose.yaml` num projeto à parte (portas 18080 e 18443) e roda dois clientes e uma segunda conta contra ele. Cobre convite, pareamento por QR, sync em segundo plano, conflito offline, compartilhamento, remoção de membro, revogação e o TLS com X25519MLKEM768. No fim, derruba tudo, inclusive os volumes.
 - `tests/e2e-dokploy.sh`: o mesmo, com o `deploy/compose.dokploy.yaml` atrás de um Traefik chamado `dokploy-traefik`, com as labels que o Dokploy injeta (porta 19443).
+- App Android (em `mobile/android`): `./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug` roda os testes na JVM (Robolectric), confere as capturas de tela e roda o lint. `tools/connected-test.sh` roda os testes instrumentados num emulador ou aparelho no `adb`, com o servidor de teste no ar. O workflow `.github/workflows/android.yml` roda tudo isso e o `cargo test --workspace` a cada mudança em `mobile/`, `crates/` ou `Cargo.*`.
 - Opcionais, com rede: `cargo test -p omapasswd-core -- --ignored real_api interop` (API de senhas vazadas e TLS híbrido com a Cloudflare).
 
 O resultado da revisão de segurança está em `docs/threat-model.md`.
@@ -319,11 +345,32 @@ O workflow `.github/workflows/release.yml` monta a release da tag `vX.Y.Z` num A
 - o pacote `omapasswd-X.Y.Z-1-x86_64.pkg.tar.zst` e o banco do repositório pacman `omapasswd` (`omapasswd.db`, `omapasswd.files`), tudo assinado com GPG, mais a chave pública `omapasswd-keyring.asc`;
 - o `.xpi` do Firefox assinado no AMO (canal unlisted) e o `updates.json` que aponta para ele;
 - o `.crx` do Chromium, assinado com a chave da extensão (o mesmo que vai no pacote);
+- o APK do app Android, `omapasswd-X.Y.Z.apk`, assinado com a chave de release (esquemas v2 e v3) num job à parte, `android`. O job `build` depende dele: sem o APK, não há release;
 - o `SHA256SUMS` de todos os arquivos e a assinatura GPG dele, `SHA256SUMS.sig`, que o build local confere antes de usar o `.crx` e o `.xpi`.
 
 O `.xpi` é assinado antes de o pacote ser montado, para que o pacote instale a extensão desta mesma versão.
 
-Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` e `CHROMIUM_CRX_KEY` (a chave privada da extensão, em PEM). Sem eles, o build sai sem assinatura, sem `.xpi` e sem `.crx`, só para conferir.
+Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` e `CHROMIUM_CRX_KEY` (a chave privada da extensão, em PEM). Sem eles, o build sai sem assinatura, sem `.xpi` e sem `.crx`, só para conferir. O APK é diferente: o job `android` falha sem os quatro segredos `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`, e com ele o workflow inteiro, porque a release nunca leva um APK sem assinatura.
+
+**Chaves de release e backup.** Três chaves assinam as releases, e cada uma fica no segredo do GitHub e numa cópia fora do repositório:
+
+| Chave | Cópia local | Segredos |
+|---|---|---|
+| GPG do repositório pacman (Ed25519, `1D94BD5B…3C0440FB`) | `~/.gnupg` | `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID` |
+| Extensão no Chromium (RSA, PEM) | `~/.config/omapasswd-release/chromium-extension.pem` | `CHROMIUM_CRX_KEY` |
+| App Android (keystore PKCS12, alias `omapasswd`) | `~/.config/omapasswd-release/android-release.jks`, com as senhas em `android-release.env` | `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
+
+Guarde as três juntas num backup cifrado fora desta máquina (`gpg --armor --export-secret-keys 1D94BD5B20DDB3DC57B83E84D3A46EFF3C0440FB` e a pasta `~/.config/omapasswd-release/`). Perder uma delas tem custo: sem a do Android, as próximas versões não instalam por cima das antigas, e quem usa o app teria de desinstalar e entrar de novo. Sem a da extensão, o ID dela no Chromium muda. Sem a GPG, cada máquina precisa confiar numa chave nova.
+
+Para cadastrar os segredos do Android a partir da cópia local:
+
+```sh
+. ~/.config/omapasswd-release/android-release.env
+base64 -w0 ~/.config/omapasswd-release/android-release.jks | gh secret set ANDROID_KEYSTORE_B64
+printf %s "$ANDROID_KEYSTORE_PASSWORD" | gh secret set ANDROID_KEYSTORE_PASSWORD
+printf %s "$ANDROID_KEY_ALIAS" | gh secret set ANDROID_KEY_ALIAS
+printf %s "$ANDROID_KEY_PASSWORD" | gh secret set ANDROID_KEY_PASSWORD
+```
 
 Para testar o build sem o GitHub, num Arch como usuário comum: `bin/release-build /tmp/release` (com `GPGKEY=<id>` para assinar, `OMAPASSWD_CRX_KEY=<pem>` para o `.crx` e `OMAPASSWD_SIGNED_XPI=<xpi>` para o `.xpi`).
 

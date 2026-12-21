@@ -18,6 +18,12 @@
 #   CHROMIUM_CRX_KEY        chave privada RSA da extensão no Chromium, em PEM (a
 #                           que fixa o ID cjlgafjmohgphialochobbgifkkdbkin; o
 #                           pack-crx.mjs recusa outra)
+#   ANDROID_KEYSTORE_B64    keystore de release do app Android, em base64
+#                           (~/.config/omapasswd-release/android-release.jks)
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#                           a senha da keystore, o alias da chave e a senha dela
+# O job android falha sem os quatro ANDROID_*: a release nunca leva um APK sem
+# assinatura, e sem o APK o build não roda.
 # Sem eles, o build sai sem assinatura, sem .xpi e sem .crx, e a publicação é recusada.
 
 name: release
@@ -44,7 +50,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  android:
+    if: github.event_name == 'workflow_dispatch' || vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: "29.0.14206865"
+      CARGO_NDK_VERSION: "4.1.2"
+    steps:
+      - name: Segredos da assinatura
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KS_PASS" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::o APK da release exige ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Versão
+        run: echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Rust, cargo-ndk e NDK
+        run: |
+          rustup show active-toolchain || rustup toolchain install  # lê o rust-toolchain.toml
+          cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+
+      - name: APK de release (sem assinatura)
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Assinar (apksigner, v2 e v3)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          ks="$RUNNER_TEMP/release.jks"
+          (umask 077 && printf '%s' "$KS" | base64 -d > "$ks")
+          mkdir -p apk
+          "$bt/zipalign" -p -f 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          # Com minSdk 34 o apksigner pularia o v2 (o v3 basta a partir do Android
+          # 9); --min-sdk-version 24 mantém os dois blocos, como pede o D13.
+          "$bt/apksigner" sign --ks "$ks" --ks-pass env:KS_PASS --ks-key-alias "$ALIAS" --key-pass env:KEY_PASS \
+            --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+            --out "apk/omapasswd-$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$ks"
+          "$bt/apksigner" verify --verbose --print-certs --min-sdk-version 24 "apk/omapasswd-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: apk/
+          if-no-files-found: error
+
   build:
+    needs: android
     if: github.event_name == 'workflow_dispatch' || vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -135,8 +211,16 @@ jobs:
           chown builder: "$key"
           echo "OMAPASSWD_CRX_KEY=$key" >> "$GITHUB_ENV"
 
+      - name: APK do app Android
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: out/
+
       - name: Pacote e repositório pacman
         run: |
+          # O APK já está em out/: entra no SHA256SUMS assinado e na release.
+          chown -R builder: out
           sudo -H -u builder rustup toolchain install  # lê o rust-toolchain.toml
           sudo -H -u builder env GPGKEY="${GPGKEY:-}" OMAPASSWD_CRX_KEY="${OMAPASSWD_CRX_KEY:-}" \
             OMAPASSWD_SIGNED_XPI="${OMAPASSWD_SIGNED_XPI:-}" bin/release-build "$PWD/out"
@@ -158,5 +242,5 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --verify-tag --title "omapasswd $VERSION" \
-              --notes "Pacote, repositório pacman e extensão do Firefox da versão $VERSION. Instalação: README › Instalar pelo repositório."
+              --notes "Pacote, repositório pacman, extensões e app Android (omapasswd-$VERSION.apk) da versão $VERSION. Instalação: README › Instalar pelo repositório e README › Android."
           gh release upload "$TAG" out/* --clobber
