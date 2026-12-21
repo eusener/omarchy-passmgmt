@@ -17,6 +17,7 @@ import app.omapasswd.android.ui.theme.OmapasswdTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +30,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "pt-rBR-$PHONE")
 class LanguageTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun accessibilityChecks() = compose.accessibilityChecks()
 
     @Test
     fun abasEmPortuguesESeletorDeIdioma() {

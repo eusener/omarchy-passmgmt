@@ -62,7 +62,7 @@ Cada tarefa move uma parte e faz o daemon chamar a função movida no mesmo comm
 
 ## 8. Tablet, acessibilidade e mockups
 
-- [ ] 8.1 Aplicar o `ListDetailPaneScaffold` ao cofre, com barra lateral em telas expandidas e preservação do item ao girar ou estreitar; verificação: teste de UI num perfil de tablet que seleciona um item e gira a tela, e captura em tablet.
+- [x] 8.1 Aplicar o `ListDetailPaneScaffold` ao cofre, com barra lateral em telas expandidas e preservação do item ao girar ou estreitar; verificação: teste de UI num perfil de tablet que seleciona um item e gira a tela, e captura em tablet.
 - [ ] 8.2 Revisar alvos de toque de 48 dp, rótulos do TalkBack e fonte em 200%; verificação: `AccessibilityChecks` do Espresso ligado em todos os testes de UI, e uma passagem manual com o TalkBack registrada em `mobile/android/docs/acessibilidade.md`.
 - [ ] 8.3 Completar os testes de captura (D15) para todas as telas do critério de sucesso (entrar, destravar, cofre, item, edição com anexos, gerador, Segurança, compartilhar, Ajustes, QR de 2FA), em claro e escuro e em pt-BR e inglês, mais cofre e item no tablet, e gravar as imagens. Depois, montar em `mobile/android/docs/mockups.md` a tabela com cada captura ao lado do nome da tela no mockup, para o usuário julgar. Verificação: `verifyRoborazziDebug` passa, e o usuário marca cada linha como "confere" ou anota a diferença aceita.
 

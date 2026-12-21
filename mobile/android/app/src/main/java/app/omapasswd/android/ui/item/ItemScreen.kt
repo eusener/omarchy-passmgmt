@@ -78,6 +78,7 @@ fun ItemScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenSecurity: () -> Unit,
+    showBack: Boolean = true,
 ) {
     val item = vm.item
     val copy = rememberCopy(container)
@@ -87,8 +88,12 @@ fun ItemScreen(
     val picker = rememberFilePicker(onLeave = container.autoLock::expectExit)
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                }
+            } else {
+                Box(Modifier.size(48.dp))
             }
             Box(Modifier.weight(1f))
             if (item != null && !vm.readOnly) {

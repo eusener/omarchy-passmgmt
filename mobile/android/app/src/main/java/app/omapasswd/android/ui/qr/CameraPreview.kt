@@ -1,6 +1,7 @@
 package app.omapasswd.android.ui.qr
 
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -22,6 +23,8 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
 /** A câmera traseira com o leitor de QR do ML Kit, empacotado no APK (D8). */
+// `proxy.image` (o quadro da câmera para o ML Kit) ainda é API experimental do CameraX.
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 fun CameraPreview(onText: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current

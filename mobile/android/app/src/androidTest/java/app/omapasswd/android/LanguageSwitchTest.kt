@@ -17,6 +17,7 @@ import app.omapasswd.android.platform.SystemAppLanguage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +26,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LanguageSwitchTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Before
+    fun accessibilityChecks() = compose.enableAccessibilityChecks()
 
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as OmapasswdApp
     private val language get() = SystemAppLanguage(app)

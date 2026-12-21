@@ -32,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -44,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -96,6 +98,7 @@ fun VaultScreen(
     onLock: () -> Unit,
     onShare: (String) -> Unit = {},
     onInvites: () -> Unit = {},
+    selected: ItemSummary.() -> Boolean = { false },
 ) {
     val sync by container.client.events.state.collectAsStateWithLifecycle()
     val copy = rememberCopy(container)
@@ -130,8 +133,11 @@ fun VaultScreen(
                     else -> RoundedCornerShape(6.dp)
                 }
                 val what = s.mainField?.let { stringResource(mainFieldLabel(it)) }
+                val isSelected = s.selected()
                 Row(
-                    Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                    Modifier.fillMaxWidth().clip(shape)
+                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .semantics { this.selected = isSelected }
                         .clickable { onOpen(s) }.padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -325,7 +331,8 @@ private fun Filters(vm: VaultViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewItemSheet(onDismiss: () -> Unit, onPick: (NewKind) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // A alça padrão tem 32 dp de largura: abaixo do alvo de toque de 48 dp.
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { BottomSheetDefaults.DragHandle(width = 48.dp) }) {
         Text(
             stringResource(R.string.new_item),
             style = MaterialTheme.typography.headlineSmall,

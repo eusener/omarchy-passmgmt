@@ -172,6 +172,11 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         return id
     }
 
+    /** Alguém que já aceitou o convite para o cofre. */
+    fun addMember(vaultId: String, email: String, permission: Permission) {
+        members.getValue(vaultId) += Member("conta-" + email.substringBefore('@'), email, permission, you = false, creator = false)
+    }
+
     /** Os membros de um cofre, como o servidor os tem. */
     fun membersOf(vaultId: String): List<Member> = members.getValue(vaultId).toList()
 

@@ -80,6 +80,15 @@ import app.omapasswd.android.ui.share.ShareScreen
 import app.omapasswd.android.ui.share.ShareViewModel
 import app.omapasswd.android.ui.vault.tell
 import kotlinx.coroutines.launch
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /** As quatro abas do app destravado. */
 enum class Tab(val route: String, @StringRes val label: Int, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
@@ -162,7 +171,89 @@ fun MainScaffold(container: AppContainer, onSignedOut: () -> Unit = {}) {
 private class Handoff {
     var prefill: LoginPrefill? = null
 
+    /** O item que o cofre deve abrir ao voltar para a lista (depois de criar um). */
+    var open by mutableStateOf<String?>(null)
+
     fun take(): LoginPrefill? = prefill.also { prefill = null }
+}
+
+/** A chave de um item no painel de detalhe: cofre e item. */
+private fun itemKey(vaultId: String, itemId: String) = vaultId + "\n" + itemId
+
+/** Volta para a lista do cofre e abre o item ao lado (ou por cima, no celular). */
+private fun NavHostController.openItem(handoff: Handoff, vaultId: String, itemId: String) {
+    handoff.open = itemKey(vaultId, itemId)
+    popBackStack(VAULT_LIST, inclusive = false)
+}
+
+/**
+ * Lista e detalhe do cofre (`ListDetailPaneScaffold`, D1): lado a lado em
+ * telas expandidas, um por vez no celular. O item aberto fica no estado salvo
+ * do navegador, então continua aberto ao girar ou estreitar a janela.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff: Handoff) {
+    val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+    val scope = rememberCoroutineScope()
+    val open = handoff.open
+    LaunchedEffect(open) {
+        if (open != null) {
+            handoff.open = null
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, open)
+        }
+    }
+    val twoPanes = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
+        navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
+    val key = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
+    val back: () -> Unit = { scope.launch { navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange) } }
+    NavigableListDetailPaneScaffold(
+        navigator = navigator,
+        defaultBackBehavior = BackNavigationBehavior.PopUntilContentChange,
+        listPane = {
+            AnimatedPane {
+                VaultScreen(
+                    container,
+                    viewModel { VaultViewModel(container) },
+                    onOpen = { s -> scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, itemKey(s.vaultId, s.id)) } },
+                    onNew = { kind, vaultId ->
+                        when (kind) {
+                            NewKind.Totp -> nav.navigate(VAULT_SCAN2FA)
+                            NewKind.Password -> nav.tab(Tab.Generator)
+                            else -> nav.navigate(editRoute(vaultId, null, kind.kind))
+                        }
+                    },
+                    onLock = container.autoLock::button,
+                    onShare = { nav.navigate("vault/share/" + Uri.encode(it)) },
+                    onInvites = { nav.navigate(VAULT_INVITES) },
+                    selected = { twoPanes && key == itemKey(vaultId, id) },
+                )
+            }
+        },
+        detailPane = {
+            AnimatedPane {
+                if (key == null) {
+                    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.vault_pick_item),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    val (v, i) = key.split("\n", limit = 2)
+                    ItemScreen(
+                        container,
+                        viewModel(key = "item:$key") { ItemViewModel(container, v, i) },
+                        onBack = back,
+                        onEdit = { nav.navigate(editRoute(v, i, null)) },
+                        onOpenSecurity = { nav.tab(Tab.Security) },
+                        showBack = !twoPanes,
+                    )
+                }
+            }
+        },
+    )
 }
 
 private const val VAULT_LIST = "vault/list"
@@ -174,8 +265,6 @@ private const val SETTINGS_DEVICES = "settings/devices"
 private const val SETTINGS_KIT = "settings/kit"
 private const val SETTINGS_INTEGRITY = "settings/integrity"
 private const val SETTINGS_SIGN_OUT = "settings/sign-out"
-
-private fun itemRoute(vaultId: String, itemId: String) = "vault/item/${Uri.encode(vaultId)}/${Uri.encode(itemId)}"
 
 private fun editRoute(vaultId: String?, itemId: String?, kind: ItemKind?, handoff: Boolean = false): String {
     val q = listOfNotNull(
@@ -196,37 +285,7 @@ private fun NavHostController.tab(tab: Tab) = navigate(tab.route) {
 
 private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, leaks: (Long) -> Unit) {
     navigation(startDestination = VAULT_LIST, route = Tab.Vault.route) {
-        composable(VAULT_LIST) {
-            VaultScreen(
-                container,
-                viewModel { VaultViewModel(container) },
-                onOpen = { nav.navigate(itemRoute(it.vaultId, it.id)) },
-                onNew = { kind, vaultId ->
-                    when (kind) {
-                        NewKind.Totp -> nav.navigate(VAULT_SCAN2FA)
-                        NewKind.Password -> nav.tab(Tab.Generator)
-                        else -> nav.navigate(editRoute(vaultId, null, kind.kind))
-                    }
-                },
-                onLock = container.autoLock::button,
-                onShare = { nav.navigate("vault/share/" + Uri.encode(it)) },
-                onInvites = { nav.navigate(VAULT_INVITES) },
-            )
-        }
-        composable(
-            "vault/item/{v}/{i}",
-            arguments = listOf(navArgument("v") { type = NavType.StringType }, navArgument("i") { type = NavType.StringType }),
-        ) { entry ->
-            val v = entry.arguments?.getString("v")!!
-            val i = entry.arguments?.getString("i")!!
-            ItemScreen(
-                container,
-                viewModel { ItemViewModel(container, v, i) },
-                onBack = { nav.popBackStack() },
-                onEdit = { nav.navigate(editRoute(v, i, null)) },
-                onOpenSecurity = { nav.tab(Tab.Security) },
-            )
-        }
+        composable(VAULT_LIST) { VaultPanes(container, nav, handoff) }
         composable(
             "vault/edit?v={v}&i={i}&kind={kind}&handoff={handoff}",
             arguments = listOf("v", "i", "kind", "handoff").map { name ->
@@ -252,7 +311,7 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
                                 // Editar volta para onde estava (o item, a Segurança).
                                 nav.popBackStack()
                             } else {
-                                nav.navigate(itemRoute(v, i)) { popUpTo(entry.destination.id) { inclusive = true } }
+                                nav.openItem(handoff, v, i)
                             }
                             leaks(n)
                         },
@@ -264,9 +323,7 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
         composable(VAULT_SCAN2FA) {
             Scan2faScreen(
                 viewModel {
-                    Scan2faViewModel(container) { v, i ->
-                        nav.navigate(itemRoute(v, i)) { popUpTo(VAULT_LIST) }
-                    }
+                    Scan2faViewModel(container) { v, i -> nav.openItem(handoff, v, i) }
                 },
                 onBack = { nav.popBackStack() },
                 onNewLogin = { p ->

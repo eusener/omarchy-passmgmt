@@ -118,6 +118,7 @@
     <string name="biometric_expired">Faz 14 dias sem a senha mestra: digite-a para voltar a usar a digital.</string>
     <string name="biometric_invalidated">Uma biometria nova foi cadastrada no aparelho. Digite a senha mestra e reative a digital em Ajustes.</string>
     <string name="unlock_wrong">Senha mestra incorreta.</string>
+    <string name="vault_pick_item">Escolha um item para ver os detalhes.</string>
     <string name="vault_switch">Trocar de cofre</string>
     <string name="vault_own">seu</string>
     <string name="vault_shared">compartilhado</string>

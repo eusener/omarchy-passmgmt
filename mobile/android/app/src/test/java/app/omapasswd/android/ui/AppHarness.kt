@@ -16,7 +16,16 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
@@ -42,6 +51,12 @@ import app.omapasswd.android.ui.theme.OmapasswdTheme
  * jeito de simular o processo morto ([restart]).
  */
 class AppHarness(val compose: ComposeContentTestRule) {
+    init {
+        // Toda ação dos testes de UI passa pelo Accessibility Test Framework
+        // (alvos de toque, rótulos, contraste), como pede a tarefa 8.2.
+        compose.accessibilityChecks()
+    }
+
     val clock = TestClock()
     val fake = FakeVaultClient(clock)
     val bio = FakeBiometricGate()
@@ -72,13 +87,34 @@ class AppHarness(val compose: ComposeContentTestRule) {
 
     fun newContainer() = testContainer(fake, biometric = bio, bootCount = boot, prefs = prefs, clipboard = clip)
 
-    fun show() {
+    /** Tema escuro nas capturas. */
+    var dark = false
+
+    /** O tamanho da janela, quando o teste a estreita ou gira; nulo é o do perfil. */
+    var window by mutableStateOf<DpSize?>(null)
+
+    /** Os ViewModels sobrevivem a girar a tela, como no Android. */
+    private val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+
+    /** Com [restoration], o teste pode simular a tela recriada (girar o aparelho). */
+    fun show(restoration: StateRestorationTester? = null) {
         container = newContainer()
-        compose.setContent {
+        val set: (@Composable () -> Unit) -> Unit = restoration?.let { r -> { c -> r.setContent(c) } } ?: { c -> compose.setContent(c) }
+        set {
             key(generation) {
-                val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
-                CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalQrOverrides provides overrides, LocalFilePicker provides picker) {
-                    OmapasswdTheme(dynamicColor = false) { AppRoot(container) }
+                val real = LocalWindowInfo.current
+                val density = LocalDensity.current
+                val size = window
+                val info = if (size == null) real else object : WindowInfo by real {
+                    override val containerSize get() = with(density) { IntSize(size.width.roundToPx(), size.height.roundToPx()) }
+                }
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalQrOverrides provides overrides,
+                    LocalFilePicker provides picker,
+                    LocalWindowInfo provides info,
+                ) {
+                    OmapasswdTheme(darkTheme = dark, dynamicColor = false) { AppRoot(container) }
                 }
             }
         }
@@ -86,15 +122,16 @@ class AppHarness(val compose: ComposeContentTestRule) {
     }
 
     /** Conta no aparelho e cofre destravado: abre direto nas abas. */
-    fun openVault() {
+    fun openVault(restoration: StateRestorationTester? = null) {
         if (fake.account() == null) fake.seedAccount()
         kotlinx.coroutines.runBlocking { fake.unlock(fake.server.password) }
-        show()
+        show(restoration)
     }
 
     /** O processo morreu e o app abriu de novo: só o disco (o falso) sobrevive. */
     fun restart() {
         container = newContainer()
+        owner.viewModelStore.clear()
         generation++
         compose.waitForIdle()
     }

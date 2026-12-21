@@ -12,6 +12,7 @@ import app.omapasswd.android.fake.TestClock
 import app.omapasswd.android.fake.testContainer
 import app.omapasswd.android.ui.theme.OmapasswdTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = PHONE)
 class ScreenLockTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun accessibilityChecks() = compose.accessibilityChecks()
 
     private val fake = FakeVaultClient(TestClock())
 

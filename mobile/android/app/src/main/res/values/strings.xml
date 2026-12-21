@@ -123,6 +123,7 @@
     <string name="biometric_expired">14 days without the master password: type it to use fingerprint unlock again.</string>
     <string name="biometric_invalidated">A new fingerprint or face was added to this phone. Type the master password and turn fingerprint unlock on again in Settings.</string>
     <string name="unlock_wrong">Wrong master password.</string>
+    <string name="vault_pick_item">Pick an item to see its details.</string>
     <string name="vault_switch">Switch vault</string>
     <string name="vault_own">yours</string>
     <string name="vault_shared">shared</string>

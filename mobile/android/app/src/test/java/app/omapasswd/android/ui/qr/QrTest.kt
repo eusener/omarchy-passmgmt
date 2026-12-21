@@ -15,6 +15,8 @@ import app.omapasswd.android.ui.theme.OmapasswdTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import app.omapasswd.android.ui.accessibilityChecks
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = PHONE)
 class QrTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun accessibilityChecks() = compose.accessibilityChecks()
 
     @Test
     fun osTresFormatos() {

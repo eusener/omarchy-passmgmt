@@ -166,7 +166,8 @@ fun GeneratorScreen(container: AppContainer, vm: GeneratorViewModel, onSaveAsLog
             val names = listOf(R.string.strength_0, R.string.strength_1, R.string.strength_2, R.string.strength_3, R.string.strength_4)
             LinearProgressIndicator(progress = { (vm.strength + 1) / 5f }, modifier = Modifier.fillMaxWidth())
             Text(stringResource(R.string.strength_label, stringResource(names[vm.strength.coerceIn(0, 4)])), style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Com fonte grande os dois botões não cabem lado a lado: o segundo desce.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::generate, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(painterResource(R.drawable.ic_sync), contentDescription = null)
                     Text(stringResource(R.string.gen_again), Modifier.padding(start = 8.dp))

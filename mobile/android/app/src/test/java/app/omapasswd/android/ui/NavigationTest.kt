@@ -15,6 +15,7 @@ import app.omapasswd.android.fake.testContainer
 import app.omapasswd.android.ui.theme.OmapasswdTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = PHONE)
 class NavigationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun accessibilityChecks() = compose.accessibilityChecks()
 
     private fun show(dark: Boolean = false) {
         val fake = FakeVaultClient(TestClock()).apply { seedAccount() }
