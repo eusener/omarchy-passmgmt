@@ -50,7 +50,15 @@ class AttachmentFfiTest {
         val client = FfiVaultClient.open(File(dir, "accounts"), KeystoreSecretStore(alias))
         TestAccount.register(client, "anexo@exemplo.com", slot = 0)
 
-        val vault = client.vaults().first().vaultId
+        // O cofre pessoal de uma conta nova chega em segundo plano, logo depois do cadastro.
+        val vault = withTimeout(30_000) {
+            var list = client.vaults()
+            while (list.isEmpty()) {
+                kotlinx.coroutines.delay(100)
+                list = client.vaults()
+            }
+            list.first().vaultId
+        }
         val item = client.saveItem(
             ItemRecord(vault, "", "Documentos", "", false, emptyList(), emptyList(), emptyList(), 0, 0, false, false, ItemData.SecureNote),
         )
