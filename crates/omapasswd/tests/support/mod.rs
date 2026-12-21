@@ -5,5 +5,6 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod native;
+pub mod panel;
 
 pub use omapasswd_test_support::*;

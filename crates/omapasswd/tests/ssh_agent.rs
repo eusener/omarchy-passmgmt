@@ -16,6 +16,7 @@ use omapasswd::daemon::{server, session::Daemon, ssh_agent};
 use omapasswd_proto::ipc::{Role, codes};
 use serde_json::{Value, json};
 use support::PASSWORD;
+use support::panel::FakePanel;
 
 #[derive(Default)]
 struct Answers {
@@ -23,7 +24,7 @@ struct Answers {
     queue: VecDeque<Value>,
 }
 
-/// Responde aos pedidos como a GUI: destrava com a senha e aprova ou nega assinaturas.
+/// Responde aos pedidos como a GUI: aprova ou nega assinaturas.
 async fn answer_prompts(socket: PathBuf, answers: Arc<Mutex<Answers>>) {
     let mut gui = Client::connect(&socket, Role::Gui, "respondedor").await.unwrap();
     loop {
@@ -34,18 +35,20 @@ async fn answer_prompts(socket: PathBuf, answers: Arc<Mutex<Answers>>) {
         let kind = params["kind"].as_str().unwrap_or_default().to_owned();
         let answer = {
             let mut a = answers.lock().unwrap();
-            a.seen.push((kind.clone(), params["details"].clone()));
-            if kind == "unlock" {
-                json!({ "approved": true })
-            } else {
-                a.queue.pop_front().unwrap_or(json!({ "approved": true }))
-            }
+            a.seen.push((kind, params["details"].clone()));
+            a.queue.pop_front().unwrap_or(json!({ "approved": true }))
         };
-        if kind == "unlock" {
-            gui.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
-        }
         gui.call("prompt.answer", json!({ "id": params["id"], "answer": answer })).await.unwrap();
     }
+}
+
+/// O painel de desbloqueio: destrava com a senha quando o daemon o abre.
+async fn unlock_from_panel(socket: PathBuf, panel: FakePanel, answers: Arc<Mutex<Answers>>) {
+    let id = panel.launch(1).await;
+    let mut gui = Client::connect(&socket, Role::Gui, "painel").await.unwrap();
+    let prompt = gui.call("prompt.get", json!({ "id": id })).await.unwrap();
+    answers.lock().unwrap().seen.push(("unlock".into(), prompt["details"].clone()));
+    gui.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
 }
 
 struct Sshd {
@@ -142,7 +145,9 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rt/daemon.sock");
     let agent = dir.path().join("rt/ssh-agent.sock");
-    let daemon = Daemon::new(dir.path().join("data"));
+    let mut daemon = Daemon::new(dir.path().join("data"));
+    let panel = FakePanel::new(dir.path());
+    daemon.prompts.command = Some(panel.command.clone());
     tokio::spawn(ssh_agent::serve(server::bind(&agent).unwrap(), daemon.clone()));
     tokio::spawn(server::serve(server::bind(&socket).unwrap(), daemon));
     let mut gui = Client::connect(&socket, Role::Gui, "teste").await.unwrap();
@@ -265,9 +270,10 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
 
     // Cofre travado: o agente pede o desbloqueio; as aprovações lembradas caem.
     gui.call("lock", json!(null)).await.unwrap();
+    tokio::spawn(unlock_from_panel(socket.clone(), panel, answers.clone()));
     let (ok, out) = run("ssh-add", vec!["-l".into()], env.clone()).await;
     assert!(ok, "{out}");
-    assert!(answers.lock().unwrap().seen.iter().any(|(k, _)| k == "unlock"));
+    assert!(answers.lock().unwrap().seen.iter().any(|(k, d)| k == "unlock" && d["requested_by"] == "ssh"));
     let before = sign_prompts(&answers).len();
     let (ok, out) = run("ssh", ssh_to(one.port, "true"), vec![]).await;
     assert!(ok, "{out}");

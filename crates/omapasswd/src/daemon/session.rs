@@ -224,6 +224,7 @@ fn account_error(e: AccountError) -> MethodError {
 impl Daemon {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings = super::settings::Settings::load(&data_dir);
+        let events = broadcast::channel(256).0;
         Self {
             session: Arc::new(Mutex::new(Session {
                 data_dir,
@@ -247,9 +248,9 @@ impl Daemon {
                 ssh_approvals: Default::default(),
                 retry_after: None,
             })),
-            events: broadcast::channel(256).0,
+            prompts: super::prompts::Prompts::new(events.clone()),
+            events,
             authorizer: super::quick::Authorizer::Polkit,
-            prompts: super::prompts::Prompts::default(),
             native_hosts: Arc::default(),
             legacy_extension: Arc::default(),
             authenticator: Arc::new(super::libfido2::Libfido2::default()),
@@ -671,18 +672,26 @@ impl Daemon {
             "security_keys.remove" => super::security_keys::remove(self, p).await,
             "security_keys.require" => super::security_keys::require(self, p).await,
             "unlock.prompt" => {
-                // Pede à GUI que destrave (ela chama `unlock` e responde ao pedido).
-                if !self.session.lock().await.locked() {
-                    return Ok(json!({ "locked": false }));
-                }
+                // Abre o painel e espera: ele chama `unlock` e o pedido se resolve.
+                let requested_by = json!(role);
                 let answer = self
-                    .ask("unlock", json!({ "requested_by": role }))
+                    .ask_unlock(requested_by.as_str().unwrap_or_default())
                     .await
                     .map_err(|e| MethodError::new(codes::DENIED, e.to_string()))?;
                 if self.session.lock().await.locked() || !super::prompts::approved(&answer) {
                     return Err(MethodError::new(codes::LOCKED, "cofre continua travado"));
                 }
                 Ok(json!({ "locked": false }))
+            }
+            "unlock.show" => {
+                // Como `unlock.prompt`, mas sem esperar: a conexão da bandeja
+                // continua recebendo eventos com o painel aberto.
+                let s = self.session.lock().await;
+                if !s.locked() {
+                    return Ok(json!({ "locked": false }));
+                }
+                self.prompts.request_unlock("gui").map_err(|e| MethodError::new(codes::UNAVAILABLE, e.to_string()))?;
+                Ok(json!({ "shown": true }))
             }
             "lan.compare" => {
                 let addr: std::net::SocketAddr = p
@@ -706,18 +715,14 @@ impl Daemon {
             }
             "prompt.get" => {
                 let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
-                let prompt = self
-                    .prompts
-                    .get(id)
-                    .await
-                    .ok_or_else(|| MethodError::new(codes::NOT_FOUND, "pedido não existe mais"))?;
+                let prompt =
+                    self.prompts.get(id).ok_or_else(|| MethodError::new(codes::NOT_FOUND, "pedido não existe mais"))?;
                 Ok(json!({ "id": prompt.id, "kind": prompt.kind, "details": prompt.details }))
             }
             "prompt.pending" => {
                 let list: Vec<Value> = self
                     .prompts
                     .pending()
-                    .await
                     .into_iter()
                     .map(|p| json!({ "id": p.id, "kind": p.kind, "details": p.details }))
                     .collect();
@@ -726,7 +731,7 @@ impl Daemon {
             "prompt.answer" => {
                 let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
                 let answer = p.get("answer").cloned().unwrap_or(Value::Null);
-                Ok(json!({ "delivered": self.prompts.answer(id, answer).await }))
+                Ok(json!({ "delivered": self.prompts.answer(id, answer) }))
             }
             "sync" => {
                 let s = self.session.lock().await;
@@ -814,6 +819,20 @@ impl Daemon {
             .await
     }
 
+    /// Pede para destravar pelo painel e espera. Volta aprovado na hora se o
+    /// cofre já está destravado.
+    pub async fn ask_unlock(&self, requested_by: &str) -> Result<Value, super::prompts::PromptError> {
+        let answer = {
+            // Com a sessão presa, um desbloqueio não passa entre a conferência e o pedido.
+            let s = self.session.lock().await;
+            if !s.locked() {
+                return Ok(json!({ "approved": true }));
+            }
+            self.prompts.request_unlock(requested_by)?
+        };
+        answer.await.map_err(|_| super::prompts::PromptError::Timeout)
+    }
+
     /// Trava a sessão: as chaves e os itens decifrados são descartados (e
     /// zerados, pelos tipos do núcleo) e os clientes são avisados.
     pub async fn lock(&self, reason: &str) {
@@ -877,6 +896,7 @@ impl Daemon {
             s.quick = super::quick::QuickUnlock::new(s.accounts.values().map(|a| (&a.device, &a.unlocked)), ttl);
         }
         let _ = self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": opened }) });
+        self.prompts.unlocked();
         // Backup semanal que venceu com o cofre travado: roda agora.
         let daemon = self.clone();
         tokio::spawn(async move { super::backups::run_if_due(&daemon, accounts::now_ms()).await });
@@ -920,6 +940,7 @@ impl Daemon {
         s.full_unlock_at = accounts::now_ms();
         let _ =
             self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": ids, "quick": true }) });
+        self.prompts.unlocked();
         Ok(json!({ "unlocked": ids }))
     }
 
@@ -1023,6 +1044,7 @@ impl Daemon {
         // Cadastro e primeiro acesso usam a senha mestra: desbloqueio completo.
         s.full_unlock_at = accounts::now_ms();
         let _ = self.events.send(Event { method: "unlocked".into(), params: json!({ "accounts": [account_id] }) });
+        self.prompts.unlocked();
         Ok(())
     }
 }

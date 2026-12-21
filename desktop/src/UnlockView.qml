@@ -15,8 +15,8 @@ Item {
     property bool embedded: false
     // O título "Cofre travado" (no painel de um pedido, o pedido já diz o que é).
     property bool showTitle: !embedded
-    // Num pedido de outro programa, "Negar" fica ao lado do Destravar.
-    property bool canDeny: false
+    // Num pedido, o botão que o recusa fica ao lado do Destravar.
+    property string denyText: ""
     // Na janela pequena do acesso rápido (ou no painel do pedido), só o essencial.
     readonly property bool compact: embedded || (typeof quickMode !== "undefined" && quickMode)
     implicitHeight: embedded ? card.implicitHeight + (showTitle ? 52 : 28) : 0
@@ -27,6 +27,7 @@ Item {
             password.text = ""
         }
     }
+    function takeFocus() { password.forceActiveFocus() }
     function host(url) { return String(url || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "") }
 
     // No recuo opaco, o fundo é a camada mais escura do tema.
@@ -184,10 +185,10 @@ Item {
                     Layout.fillWidth: true
                     GButton {
                         objectName: "unlockDeny"
-                        visible: root.canDeny
+                        visible: root.denyText !== ""
                         large: true
                         variant: "secondary"
-                        text: qsTr("Deny")
+                        text: root.denyText
                         onClicked: backend.answerPrompt(false)
                     }
                     GButton {

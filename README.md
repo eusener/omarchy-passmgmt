@@ -78,7 +78,7 @@ O pacote instala a extensão no Chrome, no Chromium e no Firefox: feche e abra o
 
 ### 5. Bandeja e início com a sessão
 
-O app inicia sozinho na bandeja da barra ao entrar no Omarchy, com um cadeado que mostra se o cofre está travado. Um ícone novo fica atrás da seta da bandeja: clique na seta e no alfinete ao lado do omapasswd para fixá-lo. O clique abre ou esconde a janela; o menu tem Abrir, Acesso rápido, Travar/Destravar, Sincronizar agora e Sair (que fecha o app até a próxima abertura ou sessão). Com o ícone ligado, fechar a janela só a esconde. Em Configurações › Barra e sessão, "Mostrar ícone na bandeja" e "Iniciar com a sessão" desligam cada coisa; a segunda vale só para o seu usuário (grava um `~/.config/autostart/omapasswd.desktop` com `Hidden=true`).
+O app inicia sozinho na bandeja da barra ao entrar no Omarchy, com um cadeado que mostra se o cofre está travado. Um ícone novo fica atrás da seta da bandeja: clique na seta e no alfinete ao lado do omapasswd para fixá-lo. O clique abre ou esconde a janela; o menu tem Abrir, Acesso rápido, Travar/Destravar, Sincronizar agora e Sair (que fecha o app até a próxima abertura ou sessão). "Destravar" desce da barra um painel pequeno, só com o desbloqueio, e deixa a janela como estava. Com o ícone ligado, fechar a janela só a esconde. Em Configurações › Barra e sessão, "Mostrar ícone na bandeja" e "Iniciar com a sessão" desligam cada coisa; a segunda vale só para o seu usuário (grava um `~/.config/autostart/omapasswd.desktop` com `Hidden=true`).
 
 ### 6. App Android (opcional)
 
@@ -141,7 +141,7 @@ O hook não atrasa o bloqueio da tela e não inicia o serviço só para travar. 
 
 ### Acesso rápido
 
-`omapasswd quick` abre a busca num painel que desce da barra do Omarchy: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). O painel sobe de volta depois de copiar, com `Esc` ou ao clicar fora; com o cofre travado, ele pede o desbloqueio primeiro. Os pedidos de outros programas (destravar para a extensão ou o terminal, aprovar um terminal, uma assinatura SSH ou uma passkey) descem da barra do mesmo jeito.
+`omapasswd quick` abre a busca num painel que desce da barra do Omarchy: digite, escolha com as setas e copie com `Enter` ou `Ctrl+C` (senha), `Ctrl+Shift+C` (usuário) ou `Ctrl+Alt+C` (código 2FA). O painel sobe de volta depois de copiar, com `Esc` ou ao clicar fora; com o cofre travado, ele pede o desbloqueio primeiro. Os pedidos de outros programas (destravar para a extensão, o terminal ou o SSH, aprovar um terminal, uma assinatura SSH ou uma passkey) descem da barra do mesmo jeito. O de destravar diz quem pediu, aparece mesmo com o app na bandeja, fecha com `Esc` e expira em 90 segundos. Os painéis seguem o tema e as animações do Omarchy e não mudam nenhuma configuração dele.
 
 O painel é uma superfície layer-shell (pacote `layer-shell-qt`) com o namespace `omapasswd`. Para ele ter o blur do vidro, como o menu e o dock, acrescente em `~/.config/hypr/looknfeel.lua` a regra que o pacote instala em `/usr/share/omapasswd/hypr/omapasswd.lua`:
 
@@ -149,7 +149,9 @@ O painel é uma superfície layer-shell (pacote `layer-shell-qt`) com o namespac
 hl.layer_rule({ match = { namespace = "^omapasswd$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })
 ```
 
-Sem a regra, o painel fica com a tinta mais forte, quase opaco. Fora do Wayland, ou com `OMAPASSWD_NO_PANEL=1`, ele abre como janela comum, com o app id `omapasswd-quick`.
+Sem a regra, o painel fica com a tinta mais forte, quase opaco.
+
+O painel depende de o compositor aceitar superfícies layer-shell, como o Hyprland e o Sway. No X11, no GNOME ou com `OMAPASSWD_NO_PANEL=1`, os pedidos abrem num modal pequeno, com os mesmos campos, que pede para ficar acima das outras janelas, e o acesso rápido abre como janela comum, com o app id `omapasswd-quick`. No GNOME, o sistema decide a posição e pode abrir o modal sem foco, só com um aviso: clique nele antes de digitar.
 
 Para abrir a busca com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy, ao lado do `Super + Shift + /` das senhas), acrescente em `~/.config/hypr/bindings.lua`:
 

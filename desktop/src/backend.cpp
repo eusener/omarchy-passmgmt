@@ -51,6 +51,8 @@ Backend::Backend(DaemonClient *daemon, QObject *parent, const QString &promptId)
         emit connectedChanged();
         if (m_daemon->isConnected())
             refreshStatus();
+        else
+            m_ownPromptLoaded = false; // a restarted daemon may have dropped it
     });
     refreshStatus();
     // Not connected shortly after start: try to start the service once, and
@@ -87,6 +89,8 @@ void Backend::setBusy(bool busy) {
     if (m_busy != busy) {
         m_busy = busy;
         emit busyChanged();
+        if (!busy && m_closeWhenIdle)
+            setPromptGone();
     }
 }
 
@@ -109,12 +113,40 @@ void Backend::call(const QString &method, const QJsonValue &params, std::functio
     });
 }
 
+void Backend::loadOwnPrompt() {
+    if (m_ownPromptLoaded)
+        return;
+    m_daemon->call("prompt.get", QJsonObject{{"id", m_promptId}}, [this](const QJsonValue &r, const QString &error, int code) {
+        if (!error.isEmpty()) {
+            if (code == -32006) // NOT_FOUND: answered elsewhere, timed out, or another panel has it
+                setPromptGone();
+            return;
+        }
+        m_ownPromptLoaded = true;
+        offerPrompt(r.toObject().toVariantMap(), true);
+    });
+}
+
+void Backend::setPromptGone() {
+    m_closeWhenIdle = false;
+    // Another request may have queued up behind this one: it goes on screen.
+    if (m_prompt.value("id").toString() == m_promptId)
+        m_prompt = m_promptQueue.isEmpty() ? QVariantMap() : m_promptQueue.takeFirst();
+    m_promptGone = m_prompt.isEmpty();
+    emit promptChanged();
+}
+
 void Backend::refreshStatus() {
+    // A `--prompt <id>` window shows its own request first, not whichever is
+    // pending, and before the status, which waits for a running sync.
+    if (!m_promptId.isEmpty())
+        loadOwnPrompt();
     m_daemon->call("status", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
         if (!error.isEmpty())
             return;
         const QJsonObject s = r.toObject();
         const bool wasLocked = m_locked;
+        m_statusKnown = true;
         m_locked = s.value("locked").toBool(true);
         m_accountCount = s.value("accounts").toInt();
         m_swapOnDisk = s.value("swap_on_disk").toBool();
@@ -150,23 +182,8 @@ void Backend::refreshStatus() {
         if (m_locked)
             dropDecrypted();
     });
-    if (!m_promptId.isEmpty()) {
-        // A `--prompt <id>` window shows its own request first, not whichever is pending.
-        if (m_ownPromptLoaded)
-            return;
-        m_daemon->call("prompt.get", QJsonObject{{"id", m_promptId}}, [this](const QJsonValue &r, const QString &error, int code) {
-            if (!error.isEmpty()) {
-                if (code == -32006) { // NOT_FOUND: answered elsewhere or timed out
-                    m_promptGone = true;
-                    emit promptChanged();
-                }
-                return;
-            }
-            m_ownPromptLoaded = true;
-            offerPrompt(r.toObject().toVariantMap(), true);
-        });
+    if (!m_promptId.isEmpty())
         return;
-    }
     m_daemon->call("prompt.pending", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
         if (!error.isEmpty())
             return;
@@ -178,6 +195,9 @@ void Backend::refreshStatus() {
 void Backend::offerPrompt(const QVariantMap &prompt, bool front) {
     const QString id = prompt.value("id").toString();
     if (id.isEmpty() || m_prompt.value("id").toString() == id)
+        return;
+    // Unlocking has a panel of its own; the main window may be hidden in the tray.
+    if (m_promptId.isEmpty() && prompt.value("kind").toString() == "unlock")
         return;
     for (const QVariantMap &queued : std::as_const(m_promptQueue))
         if (queued.value("id").toString() == id)
@@ -297,6 +317,15 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
     } else if (method == "prompt") {
         // A second request waits behind the one on screen instead of replacing it.
         offerPrompt(params.toObject().toVariantMap());
+    } else if (method == "prompt_closed" || method == "prompt_focus") {
+        if (m_promptId.isEmpty() || params.toObject().value("id").toString() != m_promptId)
+            return;
+        if (method == "prompt_focus")
+            emit promptFocusRequested();
+        else if (m_busy)
+            m_closeWhenIdle = true;
+        else
+            setPromptGone();
     } else if (method == "paired" || method == "pair_failed") {
         if (params.toObject().value("pairing_id").toString() == m_pairing.value("pairing_id").toString()) {
             m_pairing.insert("state", method == "paired" ? "paired" : "failed");
@@ -405,8 +434,32 @@ void Backend::unlock(const QString &password) {
             return;
         }
         // A CLI or extension waiting for the unlock gets its answer now.
-        answerUnlockPrompts();
+        answerUnlockPrompt();
         refreshStatus();
+    });
+}
+
+void Backend::showUnlock() {
+    // Without an account there is nothing to unlock, and without the daemon
+    // nobody to open the panel: the window shows what to do.
+    if (!m_daemon->isConnected() || (m_statusKnown && m_accountCount == 0)) {
+        emit unlockNeedsWindow();
+        return;
+    }
+    // Whichever comes first, the answer or the deadline; the other is ignored.
+    const int seq = ++m_showSeq;
+    QTimer::singleShot(3000, this, [this, seq] {
+        if (seq != m_showSeq)
+            return;
+        ++m_showSeq;
+        emit unlockNeedsWindow();
+    });
+    m_daemon->call("unlock.show", QJsonValue(), [this, seq](const QJsonValue &, const QString &error, int) {
+        if (seq != m_showSeq)
+            return;
+        ++m_showSeq;
+        if (!error.isEmpty())
+            emit unlockNeedsWindow();
     });
 }
 
@@ -418,7 +471,7 @@ void Backend::unlockWithSecurityKey(const QString &pin) {
         if (!error.isEmpty())
             setError(error);
         else
-            answerUnlockPrompts();
+            answerUnlockPrompt();
         refreshStatus();
     });
 }
@@ -531,7 +584,7 @@ void Backend::unlockQuick() {
         if (!error.isEmpty())
             setError(error);
         else
-            answerUnlockPrompts();
+            answerUnlockPrompt();
         refreshStatus();
     });
 }
@@ -814,15 +867,7 @@ void Backend::sendPromptAnswer(const QString &id, const QVariantMap &answer) {
                    [](const QJsonValue &, const QString &, int) {});
 }
 
-void Backend::answerUnlockPrompts() {
-    for (auto it = m_promptQueue.begin(); it != m_promptQueue.end();) {
-        if (it->value("kind").toString() == "unlock") {
-            sendPromptAnswer(it->value("id").toString(), {{"approved", true}});
-            it = m_promptQueue.erase(it);
-        } else {
-            ++it;
-        }
-    }
+void Backend::answerUnlockPrompt() {
     if (m_prompt.value("kind").toString() == "unlock")
         answerPrompt(true);
 }

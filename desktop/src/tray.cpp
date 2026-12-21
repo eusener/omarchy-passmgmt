@@ -37,7 +37,8 @@ Tray::Tray(Backend *backend, QuickLauncher *launcher, const QDBusConnection &bus
     m_menu->addSeparator();
     m_quit = add("trayQuit");
     connect(m_open, &QAction::triggered, this, &Tray::showWindowRequested);
-    connect(m_unlock, &QAction::triggered, this, &Tray::showWindowRequested);
+    connect(m_unlock, &QAction::triggered, m_backend, &Backend::showUnlock);
+    connect(m_backend, &Backend::unlockNeedsWindow, this, &Tray::showWindowRequested);
     connect(m_quick, &QAction::triggered, this, [this] { m_launcher->startQuick(); });
     connect(m_lock, &QAction::triggered, m_backend, &Backend::lock);
     connect(m_sync, &QAction::triggered, m_backend, &Backend::sync);

@@ -67,5 +67,8 @@ mod tests {
         assert!(allowed(Role::Gui, "export"));
         assert!(!allowed(Role::Cli, "export"));
         assert!(allowed(Role::Cli, "read"));
+        assert!(allowed(Role::Gui, "unlock.show"));
+        assert!(!allowed(Role::Cli, "unlock.show"));
+        assert!(!allowed(Role::NativeHost, "unlock.show"));
     }
 }

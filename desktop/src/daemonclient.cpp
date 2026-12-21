@@ -71,6 +71,8 @@ void SocketDaemonClient::connectNow() {
 void SocketDaemonClient::send(qint64 id, const QString &method, const QJsonValue &params) {
     QJsonObject request{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
     m_socket.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+    // The answer to a request is often the last thing sent before quitting.
+    m_socket.flush();
 }
 
 void SocketDaemonClient::call(const QString &method, const QJsonValue &params, Callback callback) {

@@ -1,3 +1,4 @@
+#include <QSystemTrayIcon>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -18,6 +19,7 @@
 #include "translator.h"
 #include "fakedaemon.h"
 #include "singleinstance.h"
+#include "surface.h"
 #include "tray.h"
 
 #include <QAction>
@@ -652,6 +654,138 @@ private:
     }
 
 private slots:
+    // "Destravar" no ícone abre o painel; a janela só vem se ele não puder.
+    void trayUnlockShowsThePanel() {
+        FakeDaemon d;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+        d.results["unlock.show"] = QJsonObject{{"shown", true}};
+        Backend b(&d);
+        FakeLauncher launcher;
+        Tray tray(&b, &launcher, QDBusConnection::sessionBus(), testName("Watcher"));
+        QSignalSpy show(&tray, &Tray::showWindowRequested);
+        QSignalSpy toggle(&tray, &Tray::toggleWindowRequested);
+        auto *unlock = trayAction(tray, "trayUnlock");
+        unlock->trigger();
+        QVERIFY(d.called("unlock.show"));
+        QCOMPARE(show.count(), 0);
+
+        // Erro (o painel não abriu, ou um daemon antigo sem o método).
+        d.errors["unlock.show"] = "método desconhecido";
+        unlock->trigger();
+        QCOMPARE(show.count(), 1);
+        d.errors.clear();
+
+        // Sem resposta em 3 s; a resposta atrasada não abre outra vez.
+        d.held.insert("unlock.show");
+        unlock->trigger();
+        QTest::qWait(2000);
+        QCOMPARE(show.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(show.count(), 2, 2000);
+        d.errors["unlock.show"] = "tarde demais";
+        d.release("unlock.show");
+        QCOMPARE(show.count(), 2);
+        d.errors.clear();
+
+        // Sem o serviço ou sem conta, nem pergunta.
+        d.calls.clear();
+        d.connected = false;
+        unlock->trigger();
+        QCOMPARE(show.count(), 3);
+        d.connected = true;
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 0}};
+        b.refreshStatus();
+        unlock->trigger();
+        QCOMPARE(show.count(), 4);
+        QVERIFY(!d.called("unlock.show"));
+
+        // O clique no ícone continua mostrando ou escondendo a janela.
+        QCOMPARE(toggle.count(), 0);
+        emit tray.findChild<QSystemTrayIcon *>()->activated(QSystemTrayIcon::Trigger);
+        QCOMPARE(toggle.count(), 1);
+        QCOMPARE(show.count(), 4);
+    }
+
+    void surfaceFollowsWhatTheCompositorAccepts_data() {
+        QTest::addColumn<QString>("platform");
+        QTest::addColumn<bool>("layerShell");
+        QTest::addColumn<bool>("noPanel");
+        QTest::addColumn<int>("prompt");
+        QTest::addColumn<int>("quick");
+        const int panel = int(Surface::Panel), modal = int(Surface::Modal), window = int(Surface::Window);
+        QTest::newRow("layer-shell") << "wayland" << true << false << panel << panel;
+        QTest::newRow("GNOME, ou consulta com falha") << "wayland" << false << false << modal << window;
+        QTest::newRow("X11") << "xcb" << false << false << modal << window;
+        QTest::newRow("OMAPASSWD_NO_PANEL") << "wayland" << true << true << modal << window;
+    }
+
+    void surfaceFollowsWhatTheCompositorAccepts() {
+        QFETCH(QString, platform);
+        QFETCH(bool, layerShell);
+        QFETCH(bool, noPanel);
+        QTEST(int(chooseSurface(platform, layerShell, noPanel, true)), "prompt");
+        QTEST(int(chooseSurface(platform, layerShell, noPanel, false)), "quick");
+        QVERIFY(!layerShellAvailable()); // offscreen: não há a quem perguntar
+    }
+
+    void keyboardCycleLetsGoAfterTheFocusSettles() {
+        KeyboardCycle c;
+        QSignalSpy changed(&c, &KeyboardCycle::exclusiveChanged);
+        QElapsedTimer timer;
+        auto released = [&] {
+            const bool ok = QTest::qWaitFor([&] { return !c.exclusive(); }, 3000);
+            return ok ? timer.elapsed() : -1;
+        };
+        // Ativada: solta 300 ms depois, mesmo que o aviso se repita.
+        c.begin(false);
+        QVERIFY(c.exclusive());
+        QTest::qWait(100);
+        timer.start();
+        c.activated();
+        QTest::qWait(100);
+        c.activated();
+        qint64 ms = released();
+        QVERIFY2(ms >= 290 && ms < 600, qPrintable(QString::number(ms)));
+        QCOMPARE(changed.count(), 2);
+        // Nunca ativada: solta em 1 s.
+        timer.start();
+        c.begin(false);
+        ms = released();
+        QVERIFY2(ms >= 950 && ms < 1500, qPrintable(QString::number(ms)));
+        // Pedida de novo com o foco: o ciclo recomeça.
+        timer.start();
+        c.begin(true);
+        QVERIFY(c.exclusive());
+        ms = released();
+        QVERIFY2(ms >= 290 && ms < 600, qPrintable(QString::number(ms)));
+    }
+
+    void themeFollowsHyprlandAnimations() {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
+        write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray blur = "{\"option\": \"decoration:blur:enabled\", \"bool\": true}\n\n";
+        write(response, blur + "{\"option\": \"animations:enabled\", \"bool\": false}\n");
+        Theme theme(dir.path(), nullptr, command);
+        QVERIFY(!theme.ready());
+        QTRY_VERIFY(theme.ready());
+        QVERIFY(!theme.animations());
+        QVERIFY(theme.blur());
+        write(response, blur + "{\"option\": \"animations:enabled\", \"bool\": true}\n");
+        QTRY_VERIFY(theme.animations());
+        // Versões que respondem com número.
+        write(response, blur + "{\"option\": \"animations:enabled\", \"int\": 0}\n");
+        QTRY_VERIFY(!theme.animations());
+
+        // Sem Hyprland, ou com um hyprctl que não responde, ficam ligadas.
+        Theme plain(dir.path());
+        QVERIFY(plain.ready());
+        QVERIFY(plain.animations());
+        Theme broken(dir.path(), nullptr, dir.filePath("ausente"));
+        QTRY_VERIFY(broken.ready());
+        QVERIFY(broken.animations());
+    }
+
     void trayMenuAndIconFollowTheVault() {
         FakeDaemon d;
         d.results["status"] = QJsonObject{{"locked", false}};
@@ -672,9 +806,8 @@ private slots:
 
         QSignalSpy show(&tray, &Tray::showWindowRequested);
         QSignalSpy quit(&tray, &Tray::quitRequested);
-        trayAction(tray, "trayUnlock")->trigger();
         trayAction(tray, "trayOpen")->trigger();
-        QCOMPARE(show.count(), 2);
+        QCOMPARE(show.count(), 1);
         trayAction(tray, "trayQuick")->trigger();
         QCOMPARE(launcher.started, 1);
         trayAction(tray, "trayQuit")->trigger();

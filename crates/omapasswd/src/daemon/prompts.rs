@@ -6,17 +6,27 @@
 //! com `systemd-run --user --collect`: a janela vira uma unit própria, fora do
 //! cgroup do daemon, então reiniciar o daemon não a fecha, e ela recebe o
 //! ambiente gráfico da sessão do usuário.
+//!
+//! O pedido de destravar é diferente: ele sempre abre o painel, mesmo com uma
+//! GUI conectada (o app na bandeja tem a janela escondida), e há um só por
+//! vez. Quem pede enquanto ele está aberto espera pela mesma resposta.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{broadcast, oneshot};
+
+use super::session::Event;
 
 /// Tempo máximo esperando a resposta do usuário.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Tempo que o painel de destravar tem para se conectar antes de um novo pedido
+/// iniciá-lo de novo.
+pub const RELAUNCH_AFTER: Duration = Duration::from_secs(15);
 
 /// Um pedido pendente.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,15 +36,31 @@ pub struct Prompt {
     pub details: Value,
 }
 
+/// O pedido de destravar pendente, com todos os que esperam por ele.
+struct Unlock {
+    prompt: Prompt,
+    waiters: Vec<oneshot::Sender<Value>>,
+    /// A conexão do painel: a primeira que buscou o pedido com `prompt.get`.
+    panel: Option<u64>,
+    launched: Instant,
+}
+
 #[derive(Default)]
 struct Inner {
     pending: HashMap<String, (Prompt, Option<oneshot::Sender<Value>>)>,
+    unlock: Option<Unlock>,
 }
 
 /// Distribui pedidos e recolhe respostas.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Prompts {
     inner: Arc<Mutex<Inner>>,
+    events: broadcast::Sender<Event>,
+    /// Prazo do pedido de destravar, contado do primeiro que pediu.
+    pub unlock_timeout: Duration,
+    pub relaunch_after: Duration,
+    /// Substitui o comando que abre o painel (testes); o id vai no fim.
+    pub command: Option<Vec<String>>,
     /// Conexões de GUI abertas agora.
     pub gui_connections: Arc<AtomicUsize>,
 }
@@ -59,24 +85,121 @@ pub fn launch_command(id: &str) -> Vec<String> {
 }
 
 impl Prompts {
+    pub fn new(events: broadcast::Sender<Event>) -> Self {
+        Self {
+            inner: Arc::default(),
+            events,
+            unlock_timeout: PROMPT_TIMEOUT,
+            relaunch_after: RELAUNCH_AFTER,
+            command: None,
+            gui_connections: Arc::default(),
+        }
+    }
+
+    /// A trava nunca fica presa num `await`.
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn launch(&self, id: &str) -> Result<(), PromptError> {
+        let cmd = match &self.command {
+            Some(c) => c.iter().cloned().chain([id.to_owned()]).collect(),
+            None => launch_command(id),
+        };
+        tokio::process::Command::new(&cmd[0])
+            .args(&cmd[1..])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| PromptError::Launch(e.to_string()))
+    }
+
+    fn emit(&self, method: &str, id: &str) {
+        let _ = self.events.send(Event { method: method.into(), params: json!({ "id": id }) });
+    }
+
+    /// Abre o painel de destravar, ou junta-se ao que já está aberto. O valor
+    /// devolvido recebe a resposta; quem não precisa dela pode descartá-lo.
+    pub fn request_unlock(&self, requested_by: &str) -> Result<oneshot::Receiver<Value>, PromptError> {
+        let (tx, rx) = oneshot::channel();
+        let mut inner = self.inner();
+        if let Some(u) = &mut inner.unlock {
+            if u.panel.is_some() {
+                self.emit("prompt_focus", &u.prompt.id);
+            } else if u.launched.elapsed() >= self.relaunch_after {
+                u.launched = Instant::now();
+                self.launch(&u.prompt.id)?;
+            }
+            u.waiters.push(tx);
+            return Ok(rx);
+        }
+        let id = omapasswd_core::crypto::account::new_id().map_err(|e| PromptError::Launch(e.to_string()))?;
+        self.launch(&id)?;
+        let details = json!({ "requested_by": requested_by });
+        inner.unlock = Some(Unlock {
+            prompt: Prompt { id: id.clone(), kind: "unlock".into(), details },
+            waiters: vec![tx],
+            panel: None,
+            launched: Instant::now(),
+        });
+        drop(inner);
+        // Um prazo só, do primeiro pedido: renovar deixaria um programa em laço
+        // manter o painel na tela.
+        let prompts = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(prompts.unlock_timeout).await;
+            prompts.close_unlock(|u| u.prompt.id == id, None);
+        });
+        Ok(rx)
+    }
+
+    /// Encerra o pedido de destravar, se `matches`, entrega a resposta a todos e
+    /// avisa o painel. Sem resposta (`None`), quem espera recebe o prazo esgotado.
+    fn close_unlock(&self, matches: impl FnOnce(&Unlock) -> bool, answer: Option<Value>) -> bool {
+        let Some(u) = self.inner().unlock.take_if(|u| matches(u)) else { return false };
+        if let Some(answer) = answer {
+            for tx in u.waiters {
+                let _ = tx.send(answer.clone());
+            }
+        }
+        self.emit("prompt_closed", &u.prompt.id);
+        true
+    }
+
+    /// O cofre destravou, por qualquer meio: atende quem esperava por isso.
+    pub fn unlocked(&self) {
+        self.close_unlock(|_| true, Some(json!({ "approved": true })));
+    }
+
+    /// Liga o pedido de destravar à conexão que o buscou. `false` se outra já o
+    /// tem: um painel repetido se fecha sozinho. Outros pedidos passam direto.
+    pub fn claim(&self, id: &str, connection: u64) -> bool {
+        match &mut self.inner().unlock {
+            Some(u) if u.prompt.id == id => *u.panel.get_or_insert(connection) == connection,
+            _ => true,
+        }
+    }
+
+    /// A conexão fechou: se era a do painel, ninguém mais vai responder.
+    pub fn disconnected(&self, connection: u64) {
+        self.close_unlock(|u| u.panel == Some(connection), Some(deny()));
+    }
+
     /// Pede ao usuário e espera a resposta. `notify` avisa as GUIs conectadas.
     pub async fn ask(&self, kind: &str, details: Value, notify: impl FnOnce(&Prompt)) -> Result<Value, PromptError> {
         let id = omapasswd_core::crypto::account::new_id().map_err(|e| PromptError::Launch(e.to_string()))?;
         let prompt = Prompt { id: id.clone(), kind: kind.to_owned(), details };
         let (tx, rx) = oneshot::channel();
-        self.inner.lock().await.pending.insert(id.clone(), (prompt.clone(), Some(tx)));
+        self.inner().pending.insert(id.clone(), (prompt.clone(), Some(tx)));
         if self.gui_connections.load(Ordering::SeqCst) > 0 {
             notify(&prompt);
         } else {
-            let cmd = launch_command(&id);
-            let spawned = tokio::process::Command::new(&cmd[0]).args(&cmd[1..]).spawn();
-            if let Err(e) = spawned {
-                self.inner.lock().await.pending.remove(&id);
-                return Err(PromptError::Launch(e.to_string()));
+            if let Err(e) = self.launch(&id) {
+                self.inner().pending.remove(&id);
+                return Err(e);
             }
         }
         let result = tokio::time::timeout(PROMPT_TIMEOUT, rx).await;
-        self.inner.lock().await.pending.remove(&id);
+        self.inner().pending.remove(&id);
         match result {
             Ok(Ok(answer)) => Ok(answer),
             _ => Err(PromptError::Timeout),
@@ -84,18 +207,24 @@ impl Prompts {
     }
 
     /// Detalhes de um pedido pendente (a janela aberta por `--prompt` busca aqui).
-    pub async fn get(&self, id: &str) -> Option<Prompt> {
-        self.inner.lock().await.pending.get(id).map(|(p, _)| p.clone())
+    pub fn get(&self, id: &str) -> Option<Prompt> {
+        let inner = self.inner();
+        let unlock = inner.unlock.as_ref().map(|u| &u.prompt).filter(|p| p.id == id);
+        unlock.or_else(|| inner.pending.get(id).map(|(p, _)| p)).cloned()
     }
 
-    /// Pedidos pendentes (uma GUI que abriu depois do aviso).
-    pub async fn pending(&self) -> Vec<Prompt> {
-        self.inner.lock().await.pending.values().map(|(p, _)| p.clone()).collect()
+    /// Pedidos pendentes (uma GUI que abriu depois do aviso). O de
+    /// destravar fica de fora: ele é só do painel.
+    pub fn pending(&self) -> Vec<Prompt> {
+        self.inner().pending.values().map(|(p, _)| p.clone()).collect()
     }
 
     /// Entrega a resposta. Devolve `false` se o pedido não existe mais.
-    pub async fn answer(&self, id: &str, answer: Value) -> bool {
-        let mut inner = self.inner.lock().await;
+    pub fn answer(&self, id: &str, answer: Value) -> bool {
+        if self.close_unlock(|u| u.prompt.id == id, Some(answer.clone())) {
+            return true;
+        }
+        let mut inner = self.inner();
         match inner.pending.get_mut(id).and_then(|(_, tx)| tx.take()) {
             Some(tx) => tx.send(answer).is_ok(),
             None => false,

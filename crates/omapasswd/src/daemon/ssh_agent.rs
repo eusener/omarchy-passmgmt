@@ -138,10 +138,7 @@ fn sshsig_namespace(data: &[u8]) -> Option<String> {
 
 /// Destrava antes de usar as chaves, pedindo ao usuário se for preciso.
 async fn ensure_unlocked(d: &Daemon) -> bool {
-    if !d.session.lock().await.locked() {
-        return true;
-    }
-    let _ = d.ask("unlock", json!({ "requested_by": "ssh" })).await;
+    let _ = d.ask_unlock("ssh").await;
     !d.session.lock().await.locked()
 }
 
