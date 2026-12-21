@@ -45,16 +45,22 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     m_compositorTimeout.setSingleShot(true);
     m_compositorTimeout.setInterval(500);
     connect(&m_compositorTimeout, &QTimer::timeout, &m_compositorProcess, &QProcess::kill);
-    connect(&m_compositorProcess, &QProcess::errorOccurred, this, [this] { m_compositorTimeout.stop(); });
+    connect(&m_compositorProcess, &QProcess::errorOccurred, this, [this] {
+        m_compositorTimeout.stop();
+        setReady();
+    });
     connect(&m_compositorProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_compositorTimeout.stop();
         if (code == 0 && status == QProcess::NormalExit)
             applyCompositor(m_compositorProcess.readAllStandardOutput());
+        setReady();
     });
     m_compositorPoll.setInterval(1000);
     connect(&m_compositorPoll, &QTimer::timeout, this, &Theme::refreshCompositor);
     if (!m_hyprctl.isEmpty())
         m_compositorPoll.start();
+    else
+        m_ready = true;
     reload();
 }
 
@@ -137,7 +143,8 @@ double Theme::luminanceOf(const QString &imagePath) {
 void Theme::refreshCompositor() {
     if (m_hyprctl.isEmpty() || m_compositorProcess.state() != QProcess::NotRunning)
         return;
-    m_compositorProcess.start(m_hyprctl, {"-j", "--batch", "getoption decoration:rounding; getoption decoration:blur:enabled"});
+    m_compositorProcess.start(m_hyprctl, {"-j", "--batch", "getoption decoration:rounding; getoption decoration:blur:enabled; "
+                                                  "getoption animations:enabled"});
     m_compositorTimeout.start();
 }
 
@@ -145,6 +152,7 @@ void Theme::refreshCompositor() {
 void Theme::applyCompositor(const QByteArray &output) {
     int radius = m_radius;
     bool blur = m_blur;
+    bool animations = m_animations;
     int depth = 0, start = -1;
     for (int i = 0; i < output.size(); ++i) {
         if (output[i] == '{' && depth++ == 0)
@@ -152,17 +160,27 @@ void Theme::applyCompositor(const QByteArray &output) {
         else if (output[i] == '}' && depth > 0 && --depth == 0 && start >= 0) {
             const auto object = QJsonDocument::fromJson(output.mid(start, i - start + 1)).object();
             const QString option = object.value("option").toString();
-            if (option == "decoration:blur:enabled" || (option.isEmpty() && object.contains("bool")))
+            if (option == "animations:enabled")
+                animations = object.value("bool").toBool(object.value("int").toInt(1) != 0);
+            else if (option == "decoration:blur:enabled" || (option.isEmpty() && object.contains("bool")))
                 blur = object.value("bool").toBool(object.value("int").toInt() != 0);
             else if ((option.isEmpty() || option == "decoration:rounding") && object.value("int").toInt(-1) >= 0)
                 radius = object.value("int").toInt();
         }
     }
-    if (radius != m_radius || blur != m_blur) {
+    if (radius != m_radius || blur != m_blur || animations != m_animations) {
+        m_animations = animations;
         m_radius = radius;
         m_blur = blur;
         emit changed();
     }
+}
+
+void Theme::setReady() {
+    if (m_ready)
+        return;
+    m_ready = true;
+    emit becameReady();
 }
 
 void Theme::refreshWallpaper() {

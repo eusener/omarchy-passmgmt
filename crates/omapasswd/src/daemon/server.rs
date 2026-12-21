@@ -98,7 +98,22 @@ impl Drop for GuiGuard {
     }
 }
 
+/// Uma conexão que cai sem responder solta o pedido de destravar que buscou.
+struct PanelGuard {
+    prompts: super::prompts::Prompts,
+    connection: u64,
+}
+
+impl Drop for PanelGuard {
+    fn drop(&mut self) {
+        self.prompts.disconnected(self.connection);
+    }
+}
+
 async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> std::io::Result<()> {
+    static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let connection = NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let _panel = PanelGuard { prompts: daemon.prompts.clone(), connection };
     let (read, mut write_half) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let mut role: Option<Role> = None;
@@ -108,7 +123,7 @@ async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> st
         tokio::select! {
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
-                let response = respond(&daemon, &mut role, peer_pid, &line).await;
+                let response = respond(&daemon, &mut role, peer_pid, connection, &line).await;
                 if _gui.is_none() {
                     let counter = match role {
                         Some(Role::Gui) => Some(&daemon.prompts.gui_connections),
@@ -131,7 +146,13 @@ async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> st
     }
 }
 
-async fn respond(daemon: &Daemon, role: &mut Option<Role>, peer_pid: Option<i32>, line: &str) -> Response {
+async fn respond(
+    daemon: &Daemon,
+    role: &mut Option<Role>,
+    peer_pid: Option<i32>,
+    connection: u64,
+    line: &str,
+) -> Response {
     let request: Request = match serde_json::from_str(line) {
         Ok(r) => r,
         Err(e) => return Response::err(Value::Null, codes::PARSE, format!("JSON inválido: {e}")),
@@ -165,6 +186,12 @@ async fn respond(daemon: &Daemon, role: &mut Option<Role>, peer_pid: Option<i32>
             codes::NOT_ALLOWED,
             format!("{} não é permitido para esta conexão", request.method),
         );
+    }
+    if request.method == "prompt.get" {
+        let id = request.params.get("id").and_then(Value::as_str).unwrap_or_default();
+        if !daemon.prompts.claim(id, connection) {
+            return Response::err(request.id, codes::NOT_FOUND, "o pedido já está em outra janela");
+        }
     }
     match daemon.call_from(r, peer_pid, &request.method, &request.params).await {
         Ok(v) => Response::ok(request.id, v),

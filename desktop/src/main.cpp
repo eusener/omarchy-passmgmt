@@ -1,6 +1,8 @@
 // omapasswd-gui — janela do gerenciador de senhas omapasswd para o Omarchy.
 
 #include <QApplication>
+#include <QAction>
+#include <QProcess>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QIcon>
@@ -19,11 +21,15 @@
 #include "daemonclient.h"
 #include "portalfilepicker.h"
 #include "singleinstance.h"
+#include "surface.h"
 #include "theme.h"
 #include "translator.h"
 #include "tray.h"
 
 #include <memory>
+
+// Quanto um `--prompt <id>` espera pelos detalhes do pedido.
+static constexpr int PROMPT_WAIT_MS = 10000;
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
@@ -43,7 +49,7 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     // `omapasswd quick` abre só a busca flutuante; `--prompt <id>` abre só um
-    // pedido do daemon (aprovar terminal, SSH, passkey). `--tray` é o início
+    // pedido do daemon (destravar, aprovar terminal, SSH, passkey). `--tray` é o início
     // com a sessão: a janela principal carregada, mas escondida, e o ícone.
     const QStringList args = app.arguments();
     const bool quick = args.contains("--quick");
@@ -91,6 +97,15 @@ int main(int argc, char *argv[]) {
         backend.loadSettings();
     }
 
+    // O painel roda numa unit própria, que leva os filhos junto ao terminar:
+    // o app aberto por ele precisa de outra.
+    QAction openApp;
+    QObject::connect(&openApp, &QAction::triggered, &app, [&app] {
+        const QString program = app.applicationFilePath();
+        if (QProcess::execute("systemd-run", {"--user", "--collect", "--quiet", program}) != 0)
+            QProcess::startDetached(program, {});
+    });
+
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -101,9 +116,11 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("tray", tray.get());
     engine.rootContext()->setContextProperty("startHidden", startHidden);
     // O acesso rápido e os pedidos descem da barra como superfície layer-shell
-    // (no Wayland); OMAPASSWD_NO_PANEL=1 volta à janela comum.
-    const bool panel = (quick || !promptId.isEmpty()) && QGuiApplication::platformName() == QLatin1String("wayland")
-                    && qEnvironmentVariable("OMAPASSWD_NO_PANEL") != QLatin1String("1");
+    // onde o compositor aceita uma. Sem isso, ou com OMAPASSWD_NO_PANEL=1, o
+    // pedido vira um modal, e o acesso rápido, uma janela comum.
+    const bool panel = !mainWindow
+                    && chooseSurface(QGuiApplication::platformName(), layerShellAvailable(),
+                                     qEnvironmentVariable("OMAPASSWD_NO_PANEL") == QLatin1String("1"), !quick) == Surface::Panel;
     engine.rootContext()->setContextProperty("panelMode", panel);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
@@ -117,12 +134,58 @@ int main(int argc, char *argv[]) {
             // exclusiva dela empurra a superfície para baixo).
             layer->setAnchors(LayerShellQt::Window::AnchorTop);
             layer->setExclusiveZone(0);
-            layer->setMargins(QMargins(0, 8, 0, 0));
             layer->setKeyboardInteractivity(quick ? LayerShellQt::Window::KeyboardInteractivityOnDemand
                                                   : LayerShellQt::Window::KeyboardInteractivityExclusive);
             layer->setActivateOnShow(true);
-            window->show();
-            QMetaObject::invokeMethod(window, "revealPanel");
+            auto show = [window] {
+                window->show();
+                QMetaObject::invokeMethod(window, "revealPanel");
+            };
+            if (quick) {
+                layer->setMargins(QMargins(0, 8, 0, 0));
+                show();
+            } else {
+                // No monitor em uso, encostado na barra: o cartão surge da borda
+                // dela (o espaço de 8 px fica dentro da superfície, no Main.qml).
+                layer->setWantsToBeOnActiveScreen(true);
+                auto *keyboard = new KeyboardCycle(window);
+                QObject::connect(keyboard, &KeyboardCycle::exclusiveChanged, window, [layer, keyboard, window] {
+                    layer->setKeyboardInteractivity(keyboard->exclusive() ? LayerShellQt::Window::KeyboardInteractivityExclusive
+                                                                          : LayerShellQt::Window::KeyboardInteractivityOnDemand);
+                    window->requestUpdate(); // o modo só vale no próximo commit
+                });
+                QObject::connect(window, &QWindow::activeChanged, keyboard, [window, keyboard] {
+                    if (window->isActive())
+                        keyboard->activated();
+                });
+                // O Hyprland dá o foco a uma superfície sob demanda quando ela
+                // aparece, mas o tira, se o ponteiro está em outra janela, quando
+                // ela deixa de ser exclusiva: ali o painel já nasce sob demanda, e
+                // para voltar a ter o foco ele reaparece. Nos outros, vale o ciclo.
+                const bool focusOnMap = theme.hyprland();
+                QObject::connect(&backend, &Backend::promptFocusRequested, window, [window, keyboard, focusOnMap] {
+                    if (!focusOnMap) {
+                        keyboard->begin(window->isActive());
+                    } else if (!window->isActive() && window->isVisible()) {
+                        window->hide();
+                        window->show();
+                    }
+                });
+                // Aparece com o pedido em mãos e sabendo se as animações estão ligadas.
+                auto showWhenReady = [&backend, &theme, keyboard, layer, focusOnMap, window, show] {
+                    if (window->isVisible() || !theme.ready() || backend.prompt().isEmpty())
+                        return;
+                    const bool unlock = backend.prompt().value(QStringLiteral("kind")) == QLatin1String("unlock");
+                    if (unlock && focusOnMap)
+                        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+                    show();
+                    if (unlock && !focusOnMap)
+                        keyboard->begin(false);
+                };
+                QObject::connect(&backend, &Backend::promptChanged, window, showWhenReady);
+                QObject::connect(&theme, &Theme::becameReady, window, showWhenReady);
+                showWhenReady();
+            }
             // O acesso rápido fecha ao perder o foco, como os menus do Omarchy.
             if (quick)
                 QObject::connect(window, &QWindow::activeChanged, window, [window] {
@@ -133,6 +196,15 @@ int main(int argc, char *argv[]) {
                         QMetaObject::invokeMethod(window, "finish");
                 });
         }
+    }
+
+    if (!promptId.isEmpty()) {
+        QObject::connect(engine.rootObjects().first(), SIGNAL(openAppRequested()), &openApp, SLOT(trigger()));
+        // Sem o pedido em mãos, não há o que mostrar nem por que continuar.
+        QTimer::singleShot(PROMPT_WAIT_MS, &app, [&backend] {
+            if (backend.prompt().isEmpty())
+                QCoreApplication::quit();
+        });
     }
 
     if (mainWindow) {

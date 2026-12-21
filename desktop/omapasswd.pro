@@ -16,6 +16,7 @@ HEADERS += \
     src/kitwriter.h \
     src/portalfilepicker.h \
     src/singleinstance.h \
+    src/surface.h \
     src/theme.h \
     src/translator.h \
     src/tray.h
@@ -28,6 +29,7 @@ SOURCES += \
     src/kitwriter.cpp \
     src/portalfilepicker.cpp \
     src/singleinstance.cpp \
+    src/surface.cpp \
     src/theme.cpp \
     src/translator.cpp \
     src/tray.cpp
@@ -35,4 +37,5 @@ SOURCES += \
 RESOURCES += src/resources.qrc
 
 # Acesso rápido e pedidos como superfície layer-shell (pacote layer-shell-qt).
-LIBS += -lLayerShellQtInterface
+# A wayland-client diz se o compositor aceita esse tipo de superfície.
+LIBS += -lLayerShellQtInterface -lwayland-client

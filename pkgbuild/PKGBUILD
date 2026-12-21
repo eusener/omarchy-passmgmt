@@ -25,7 +25,7 @@ url="https://github.com/eusener/omarchy-passmgmt"
 license=('MIT')
 depends=(
     'bash' 'glibc' 'libgcc' 'libstdc++'
-    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'layer-shell-qt' 'libfido2'
+    'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'layer-shell-qt' 'wayland' 'libfido2'
     'wl-clipboard' 'polkit' 'systemd' 'hicolor-icon-theme'
 )
 optdepends=(

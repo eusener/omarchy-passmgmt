@@ -167,10 +167,16 @@ class GuiTests : public QObject {
     QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(m_engine->rootObjects().first()); }
 
     // Looks through the QObject tree and then the visual tree: Repeater
-    // delegates are only reachable through the latter.
+    // delegates are only reachable through the latter. A visible item wins over
+    // a hidden one with the same name (the request card repeats the main window's).
     template <typename T = QQuickItem> T *find(const QString &name) const {
-        if (auto *o = window()->findChild<T *>(name))
-            return o;
+        const auto all = window()->findChildren<T *>(name);
+        if constexpr (std::is_base_of_v<QQuickItem, T>)
+            for (T *o : all)
+                if (o->isVisible())
+                    return o;
+        if (!all.isEmpty())
+            return all.first();
         std::function<QQuickItem *(QQuickItem *)> walk = [&](QQuickItem *item) -> QQuickItem * {
             for (QQuickItem *child : item->childItems()) {
                 if (child->objectName() == name)
@@ -595,10 +601,11 @@ private slots:
         }, false, "p1");
         QTRY_VERIFY(find("promptPanel")->isVisible());
         QVERIFY(find("unlockPassword")->isVisible());
-        QVERIFY(find("promptDeny")->isVisible());
+        QVERIFY(find("unlockDeny")->isVisible());
+        QVERIFY(!find("promptDeny")->isVisible());
         QVERIFY(!find("promptAllow")->isVisible());
         shot("prompt-unlock");
-        find("unlockPassword")->forceActiveFocus();
+        QVERIFY(find("unlockPassword")->hasActiveFocus());
         type("senha");
         key(Qt::Key_Return);
         QTRY_VERIFY(m_daemon->called("unlock"));
@@ -612,8 +619,8 @@ private slots:
             d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
             d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "unlock"}, {"details", QJsonObject{}}};
         }, false, "p2");
-        QTRY_VERIFY(find("promptDeny")->isVisible());
-        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
+        QTRY_VERIFY(find("unlockDeny")->isVisible());
+        QMetaObject::invokeMethod(find("unlockDeny"), "clicked");
         QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("approved").toBool(), false);
         QVERIFY(!m_daemon->called("unlock"));
         QVERIFY(m_quit);
@@ -661,29 +668,224 @@ private slots:
         QCOMPARE(count("prompt.answer"), 2);
     }
 
-    // Destravar responde todos os pedidos de destravar, os da fila também,
-    // pela senha ou pela autenticação do sistema.
-    void unlockingAnswersEveryUnlockRequest() {
-        auto answered = [this] {
-            QStringList ids;
-            for (const auto &c : m_daemon->calls)
-                if (c.first == "prompt.answer" && c.second.toObject().value("answer").toObject().value("approved").toBool())
-                    ids << c.second.toObject().value("id").toString();
-            return ids;
-        };
-        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
-        m_daemon->notify("prompt", QJsonObject{{"id", "u1"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
-        m_daemon->notify("prompt", QJsonObject{{"id", "c1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}});
-        m_daemon->notify("prompt", QJsonObject{{"id", "u2"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
-        m_backend->unlock("senha");
-        QCOMPARE(answered(), (QStringList{"u2", "u1"}));
-        QCOMPARE(m_backend->prompt().value("id").toString(), QString("c1"));
+    static void lockedPrompt(FakeDaemon &d, const QString &requestedBy, int accounts = 1) {
+        d.results["status"] = QJsonObject{{"locked", true}, {"accounts", accounts}};
+        d.results["prompt.get"] = QJsonObject{
+            {"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", requestedBy}}}};
+    }
+    bool denied() const {
+        const QJsonObject p = lastParams("prompt.answer").toObject();
+        return p.value("id").toString() == "p1" && p.value("answer").toObject().value("approved") == QJsonValue(false);
+    }
 
-        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
-        m_daemon->notify("prompt", QJsonObject{{"id", "u3"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
-        m_backend->unlockQuick();
-        QCOMPARE(answered(), QStringList{"u3"});
+    // Destravar é do painel: a janela principal, escondida na bandeja, segue
+    // escondida e nem guarda o pedido para quando abrir.
+    void mainWindowIgnoresUnlockRequests() {
+        m_startHidden = true;
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "u0"}, {"kind", "unlock"}, {"details", QJsonObject{}}}};
+        });
+        m_startHidden = false;
+        m_daemon->notify("prompt", QJsonObject{{"id", "u1"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
+        m_daemon->notify("prompt_focus", QJsonObject{{"id", "u1"}});
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "u1"}});
+        QTest::qWait(50);
+        QVERIFY(!window()->isVisible());
         QVERIFY(m_backend->prompt().isEmpty());
+        QVERIFY(!m_quit);
+    }
+
+    void unlockRequestSaysWhoAsked_data() {
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("deny");
+        QTest::newRow("gui") << "Vault locked" << "Cancel";
+        QTest::newRow("native-host") << "The browser extension asked to unlock the vault" << "Deny";
+        QTest::newRow("cli") << "The terminal asked to unlock the vault" << "Deny";
+        QTest::newRow("ssh") << "An SSH connection asked to unlock the vault" << "Deny";
+        QTest::newRow("outro") << "A program asked to unlock the vault" << "Deny";
+    }
+
+    void unlockRequestSaysWhoAsked() {
+        QFETCH(QString, title);
+        QFETCH(QString, deny);
+        const QString requestedBy = QTest::currentDataTag();
+        open([&](FakeDaemon &d) { lockedPrompt(d, requestedBy); }, false, "p1", true);
+        QCOMPARE(find("promptTitle")->property("text").toString(), title);
+        QCOMPARE(find("unlockDeny")->property("text").toString(), deny);
+        QVERIFY(find("unlockButton")->isVisible());
+        shot("panel-unlock-" + requestedBy);
+        // Esc recusa sem destravar.
+        key(Qt::Key_Escape);
+        QVERIFY(denied());
+        QVERIFY(!m_daemon->called("unlock"));
+        QTRY_VERIFY(m_quit);
+    }
+
+    // O campo abre com o foco; a senha errada deixa o painel aberto, com o
+    // erro, e dá para tentar de novo sem o mouse.
+    void unlockPanelSurvivesAWrongPassword() {
+        open([](FakeDaemon &d) {
+            lockedPrompt(d, "native-host");
+            d.errors["unlock"] = "senha incorreta";
+        }, false, "p1", true);
+        type("errada");
+        key(Qt::Key_Return);
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("errada"));
+        QTRY_VERIFY(find("unlockError")->isVisible());
+        QVERIFY(!m_daemon->called("prompt.answer"));
+        QVERIFY(!m_quit);
+        m_daemon->errors.clear();
+        type("certa");
+        key(Qt::Key_Return);
+        QCOMPARE(lastParams("unlock").toObject().value("password").toString(), QString("certa"));
+        QTRY_VERIFY(m_quit);
+    }
+
+    // O painel aparece com a senha mestra antes do status, que pode demorar;
+    // os outros métodos entram quando ele chega, e só se ele os oferece.
+    void unlockPanelShowsBeforeTheStatus() {
+        open([](FakeDaemon &d) {
+            lockedPrompt(d, "gui");
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}, {"quick_unlock", true},
+                                              {"security_key", QJsonObject{{"enrolled", true}}}};
+            d.held.insert("status");
+        }, false, "p1", true);
+        QCOMPARE(m_daemon->calls.first().first, QString("prompt.get"));
+        QVERIFY(find("unlockPassword")->isVisible());
+        QVERIFY(!find("unlockQuick")->isVisible());
+        QVERIFY(!find("showKeyUnlock")->isVisible());
+        m_daemon->release("status");
+        QTRY_VERIFY(find("unlockQuick")->isVisible());
+        QVERIFY(find("showKeyUnlock")->isVisible());
+    }
+
+    // Sem conta, não há senha para pedir: o painel oferece abrir o app.
+    void unlockPanelWithoutAnAccount() {
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host", 0); }, false, "p1", true);
+        QCOMPARE(find("promptTitle")->property("text").toString(), QString("Sign in to an account to use omapasswd"));
+        QVERIFY(!find("unlockPassword")->isVisible());
+        QVERIFY(find("promptDeny")->isVisible());
+        shot("panel-unlock-no-account");
+        QSignalSpy openApp(window(), SIGNAL(openAppRequested()));
+        QMetaObject::invokeMethod(find("promptOpenApp"), "clicked");
+        QCOMPARE(openApp.count(), 1);
+        QVERIFY(denied());
+        QTRY_VERIFY(m_quit);
+    }
+
+    // O pedido acabou em outro lugar (destravado pela janela, prazo): o painel
+    // fecha, mas espera um desbloqueio em andamento.
+    void unlockPanelClosesWithTheRequest() {
+        open([](FakeDaemon &d) { lockedPrompt(d, "cli"); }, false, "p1", true);
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "outro"}});
+        QTest::qWait(300);
+        QVERIFY(!m_quit);
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
+        QTRY_VERIFY(m_quit);
+        QVERIFY(!m_daemon->called("prompt.answer"));
+
+        open([](FakeDaemon &d) {
+            lockedPrompt(d, "cli");
+            d.held.insert("unlock.quick");
+        }, false, "p1", true);
+        m_backend->unlockQuick();
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
+        QTest::qWait(300);
+        QVERIFY(!m_quit);
+        m_daemon->release("unlock.quick");
+        QTRY_VERIFY(m_quit);
+    }
+
+    // Outro pedido que chegou atrás continua na tela depois do primeiro.
+    void requestBehindTheUnlockStaysOnScreen() {
+        open([](FakeDaemon &d) { lockedPrompt(d, "ssh"); }, false, "p1", true);
+        m_daemon->notify("prompt", QJsonObject{{"id", "s1"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}});
+        type("senha");
+        key(Qt::Key_Return);
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
+        QTest::qWait(300);
+        QVERIFY(!m_quit);
+        QCOMPARE(m_backend->prompt().value("id").toString(), QString("s1"));
+        QVERIFY(find("promptAllow")->isVisible());
+    }
+
+    void unlockPanelTakesTheFocusBack() {
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host"); }, false, "p1", true);
+        find("unlockButton")->forceActiveFocus();
+        QVERIFY(!find("unlockPassword")->hasActiveFocus());
+        m_daemon->notify("prompt_focus", QJsonObject{{"id", "p1"}});
+        QVERIFY(find("unlockPassword")->hasActiveFocus());
+    }
+
+    // Animações do Omarchy desligadas: o painel aparece e some na hora.
+    void panelFollowsTheAnimationSetting() {
+        QTemporaryDir dir;
+        auto hyprctl = [&](const char *enabled) {
+            QFile script(dir.filePath("hyprctl"));
+            QVERIFY(script.open(QIODevice::WriteOnly));
+            script.write(QByteArray("#!/bin/sh\necho '{\"option\": \"animations:enabled\", \"bool\": ") + enabled + "}'\n");
+            script.close();
+            QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            m_hyprctl = dir.filePath("hyprctl");
+        };
+        hyprctl("true");
+        open([](FakeDaemon &d) { lockedPrompt(d, "gui"); }, false, "p1", true);
+        QTRY_VERIFY(m_theme->ready());
+        QMetaObject::invokeMethod(window(), "revealPanel");
+        QVERIFY(window()->property("frameOffset").toReal() < 0);
+        QTRY_COMPARE(window()->property("frameOffset").toReal(), 0.0);
+        QMetaObject::invokeMethod(window(), "finish");
+        QVERIFY(!m_quit);
+        QTRY_VERIFY(m_quit);
+
+        hyprctl("false");
+        open([](FakeDaemon &d) { lockedPrompt(d, "gui"); }, false, "p1", true);
+        QTRY_VERIFY(!m_theme->animations());
+        QMetaObject::invokeMethod(window(), "revealPanel");
+        QCOMPARE(window()->property("frameOffset").toReal(), 0.0);
+        QCOMPARE(find("frame")->opacity(), 1.0);
+        QMetaObject::invokeMethod(window(), "finish");
+        QVERIFY(m_quit);
+        noGlass();
+    }
+
+    // Onde o compositor não aceita o painel, o mesmo cartão vem num modal do
+    // tamanho do conteúdo.
+    void unlockModal() {
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host"); }, false, "p1");
+        QCOMPARE(window()->width(), 480);
+        QTRY_COMPARE(window()->height(), qCeil(find("promptCard")->implicitHeight()));
+        QVERIFY(window()->height() < 420);
+        QCOMPARE(window()->maximumHeight(), window()->height());
+        QCOMPARE(window()->flags() & Qt::WindowType_Mask, Qt::Dialog);
+        QVERIFY(window()->flags() & Qt::WindowStaysOnTopHint);
+        QVERIFY(find("unlockPassword")->hasActiveFocus());
+        shot("modal-unlock");
+        type("senha");
+        key(Qt::Key_Return);
+        QVERIFY(m_quit);
+
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host"); }, false, "p1");
+        QMetaObject::invokeMethod(find("unlockDeny"), "clicked");
+        QVERIFY(denied());
+        QVERIFY(m_quit);
+
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host"); }, false, "p1");
+        key(Qt::Key_Escape);
+        QVERIFY(denied());
+        QVERIFY(m_quit);
+
+        // Fechar pela moldura também recusa.
+        open([](FakeDaemon &d) { lockedPrompt(d, "native-host"); }, false, "p1");
+        window()->close();
+        QVERIFY(denied());
+
+        // O acesso rápido sem painel continua uma janela comum.
+        open(unlocked, true);
+        QCOMPARE(window()->flags() & Qt::WindowType_Mask, Qt::Window);
+        QVERIFY(!(window()->flags() & Qt::WindowStaysOnTopHint));
+        QCOMPARE(window()->width(), 680);
     }
 
     void quickAccessCopiesAndCloses() {
@@ -1346,7 +1548,7 @@ private slots:
                                                            {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
             d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "unlock"}, {"details", QJsonObject{{"requested_by", "native-host"}}}};
         }, false, "p1", true);
-        QTRY_VERIFY(find("promptPanelFlat") && find("promptPanelFlat")->isVisible());
+        QTRY_VERIFY(find("promptPanel") && find("promptPanel")->isVisible());
         QTRY_VERIFY(find("unlockPassword") && find("unlockPassword")->isVisible());
         QVERIFY(window()->height() < 420);
         shot("panel-prompt");

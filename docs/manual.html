@@ -737,6 +737,7 @@ bin/install</code></pre>
       <span class="k">Cadastros</span><span>Em formulários de cadastro, a extensão oferece uma senha gerada e pergunta se quer salvar.</span>
       <span class="k">Passkeys</span><span>Quando um site oferece criar uma passkey, a extensão pergunta se quer guardá-la no omapasswd.</span>
     </div>
+    <p class="subtitle">Com o cofre travado, escolha <strong>Destravar</strong> na extensão ou no menu do campo: um painel desce da barra, com o app na bandeja ou fechado, e a janela principal não aparece. Sem resposta em 90 segundos, o pedido expira.</p>
     <p class="subtitle">Cartões e códigos 2FA só são preenchidos depois de um clique numa janela da extensão. Isso impede que uma página maliciosa os peça escondida.</p>
   </div>
 </section>
@@ -784,7 +785,7 @@ bin/install</code></pre>
       <div class="check">
         <span class="k">Abrir o omapasswd</span><span>Mostra a janela principal.</span>
         <span class="k">Acesso rápido</span><span>Abre a busca que desce da barra.</span>
-        <span class="k">Travar / Destravar</span><span>Conforme o estado do cofre.</span>
+        <span class="k">Travar / Destravar</span><span>Conforme o estado do cofre. “Destravar” desce da barra um painel só com o desbloqueio; <kbd>Esc</kbd> cancela.</span>
         <span class="k">Sincronizar agora</span><span>Sincroniza com o servidor sem esperar.</span>
         <span class="k">Sair</span><span>Fecha o app até você abri-lo de novo ou entrar outra vez no Omarchy. O serviço continua, e a extensão segue funcionando.</span>
       </div>
@@ -970,6 +971,8 @@ omapasswd run --env-file .env -- ./app</code></pre>
         <tr><td>A extensão não apareceu no navegador</td><td>O navegador estava aberto durante a instalação, ou o pacote saiu sem ela (build local sem release conferida; o pacman avisou).</td><td>Feche e abra o navegador. Se ainda faltar, instale à mão, como em <a href="#navegador">Extensão do navegador</a>.</td></tr>
         <tr><td>O ícone não aparece na barra</td><td>Ele está atrás da seta da bandeja, a opção está desligada, ou o app foi fechado com “Sair”.</td><td>Clique na seta da bandeja e fixe-o; confira <strong>Configurações › Barra e sessão</strong>; ou abra o omapasswd pelo menu de apps.</td></tr>
         <tr><td>A extensão diz que não acha o app</td><td>Navegador em Flatpak ou Snap, ou o app não está instalado.</td><td>Use o navegador do pacman e confira <code>omapasswd status</code>.</td></tr>
+        <tr><td>Pedi para destravar e veio uma janela no meio da tela, em vez do painel</td><td>O ambiente gráfico não aceita painéis presos à barra (X11, GNOME).</td><td>É o esperado: os campos são os mesmos. No GNOME, ela pode abrir sem foco; clique nela antes de digitar.</td></tr>
+        <tr><td>Digito a senha e ela não aparece no painel</td><td>O ponteiro passou por outra janela, e o Hyprland deu o teclado a ela.</td><td>Passe o ponteiro sobre o painel, ou escolha <strong>Destravar</strong> de novo.</td></tr>
         <tr><td>A chave de segurança não funciona</td><td>Falta a <code>libfido2</code>.</td><td><code>sudo pacman -S libfido2</code></td></tr>
         <tr><td>O app pede atualização para sincronizar</td><td>O servidor exige uma versão mais nova do app.</td><td><code>sudo pacman -Syu</code></td></tr>
         <tr><td>O painel de acesso rápido está opaco</td><td>Falta a regra de blur do Hyprland.</td><td>Veja <a href="#omarchy">Integração com o Omarchy</a>.</td></tr>
