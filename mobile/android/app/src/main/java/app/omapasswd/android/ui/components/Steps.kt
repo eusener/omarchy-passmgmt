@@ -16,6 +16,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +75,8 @@ fun StepScreen(
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, busy: Boolean = false, enabled: Boolean = true) {
     Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).heightIn(max = 20.dp), strokeWidth = 2.dp)
+        // Do tamanho do texto e na cor dele: cabe no botão e aparece em qualquer tema.
+        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
         Text(text)
     }
 }

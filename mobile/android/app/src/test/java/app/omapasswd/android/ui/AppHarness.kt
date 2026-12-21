@@ -90,6 +90,9 @@ class AppHarness(val compose: ComposeContentTestRule) {
     /** Tema escuro nas capturas. */
     var dark = false
 
+    /** Cores dinâmicas do Material You, como num aparelho de verdade. */
+    var dynamic = false
+
     /** O tamanho da janela, quando o teste a estreita ou gira; nulo é o do perfil. */
     var window by mutableStateOf<DpSize?>(null)
 
@@ -114,7 +117,7 @@ class AppHarness(val compose: ComposeContentTestRule) {
                     LocalFilePicker provides picker,
                     LocalWindowInfo provides info,
                 ) {
-                    OmapasswdTheme(darkTheme = dark, dynamicColor = false) { AppRoot(container) }
+                    OmapasswdTheme(darkTheme = dark, dynamicColor = dynamic) { AppRoot(container) }
                 }
             }
         }

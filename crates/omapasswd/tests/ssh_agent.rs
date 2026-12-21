@@ -84,7 +84,12 @@ fn sshd(dir: &Path, name: &str, authorized: &str) -> Sshd {
         ),
     )
     .unwrap();
-    let child = Command::new("/usr/bin/sshd").arg("-D").arg("-e").arg("-f").arg(d.join("sshd_config")).spawn().unwrap();
+    // /usr/bin no Arch, /usr/sbin no Debian e no Ubuntu (o CI).
+    let sshd = ["/usr/bin/sshd", "/usr/sbin/sshd"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists())
+        .expect("sshd não encontrado");
+    let child = Command::new(sshd).arg("-D").arg("-e").arg("-f").arg(d.join("sshd_config")).spawn().unwrap();
     for _ in 0..50 {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
             break;

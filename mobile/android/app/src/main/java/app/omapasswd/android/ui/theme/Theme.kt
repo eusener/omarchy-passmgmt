@@ -2,6 +2,9 @@ package app.omapasswd.android.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Surface
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -25,7 +28,11 @@ fun OmapasswdTheme(
         else -> LightColors
     }
     CompositionLocalProvider(LocalExtraColors provides if (darkTheme) DarkExtra else LightExtra) {
-        MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
+        MaterialTheme(colorScheme = colors, typography = AppTypography) {
+            // O fundo e a cor do texto de todas as telas: sem isso, um texto sem
+            // cor própria fora de um Surface sai preto, invisível no tema escuro.
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
+        }
     }
 }
 
