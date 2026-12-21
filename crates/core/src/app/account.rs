@@ -59,18 +59,22 @@ impl OpenAccount {
 
     /// Conecta ao servidor conferindo a identidade fixada e monta o `Syncer`.
     pub async fn connect(&mut self) -> Result<(crate::sync::Syncer, crate::net::SecureClient, String), SyncFailure> {
-        let key = self.device.server_key().map_err(SyncFailure::other)?;
-        let (client, verified) =
-            crate::net::SecureClient::connect(&self.device.server_url, &key, now_ms()).await.map_err(|e| match e {
-                // Rede, DNS ou servidor fora do ar: o cofre segue offline.
-                // Servidor mal configurado: também offline, sem alerta de identidade.
-                crate::net::NetError::Http(_)
-                | crate::net::NetError::NotReady
-                | crate::net::NetError::ServerMisconfigured => {
-                    SyncFailure { message: e.to_string(), offline: true, outdated: None, revoked: false }
-                }
-                other => SyncFailure::other(other),
-            })?;
+        let link = self.connector()?.open().await?;
+        self.attach(link)
+    }
+
+    /// O que abrir a conexão pede da conta. A conexão (DNS, TLS e o atestado
+    /// da identidade) pode demorar com a rede ruim: quem guarda a conta atrás
+    /// de uma trava conecta sem segurá-la e só depois chama [`Self::sync_over`].
+    pub fn connector(&self) -> Result<Connector, SyncFailure> {
+        Ok(Connector {
+            url: self.device.server_url.clone(),
+            key: self.device.server_key().map_err(SyncFailure::other)?,
+        })
+    }
+
+    fn attach(&self, link: Link) -> Result<(crate::sync::Syncer, crate::net::SecureClient, String), SyncFailure> {
+        let Link { client, verified } = link;
         let token = self.device.session_token(&self.unlocked).map_err(SyncFailure::other)?;
         let api = crate::sync::Api::new(client.http().clone(), &self.device.server_url, &token);
         let mut syncer = crate::sync::Syncer::new(
@@ -79,13 +83,19 @@ impl OpenAccount {
             self.unlocked.private.sign.clone(),
             self.unlocked.private.kem.clone(),
         );
-        syncer.pin_server_key(verified.current);
+        syncer.pin_server_key(verified);
         Ok((syncer, client, token))
     }
 
     /// Sincroniza com o servidor, conferindo a identidade fixada.
     pub async fn sync(&mut self) -> Result<crate::sync::SyncReport, SyncFailure> {
-        let (mut syncer, client, token) = self.connect().await?;
+        let link = self.connector()?.open().await?;
+        self.sync_over(link).await
+    }
+
+    /// Sincroniza por uma conexão já aberta com [`Connector::open`].
+    pub async fn sync_over(&mut self, link: Link) -> Result<crate::sync::SyncReport, SyncFailure> {
+        let (mut syncer, client, token) = self.attach(link)?;
         let report = syncer.sync(&mut self.store, now_ms()).await.map_err(|e| match e {
             crate::sync::SyncError::ClientOutdated { ref required } => {
                 SyncFailure { message: e.to_string(), offline: false, outdated: Some(required.clone()), revoked: false }
@@ -166,6 +176,34 @@ impl OpenAccount {
                 .map(|f| f.value.clone()),
         };
         value.ok_or_else(|| Error::NotFound(format!("o item não tem o campo {field}")))
+    }
+}
+
+/// Endereço e chave fixada do servidor: o bastante para conectar sem a conta.
+pub struct Connector {
+    url: String,
+    key: crate::crypto::sign::SigningPublicKey,
+}
+
+/// Uma conexão aberta e conferida com a identidade fixada do servidor.
+pub struct Link {
+    client: SecureClient,
+    verified: crate::crypto::sign::SigningPublicKey,
+}
+
+impl Connector {
+    pub async fn open(self) -> Result<Link, SyncFailure> {
+        let (client, verified) = SecureClient::connect(&self.url, &self.key, now_ms()).await.map_err(|e| match e {
+            // Rede, DNS ou servidor fora do ar: o cofre segue offline.
+            // Servidor mal configurado: também offline, sem alerta de identidade.
+            crate::net::NetError::Http(_)
+            | crate::net::NetError::NotReady
+            | crate::net::NetError::ServerMisconfigured => {
+                SyncFailure { message: e.to_string(), offline: true, outdated: None, revoked: false }
+            }
+            other => SyncFailure::other(other),
+        })?;
+        Ok(Link { client, verified: verified.current })
     }
 }
 

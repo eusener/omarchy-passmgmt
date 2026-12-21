@@ -41,14 +41,29 @@ impl Client {
     /// outro dispositivo, a biometria é desativada e o cofre trava. Um
     /// aparelho revogado não tenta mais.
     pub(crate) async fn run_sync(&self) -> Result<SyncState, FfiError> {
-        let mut st = self.state.lock().await;
-        let acc = st.open.as_mut().ok_or(FfiError::Locked)?;
-        let id = acc.device.account_id.clone();
+        let (id, connector) = {
+            let st = self.state.lock().await;
+            let acc = st.open.as_ref().ok_or(FfiError::Locked)?;
+            (acc.device.account_id.clone(), acc.connector())
+        };
         if self.revoked(&id) {
             return Ok(self.emit(SyncStatus::Revoked, None));
         }
         self.emit(SyncStatus::Syncing, None);
-        let state = match acc.sync().await {
+        // Conecta sem segurar a conta: com a rede ruim isso leva segundos, e
+        // a lista do cofre, logo depois de destravar, esperaria por ele.
+        let link = match connector {
+            Ok(c) => c.open().await,
+            Err(f) => Err(f),
+        };
+        let mut st = self.state.lock().await;
+        // Travou (ou trocou de conta) enquanto conectava.
+        let acc = st.open.as_mut().filter(|a| a.device.account_id == id).ok_or(FfiError::Locked)?;
+        let synced = match link {
+            Ok(link) => acc.sync_over(link).await,
+            Err(f) => Err(f),
+        };
+        let state = match synced {
             Ok(_) => {
                 *self.last_sync.lock().expect("mutex") = Some(now_ms());
                 let after = after_sync(&self.root, &self.sealer, acc)?;

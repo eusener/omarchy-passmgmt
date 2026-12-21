@@ -122,6 +122,8 @@ fn http_client(verifier: Verifier) -> Result<reqwest::Client, NetError> {
     Ok(reqwest::Client::builder()
         .tls_backend_preconfigured(config)
         .https_only(true)
+        // Servidor fora do ar desiste logo; a resposta pode demorar mais.
+        .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
         .build()?)
 }

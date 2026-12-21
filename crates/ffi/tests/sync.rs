@@ -173,3 +173,63 @@ async fn desbloqueio_trocado_em_outro_dispositivo_trava_e_desliga_a_biometria() 
     assert!(!p.client.biometric_status().unwrap().enabled);
     p.client.clone().unlock(PASSWORD.into()).await.unwrap();
 }
+
+/// Repassa as conexões para o servidor; com `hang` ligado, aceita e fica
+/// mudo, como um servidor fora do ar atrás de um balanceador.
+async fn proxy(target: &str, hang: std::sync::Arc<std::sync::atomic::AtomicBool>) -> String {
+    use std::sync::atomic::Ordering;
+    let port = target.rsplit_once(':').unwrap().1.to_owned();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut inbound, _) = listener.accept().await.unwrap();
+            let (hang, port) = (hang.clone(), port.clone());
+            tokio::spawn(async move {
+                if hang.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                    return;
+                }
+                let mut outbound = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}")).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+            });
+        }
+    });
+    format!("https://localhost:{}", addr.port())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn servidor_mudo_nao_segura_o_cofre_depois_de_destravar() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let s = support::start().await;
+    let new = support::register(&s, "mudo@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let hang = std::sync::Arc::new(AtomicBool::new(false));
+    let url = proxy(&s.url, hang.clone()).await;
+
+    let p = Phone::new();
+    let fp = p.client.probe_server(url.clone()).await.unwrap();
+    let mut req = common::kit(&s, "mudo@exemplo.com", &sk, PASSWORD, Some(fp));
+    req.server_url = url;
+    p.client.clone().enter(req).await.unwrap();
+    eventually(10, "primeiro sync", || async { p.events.saw(SyncStatus::Idle) }).await;
+    p.client.lock().await;
+
+    // O servidor para de responder. Destravar começa um sync que fica
+    // esperando a conexão, mas o cofre abre e lista na hora.
+    hang.store(true, Ordering::SeqCst);
+    let n = p.events.len();
+    p.client.clone().unlock(PASSWORD.into()).await.unwrap();
+    eventually(5, "sync começou", || async { p.events.since(n).contains(&SyncStatus::Syncing) }).await;
+    let started = std::time::Instant::now();
+    let vaults = p.client.vaults().await.unwrap();
+    p.client.list_items(None, String::new(), vec![]).await.unwrap();
+    assert!(!vaults.is_empty());
+    assert!(started.elapsed() < Duration::from_secs(1), "o cofre esperou o sync: {:?}", started.elapsed());
+    assert!(!p.events.since(n).contains(&SyncStatus::Offline), "a conexão desistiu cedo demais para provar algo");
+
+    // Travar no meio da conexão também não espera.
+    let started = std::time::Instant::now();
+    p.client.lock().await;
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
