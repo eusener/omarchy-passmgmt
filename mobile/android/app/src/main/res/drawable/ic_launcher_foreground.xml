@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- O cadeado do ícone do desktop (pkgbuild/omapasswd.svg), desenhado
+         em 256 e reduzido para caber na área segura de 66 dp do ícone. -->
+    <group android:scaleX="0.3" android:scaleY="0.3" android:translateX="15.6" android:translateY="16.35">
+        <path android:pathData="M88,116 V92 A40,40 0 0 1 168,92 V116" android:strokeColor="#FFD60A" android:strokeWidth="18" android:strokeLineCap="round" />
+        <path android:pathData="M84,112 H172 A20,20 0 0 1 192,132 V188 A20,20 0 0 1 172,208 H84 A20,20 0 0 1 64,188 V132 A20,20 0 0 1 84,112 Z M121,162.12 A14,14 0 1 1 135,162.12 V179 A7,7 0 0 1 121,179 Z" android:fillColor="#FFD60A" android:fillType="evenOdd" />
+    </group>
+</vector>

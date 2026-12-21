@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Inglês, o idioma de reserva (D11). As mesmas chaves estão em values-pt-rBR. -->
 <resources>
-    <string name="app_name" translatable="false">omapasswd</string>
+    <string name="app_name" translatable="false">OmaPass</string>
 
     <!-- Navegação -->
     <string name="nav_vault">Vault</string>
