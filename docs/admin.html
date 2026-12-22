@@ -342,15 +342,15 @@ td li { margin: 2px 0; }
         <li>Uma VPS com o <a href="https://dokploy.com">Dokploy</a> instalado e as portas 80 e 443 acessíveis pela internet.</li>
         <li>Um domínio (por exemplo, <code>senhas.exemplo.com</code>) com registro A/AAAA apontando para a VPS. O Let's Encrypt precisa dele para emitir o certificado.</li>
         <li>Acesso a este repositório pelo Dokploy (Git ou GitHub).</li>
-        <li>1 GB de RAM e alguns GB de disco bastam para uso pessoal.</li>
+        <li>Processador x86-64, 1 GB de RAM e alguns GB de disco bastam para uso pessoal. A VPS só baixa a imagem pronta do servidor.</li>
       </ol>
     </div>
     <div class="card">
       <h3>Arquivos do repositório</h3>
       <div class="check">
-        <span class="k"><code>deploy/compose.dokploy.yaml</code></span><span>O compose do Dokploy: só o serviço <code>server</code>, sem Caddy e sem banco.</span>
+        <span class="k"><code>deploy/compose.dokploy.yaml</code></span><span>O compose do Dokploy: só o serviço <code>server</code>, sem Caddy e sem banco. Baixa a imagem de <code>ghcr.io/eusener/omapasswd-server</code>.</span>
         <span class="k"><code>deploy/.env.dokploy.example</code></span><span>As variáveis para colar em Environment.</span>
-        <span class="k"><code>deploy/Dockerfile</code></span><span>Compila o servidor. A imagem final tem só o binário, sem código nem documentação.</span>
+        <span class="k"><code>deploy/Dockerfile</code></span><span>Não é usado na VPS: o GitHub Actions compila com ele a imagem de cada versão. Ela tem só o sistema base e o binário.</span>
         <span class="k"><code>deploy/.env.example</code></span><span>Não é usado aqui: é do <code>compose.yaml</code>, com Caddy e banco próprio.</span>
       </div>
     </div>
@@ -385,13 +385,16 @@ td li { margin: 2px 0; }
     <ol class="steps">
       <li><strong>Create Service › Compose</strong>, no mesmo projeto do banco, com este repositório como fonte.</li>
       <li><strong>Compose Path</strong>: <code>./deploy/compose.dokploy.yaml</code>.</li>
+      <li>Desligue o <strong>Auto Deploy</strong>. A imagem de uma versão só existe alguns minutos depois do push dela, e um Deploy antes disso falha.</li>
       <li>Em <strong>Environment</strong>, cole as variáveis do <code>deploy/.env.dokploy.example</code> e ajuste-as, sem aspas e sem espaços no fim:
         <pre><code>DOMAIN=senhas.exemplo.com
 DATABASE_URL=postgresql://omapasswd:SENHA@omapasswd-db-a1b2c3:5432/omapasswd
 <span class="c"># Opcionais (estes são os padrões):</span>
 <span class="c"># ATTEST_TLS_ADDR=dokploy-traefik:443</span>
 <span class="c"># TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16</span>
-<span class="c"># RUST_LOG=info</span></code></pre>
+<span class="c"># RUST_LOG=info</span>
+<span class="c"># SERVER_MEMORY=1G</span>
+<span class="c"># SERVER_CPUS=1.0</span></code></pre>
       </li>
       <li>Em <strong>Domains</strong>, adicione o <code>DOMAIN</code> para o serviço <code>server</code>, porta <code>8080</code>, com HTTPS e o certificado do Let's Encrypt.</li>
       <li>Deixe o <strong>Isolated Deployment</strong> (aba Advanced) desligado. O servidor precisa estar na <code>dokploy-network</code> para achar o banco e o Traefik.</li>
@@ -403,7 +406,7 @@ DATABASE_URL=postgresql://omapasswd:SENHA@omapasswd-db-a1b2c3:5432/omapasswd
 <!-- ================================================================== -->
 <section id="subir">
   <div class="phase"><div class="flow-icon" style="background:var(--green)">3</div><h2>Deploy e conferência</h2></div>
-  <p class="section-intro">Clique em <strong>Deploy</strong> no compose. O Dokploy compila a imagem, e o servidor conecta no banco, aplica as migrações pendentes e só então abre a porta 8080. Se ele não conseguir conectar, sai com erro e o Docker o reinicia, em loop, até o banco responder.</p>
+  <p class="section-intro">Clique em <strong>Deploy</strong> no compose. O Dokploy baixa a imagem pronta da versão, e o servidor conecta no banco, aplica as migrações pendentes e só então abre a porta 8080. Se ele não conseguir conectar, sai com erro e o Docker o reinicia, em loop, até o banco responder.</p>
   <div class="grid2">
     <div class="card">
       <h3>O que deve aparecer no log do <code>server</code></h3>
@@ -530,8 +533,9 @@ docker exec -it $S omapasswd-server admin invite create --ttl 7d --note "maria"<
   <div class="card">
     <ol class="steps">
       <li>Faça um backup do banco antes (<strong>Backups › Run</strong> no serviço de banco do Dokploy).</li>
-      <li>Um novo <strong>Deploy</strong> no compose, ou o webhook do Git, recompila a imagem com o código novo.</li>
-      <li>As migrações rodam sozinhas na subida e só andam para frente. Para voltar atrás, o caminho é restaurar o backup.</li>
+      <li>Espere o workflow <a href="https://github.com/eusener/omarchy-passmgmt/actions/workflows/server-image.yml">server-image</a> da versão terminar: ele publica a imagem. O servidor muda a cada versão, e não a cada commit.</li>
+      <li>Clique em <strong>Deploy</strong> no compose. O Dokploy baixa a imagem e troca o contêiner.</li>
+      <li>As migrações rodam sozinhas na subida e só andam para frente. Para voltar atrás, defina <code>OMAPASSWD_VERSION</code> em Environment com a versão anterior e faça o Deploy. Se a versão nova trouxe uma migração, restaure também o backup.</li>
       <li>Confira com <code>curl -s https://SEU-DOMINIO/v1/info | jq .server_version</code>.</li>
     </ol>
     <div class="note ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Se o servidor novo exigir uma versão de cliente mais nova, os apps continuam funcionando offline e avisam que precisam ser atualizados para sincronizar.</span></div>
@@ -577,6 +581,8 @@ docker exec -i $S sh -c 'umask 077 &amp;&amp; cat &gt; /data/identity.key' &lt; 
         <tr><td><code>DATABASE_URL</code></td><td>obrigatória</td><td>A Internal Connection URL do banco do Dokploy.</td></tr>
         <tr><td><code>ATTEST_TLS_ADDR</code></td><td><code>dokploy-traefik:443</code></td><td>Onde o servidor lê o certificado que o Traefik apresenta, para assiná-lo com a chave de identidade a cada 10 minutos. Use <code>SEU-DOMINIO:443</code> se o seu Traefik tiver outro nome.</td></tr>
         <tr><td><code>TRUSTED_PROXIES</code></td><td><code>10.0.0.0/8,172.16.0.0/12,192.168.0.0/16</code></td><td>Redes cujo <code>X-Forwarded-For</code> o servidor aceita como IP real do cliente, usado no limite de tentativas (20 falhas de login, 30 requisições anônimas por IP). Seguro com as redes privadas porque o servidor não publica portas. Se houver outro proxy na frente do Traefik, como o Cloudflare, acrescente as faixas dele.</td></tr>
+        <tr><td><code>OMAPASSWD_VERSION</code></td><td>a versão do repositório</td><td>Versão da imagem do servidor. Defina para ficar numa versão ou voltar a uma anterior.</td></tr>
+        <tr><td><code>SERVER_MEMORY</code>, <code>SERVER_CPUS</code></td><td><code>1G</code> e <code>1.0</code></td><td>Limites do contêiner. Acima da memória, o Docker o encerra e reinicia.</td></tr>
         <tr><td><code>RUST_LOG</code></td><td><code>info</code></td><td>Nível de log. <code>debug</code> mostra mais detalhes.</td></tr>
         <tr><td><code>IDENTITY_PATH</code>, <code>BIND</code></td><td>fixas no compose e na imagem</td><td><code>/data/identity.key</code> e <code>0.0.0.0:8080</code>.</td></tr>
       </tbody>
@@ -672,6 +678,26 @@ docker run --rm --network dokploy-network postgres:17 \
           <td><span class="err">defina DATABASE_URL (Internal Connection URL do PostgreSQL do Dokploy)</span> no deploy</td>
           <td>Variável obrigatória ausente em Environment. O mesmo vale para <code>DOMAIN</code>.</td>
           <td>Cole as variáveis do <code>deploy/.env.dokploy.example</code>.</td>
+        </tr>
+        <tr>
+          <td><span class="err">manifest unknown</span>, <span class="err">not found</span> ou <span class="err">denied</span> ao baixar <code>omapasswd-server</code></td>
+          <td>A imagem dessa versão ainda não foi publicada, ou o pacote está privado no GitHub. O servidor que já rodava continua no ar.</td>
+          <td>Espere o workflow server-image terminar e faça o <strong>Deploy</strong> de novo. Confira o <code>OMAPASSWD_VERSION</code>, se definido. Num fork, torne o pacote público em Package settings.</td>
+        </tr>
+        <tr>
+          <td>O contêiner reinicia sozinho, e <code>docker inspect $S --format '{{.State.OOMKilled}}'</code> mostra <code>true</code></td>
+          <td>O servidor passou do limite de memória, por exemplo com muitos anexos grandes ao mesmo tempo.</td>
+          <td>Aumente <code>SERVER_MEMORY</code> em Environment (o padrão é <code>1G</code>) e faça o <strong>Deploy</strong>.</td>
+        </tr>
+        <tr>
+          <td>Disco da VPS cheio de imagens e cache de builds antigos</td>
+          <td>Antes da imagem pronta, cada Deploy compilava na VPS.</td>
+          <td><code>docker builder prune</code> e <code>docker image prune</code>. Valem para a VPS inteira, e só apagam cache e imagens sem nome.</td>
+        </tr>
+        <tr>
+          <td><span class="err">no matching manifest for linux/arm64</span> ou <span class="err">exec format error</span></td>
+          <td>A imagem pronta é só para x86-64.</td>
+          <td>Veja como compilar em ARM em <code>docs/self-hosting.md</code>, seção Dokploy.</td>
         </tr>
         <tr>
           <td>404 ou 502 Bad Gateway do Traefik</td>

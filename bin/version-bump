@@ -9,10 +9,10 @@ Sem commits novos desde a última tag, a versão não muda. Os commits de versã
 ("chore(release): ...") não contam.
 
 A versão nova vai para VERSION (a fonte única), Cargo.toml do workspace e as
-dependências internas, Cargo.lock, extension/package.json e package-lock.json
-e o pkgver do PKGBUILD. Esses arquivos ganham um commit só deles
-("chore(release): X.Y.Z") e a tag vX.Y.Z. Roda no prepare() do PKGBUILD, a
-cada build do pacote.
+dependências internas, Cargo.lock, extension/package.json e package-lock.json,
+o pkgver do PKGBUILD e a imagem do deploy/compose.dokploy.yaml. Esses arquivos
+ganham um commit só deles ("chore(release): X.Y.Z") e a tag vX.Y.Z. Roda no
+prepare() do PKGBUILD, a cada build do pacote.
 
 Uso: version-bump [--dry-run]
   --dry-run   só mostra a versão que viria, sem gravar nada
@@ -106,6 +106,8 @@ def write_version(old, new):
     changed.append(replace("extension/package.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\2", 1))
     changed.append(replace("extension/package-lock.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\2", 2))
     changed.append(replace("pkgbuild/PKGBUILD", r"^pkgver=.*$", f"pkgver={new}", 1, re.M))
+    # A imagem do servidor que o Dokploy baixa (publicada pela tag desta versão).
+    changed.append(replace("deploy/compose.dokploy.yaml", r"(omapasswd-server:\$\{OMAPASSWD_VERSION:-)[^}]+", rf"\g<1>{new}", 1))
     replace("pkgbuild/PKGBUILD", r"^pkgrel=.*$", "pkgrel=1", 1, re.M)
     return sorted(set(changed))
 

@@ -251,3 +251,78 @@ async fn two_clients_and_a_server_in_compose() {
     assert!(!titles(&mut laptop.c).await.iter().any(|t| t == "Depois da revogação"));
     eprintln!("dispositivo revogado: recusado ({})", r[0]["error"]);
 }
+
+/// Carga da spec server-deploy: três anexos do tamanho máximo e dez logins ao
+/// mesmo tempo, e depois três downloads em paralelo. O `tests/e2e-dokploy.sh`
+/// confere em seguida que o contêiner não estourou a memória nem reiniciou.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "precisa do compose do Dokploy: rode tests/e2e-dokploy.sh"]
+async fn large_attachments_and_logins_at_once() {
+    use omapasswd_core::crypto::{account, kdf::KdfParams};
+    use omapasswd_proto::api::{DeviceInfo, KdfParamsDto, LoginRequest, NewVault, RegisterRequest, SessionResponse};
+    /// O maior corpo que o servidor aceita: 50 MiB e a sobra da cifra.
+    const BODY: usize = 50 * 1024 * 1024 + 4096;
+
+    let url = env("OMAPASSWD_E2E_URL");
+    omapasswd_core::net::install_crypto_provider();
+    let http = reqwest::Client::builder().danger_accept_invalid_certs(true).build().unwrap();
+    let device = |name: String| DeviceInfo { name, kind: "desktop".into() };
+
+    let account_id = account::new_id().unwrap();
+    let new = account::create_account(&account_id, &secrecy::SecretString::from(PASSWORD), KdfParams::FLOOR).unwrap();
+    let p = new.record.kdf_params;
+    let register = RegisterRequest {
+        invite: env("OMAPASSWD_E2E_LOAD_INVITE"),
+        account_id,
+        email: "carga@exemplo.com".into(),
+        kdf_salt: new.record.kdf_salt.0.to_vec(),
+        kdf_params: KdfParamsDto { memory_kib: p.memory_kib, iterations: p.iterations, parallelism: p.parallelism },
+        auth_secret: new.auth.expose().to_vec(),
+        key_record: serde_json::to_vec(&new.record).unwrap(),
+        personal_vault: NewVault {
+            vault_id: new.personal_vault.vault_id.clone(),
+            genesis: serde_json::to_vec(&new.personal_vault.genesis).unwrap(),
+            grant: serde_json::to_vec(&new.personal_vault.grant).unwrap(),
+        },
+        device: device("carga".into()),
+    };
+    let r = http.post(format!("{url}/v1/accounts")).json(&register).send().await.unwrap();
+    assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
+    let token = r.json::<SessionResponse>().await.unwrap().session_token;
+    let attachment =
+        |i: usize| format!("{url}/v1/vaults/{}/attachments/{}", new.personal_vault.vault_id, i.to_string().repeat(32));
+
+    let start = Instant::now();
+    let mut requests = tokio::task::JoinSet::new();
+    for i in 0..3 {
+        let put = http.put(attachment(i)).bearer_auth(&token).body(vec![i as u8; BODY]);
+        requests.spawn(async move { (format!("anexo {i}"), 201, put.send().await.unwrap().status().as_u16()) });
+    }
+    for i in 0..10 {
+        let login = LoginRequest {
+            email: "carga@exemplo.com".into(),
+            auth_secret: new.auth.expose().to_vec(),
+            device: device(format!("carga {i}")),
+            second_factor: None,
+        };
+        let post = http.post(format!("{url}/v1/login")).json(&login);
+        requests.spawn(async move { (format!("login {i}"), 200, post.send().await.unwrap().status().as_u16()) });
+    }
+    while let Some(done) = requests.join_next().await {
+        let (what, expected, got) = done.unwrap();
+        assert_eq!(got, expected, "{what}");
+    }
+    eprintln!("três anexos de 50 MiB e dez logins juntos: ok em {:?}", start.elapsed());
+
+    let start = Instant::now();
+    let mut downloads = tokio::task::JoinSet::new();
+    for _ in 0..3 {
+        let get = http.get(attachment(1)).bearer_auth(&token);
+        downloads.spawn(async move { get.send().await.unwrap().bytes().await.unwrap() });
+    }
+    while let Some(body) = downloads.join_next().await {
+        let body = body.unwrap();
+        assert!(body.len() == BODY && body.iter().all(|b| *b == 1), "anexo baixado incompleto: {}", body.len());
+    }
+    eprintln!("três downloads de 50 MiB juntos: ok em {:?}", start.elapsed());
+}

@@ -52,5 +52,5 @@ echo "== clientes"
 export PATH="$HOME/.cargo/bin:$PATH"
 cd "$ROOT"
 OMAPASSWD_E2E_URL="$URL" OMAPASSWD_E2E_INVITES="$INVITES" \
-    cargo test -p omapasswd --test e2e -- --ignored --nocapture
+    cargo test -p omapasswd --test e2e two_clients -- --ignored --nocapture
 echo "== e2e: ok"

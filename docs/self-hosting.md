@@ -6,7 +6,7 @@ O servidor guarda só dados cifrados e assinados pelos seus dispositivos. Mesmo 
 
 - Docker com o plugin Compose.
 - Um domínio apontando para a máquina (registro A/AAAA), com as portas 80 e 443 acessíveis. Para homelab sem porta aberta, veja "Homelab" abaixo.
-- 1 GB de RAM e alguns GB de disco bastam para uso pessoal.
+- 1 GB de RAM e alguns GB de disco bastam para rodar, em uso pessoal. Compilar o servidor na máquina, como faz este guia, pede cerca de 1,5 GB de memória livre, ou 1 GB com `CARGO_BUILD_JOBS=1` no `.env` (bem mais lento). No [Dokploy](#dokploy) nada é compilado.
 
 ## Primeira instalação
 
@@ -29,11 +29,11 @@ echo | openssl s_client -connect SEU-DOMINIO:443 -groups X25519MLKEM768 2>&1 | g
 
 ## Dokploy
 
-Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.yaml` traz só o servidor, sem o Caddy: o HTTPS fica com o Traefik do Dokploy, e o PostgreSQL é um serviço de banco do próprio Dokploy, com os backups agendados dele.
+Para quem já usa o [Dokploy](https://dokploy.com), o `deploy/compose.dokploy.yaml` traz só o servidor, sem o Caddy, e baixa a imagem pronta de `ghcr.io/eusener/omapasswd-server` (x86-64): a VPS não compila nada. O HTTPS fica com o Traefik do Dokploy, e o PostgreSQL é um serviço de banco do próprio Dokploy, com os backups agendados dele.
 
 1. **Create Service › Database › PostgreSQL**, de preferência na versão 17, com usuário e banco `omapasswd` e uma senha forte (`openssl rand -base64 32`). Não exponha a porta externa: o servidor chega ao banco pela `dokploy-network`. Anote a **Internal Connection URL** (`postgresql://omapasswd:SENHA@NOME-INTERNO:5432/omapasswd`).
 2. No mesmo banco, em **Backups**, cadastre um destino S3 (em **Settings › S3 Destinations**) e agende o backup diário. O dump guarda só dados cifrados. Use um destino fora da VPS.
-3. **Create Service › Compose**, no mesmo projeto, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`.
+3. **Create Service › Compose**, no mesmo projeto, com este repositório como fonte (Git ou GitHub) e **Compose Path** `./deploy/compose.dokploy.yaml`. Desligue o **Auto Deploy**: a imagem de uma versão só existe alguns minutos depois do push dela (veja "Atualizar", abaixo).
 4. Em **Environment**, cole as variáveis do `deploy/.env.dokploy.example` e ajuste-as (o `deploy/.env.example` é do outro compose, com Caddy e banco próprio):
 
    ```sh
@@ -63,7 +63,31 @@ Como funciona:
 - **Atestação do certificado:** o servidor lê o certificado que o Traefik apresenta para o `DOMAIN`, conectando no contêiner `dokploy-traefik` pela `dokploy-network`, e o assina com a chave de identidade dele. Só entra na atestação o certificado que vale para o `DOMAIN` (pelo SAN). Os apps só aceitam conexões com um certificado atestado. Depois de atestar, o servidor relê o certificado a cada 10 minutos; sem atestação, tenta de novo a cada 15 a 45 segundos. Depois de uma renovação do Let's Encrypt, a sincronização pode falhar por até 10 minutos, até a próxima atestação. Se o seu Traefik tiver outro nome, use `ATTEST_TLS_ADDR=SEU-DOMINIO:443`.
 - **IP real do cliente:** o servidor não publica portas, então só o Traefik chega até ele. Por isso o padrão de `TRUSTED_PROXIES` aceita o `X-Forwarded-For` das redes privadas do Docker.
 - **Banco:** se o servidor subir antes do banco, ele sai com erro e o Docker o reinicia (`restart: unless-stopped`) até o banco responder. Para restaurar, use o restore do backup no próprio serviço de banco do Dokploy e faça um novo **Deploy** do compose.
-- **Atualizar:** um novo **Deploy** (ou o webhook do Git) recompila a imagem e aplica as migrações na subida.
+- **Atualizar:** o servidor muda a cada versão `vX.Y.Z`, e não a cada commit. Espere o workflow [server-image](https://github.com/eusener/omarchy-passmgmt/actions/workflows/server-image.yml) da versão terminar, faça um backup do banco e clique em **Deploy**. O Dokploy baixa a imagem e troca o contêiner, e as migrações rodam na subida. Confira a versão com `curl https://SEU-DOMINIO/v1/info`.
+- **O Deploy falha ao baixar a imagem** (`not found`, `manifest unknown` ou `denied`): a versão ainda não foi publicada, ou o pacote está privado. O servidor que já rodava continua no ar. Espere o workflow terminar e tente de novo. Num fork, torne o pacote público uma vez, no GitHub, em **Packages › omapasswd-server › Package settings › Change visibility**.
+- **Escolher ou voltar a versão:** defina `OMAPASSWD_VERSION=X.Y.Z` em Environment e faça o **Deploy**. Só valem versões com imagem publicada. As migrações do banco só andam para frente: se a versão mais nova trouxe uma, restaure também o backup anterior a ela.
+- **Limites:** o contêiner usa no máximo 1 GB de memória e 1 CPU. Mude com `SERVER_MEMORY` e `SERVER_CPUS` em Environment. Se o servidor reiniciar sozinho ao receber anexos grandes, veja se faltou memória (`true` quer dizer que sim) e aumente o limite:
+
+  ```sh
+  docker inspect $(docker ps -aqf label=com.docker.compose.service=server) --format '{{.State.OOMKilled}} {{.RestartCount}}'
+  ```
+
+- **Vindo de um deploy que compilava na VPS:** o volume, a chave de identidade e as variáveis continuam os mesmos. Antes do primeiro Deploy com a imagem pronta, guarde a imagem em uso, para poder voltar a ela:
+
+  ```sh
+  docker tag $(docker inspect -f '{{.Image}}' $(docker ps -qf label=com.docker.compose.service=server)) omapasswd-server:antes
+  ```
+
+  Depois de conferir que tudo funciona, libere o disco que os builds ocupavam com `docker builder prune` e `docker image prune`. Os dois valem para a VPS inteira, e não só para o omapasswd. Eles só apagam cache e imagens sem nome.
+- **ARM:** não há imagem pronta. Num fork, troque a linha `image:` do `deploy/compose.dokploy.yaml` por este trecho, sabendo que a VPS volta a compilar (cerca de 1 GB de memória livre):
+
+  ```yaml
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    args:
+      CARGO_BUILD_JOBS: "1"
+  ```
 
 `tests/e2e-dokploy.sh` testa esse compose com um Traefik chamado `dokploy-traefik`, as labels que o Dokploy injeta e um PostgreSQL avulso na `dokploy-network`, e roda dois clientes reais contra ele.
 
