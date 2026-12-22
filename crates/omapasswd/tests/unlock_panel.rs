@@ -6,59 +6,20 @@ mod support;
 use std::time::Duration;
 
 use omapasswd::client::{Client, ClientError};
-use omapasswd::daemon::accounts::{self, DeviceFile};
 use omapasswd::daemon::quick::Authorizer;
-use omapasswd::daemon::{server, session::Daemon};
-use omapasswd_core::crypto::account::create_account;
-use omapasswd_core::crypto::kdf::KdfParams;
 use omapasswd_proto::ipc::{Role, codes};
-use secrecy::SecretString;
 use serde_json::{Value, json};
 use support::PASSWORD;
-use support::panel::FakePanel;
+use support::panel::{Env, code, event, settle, setup};
 use tokio::task::JoinHandle;
 
 type Reply = Result<Value, ClientError>;
 
-struct Env {
-    _dir: tempfile::TempDir,
-    socket: std::path::PathBuf,
-    panel: FakePanel,
+trait AskUnlock {
+    async fn ask(&self, role: Role) -> JoinHandle<Reply>;
 }
 
-/// Daemon com uma conta travada e um painel falso.
-fn setup(adjust: impl FnOnce(&mut Daemon)) -> Env {
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("data");
-    let new = create_account(&"a".repeat(32), &SecretString::from(PASSWORD), KdfParams::FLOOR).unwrap();
-    let device = DeviceFile {
-        server_url: "https://x".into(),
-        email: "eu@x".into(),
-        account_id: new.record.account_id.clone(),
-        device_id: "d".into(),
-        secret_key: new.secret_key.to_display().to_string(),
-        server_identity: String::new(),
-        key_record: new.record,
-        session_token: String::new(),
-        password_used_at: 0,
-        device_key: String::new(),
-        device_certificate: None,
-    };
-    accounts::save(&data, &device).unwrap();
-    let panel = FakePanel::new(dir.path());
-    let mut daemon = Daemon::new(data);
-    daemon.prompts.command = Some(panel.command.clone());
-    adjust(&mut daemon);
-    let socket = dir.path().join("rt/daemon.sock");
-    tokio::spawn(server::serve(server::bind(&socket).unwrap(), daemon));
-    Env { _dir: dir, socket, panel }
-}
-
-impl Env {
-    async fn gui(&self) -> Client {
-        Client::connect(&self.socket, Role::Gui, "gui").await.unwrap()
-    }
-
+impl AskUnlock for Env {
     /// Alguém que pede para destravar e espera a resposta.
     async fn ask(&self, role: Role) -> JoinHandle<Reply> {
         let mut c = Client::connect(&self.socket, role, "pedinte").await.unwrap();
@@ -66,27 +27,8 @@ impl Env {
     }
 }
 
-fn code(r: Reply) -> i64 {
-    match r {
-        Err(ClientError::Rpc(e)) => e.code,
-        other => panic!("esperava erro, veio {other:?}"),
-    }
-}
-
 async fn finish(waiting: JoinHandle<Reply>) -> Reply {
     tokio::time::timeout(Duration::from_secs(10), waiting).await.expect("pedido sem resposta").unwrap()
-}
-
-/// O próximo evento, que precisa ser `method`.
-async fn event(c: &mut Client, method: &str) -> Value {
-    let (m, params) = tokio::time::timeout(Duration::from_secs(5), c.next_notification()).await.unwrap().unwrap();
-    assert_eq!(m, method);
-    params
-}
-
-/// Espera o daemon ter recebido o que foi enviado por outra conexão.
-async fn settle() {
-    tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
 const UNLOCKED: fn() -> Value = || json!({ "locked": false });
@@ -97,7 +39,7 @@ async fn unlock_opens_the_panel_even_with_a_gui_connected() {
     let mut gui = env.gui().await;
     let waiting = env.ask(Role::NativeHost).await;
     let id = env.panel.launch(1).await;
-    assert_eq!(gui.call("prompt.pending", json!(null)).await.unwrap(), json!([]));
+    assert_eq!(code(gui.call("prompt.pending", json!(null)).await), codes::METHOD_NOT_FOUND);
 
     let mut panel = env.gui().await;
     let prompt = panel.call("prompt.get", json!({ "id": id })).await.unwrap();

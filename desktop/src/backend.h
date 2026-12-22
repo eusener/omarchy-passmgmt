@@ -160,7 +160,7 @@ public:
     Q_INVOKABLE void restoreFromTrash(const QString &vaultId, const QString &itemId);
     Q_INVOKABLE void generate(int length, bool symbols, int words);
     Q_INVOKABLE void answerPrompt(bool approved);
-    // Answer with extra data, e.g. the master password for a passkey re-verification.
+    // Answer with extra data, e.g. to remember an SSH approval until the vault locks.
     Q_INVOKABLE void answerPromptWith(const QVariantMap &answer);
     // Asks the daemon for the unlock panel, which runs in its own process.
     Q_INVOKABLE void showUnlock();
@@ -346,7 +346,6 @@ private:
     void setKit(const QVariantMap &kit);
     void tryStartDaemon();
     // Shows a request, or queues it behind the one on screen (`front`: it goes first).
-    void offerPrompt(const QVariantMap &prompt, bool front = false);
     void sendPromptAnswer(const QString &id, const QVariantMap &answer);
     // The vault was unlocked here: the panel's request gets its answer.
     void answerUnlockPrompt();
@@ -379,8 +378,6 @@ private:
     QVariantList m_history;
     QVariantList m_trash;
     QVariantMap m_prompt;
-    // Requests that arrived while another was on screen, shown in order.
-    QList<QVariantMap> m_promptQueue;
     QString m_promptId;
     bool m_ownPromptLoaded = false;
     bool m_promptGone = false;

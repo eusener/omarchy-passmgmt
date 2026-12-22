@@ -123,8 +123,8 @@ private slots:
     void promptsAreShownAndAnswered() {
         FakeDaemon d;
         unlockedFake(d);
-        Backend b(&d);
-        d.notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}});
+        d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}};
+        Backend b(&d, nullptr, "p1");
         QCOMPARE(b.prompt().value("kind").toString(), QString("cli.approve"));
         b.answerPrompt(true);
         QVERIFY(b.prompt().isEmpty());

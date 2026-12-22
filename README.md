@@ -161,7 +161,7 @@ o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
 
 ## Terminal
 
-O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segredos, o app pede aprovação, que vale para aquela sessão de terminal por 10 minutos sem uso e cai quando o cofre trava. Todo comando aceita `--json`, termina com código 0 em sucesso e 1 em erro, e escreve os erros na saída de erro.
+O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segredos, um painel desce da barra e pede aprovação, com o app aberto, na bandeja ou fechado. Ela vale para aquela sessão de terminal por 10 minutos sem uso e cai quando o cofre trava. Todo comando aceita `--json`, termina com código 0 em sucesso e 1 em erro, e escreve os erros na saída de erro.
 
 | Comando | O que faz |
 |---|---|
@@ -200,9 +200,10 @@ omapasswd ssh setup        # mostra o trecho do ~/.ssh/config e pergunta antes d
 ssh-add -l                 # com SSH_AUTH_SOCK apontando para o agente
 ```
 
-- Cada assinatura pede confirmação no app, com a chave, o processo e o host de destino (o OpenSSH 8.9+ informa o host ao agente, e o nome vem do `known_hosts`). "Permitir até travar" vale para aquela chave, aquele host e aquela sessão de terminal; outro host pede de novo.
+- Cada assinatura pede confirmação num painel que desce da barra, com a chave, o processo e o host de destino (o OpenSSH 8.9+ informa o host ao agente, e o nome vem do `known_hosts`). "Permitir até travar" vale para aquela chave, aquele host e aquela sessão de terminal; outro host pede de novo.
 - Pedidos por encaminhamento (`ssh -A`) são recusados, a não ser que a chave tenha "permitir encaminhamento"; então cada uso pede confirmação mostrando o host intermediário e o de destino.
-- Com o cofre travado, o `ssh` faz o app pedir o desbloqueio.
+- Com o cofre travado, o `ssh` faz o painel pedir o desbloqueio antes.
+- Vários pedidos aparecem um por vez, com 90 segundos cada. `Ctrl+C` no comando retira o pedido dele, `Esc` nega o que está na tela, e travar o cofre recusa todos.
 
 ### Assinar commits com SSH
 

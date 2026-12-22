@@ -49,7 +49,7 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     // `omapasswd quick` abre só a busca flutuante; `--prompt <id>` abre só um
-    // pedido do daemon (destravar, aprovar terminal, SSH, passkey). `--tray` é o início
+    // pedido do daemon (destravar, aprovar um terminal ou uma assinatura SSH). `--tray` é o início
     // com a sessão: a janela principal carregada, mas escondida, e o ícone.
     const QStringList args = app.arguments();
     const bool quick = args.contains("--quick");
@@ -175,11 +175,10 @@ int main(int argc, char *argv[]) {
                 auto showWhenReady = [&backend, &theme, keyboard, layer, focusOnMap, window, show] {
                     if (window->isVisible() || !theme.ready() || backend.prompt().isEmpty())
                         return;
-                    const bool unlock = backend.prompt().value(QStringLiteral("kind")) == QLatin1String("unlock");
-                    if (unlock && focusOnMap)
+                    if (focusOnMap)
                         layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
                     show();
-                    if (unlock && !focusOnMap)
+                    if (!focusOnMap)
                         keyboard->begin(false);
                 };
                 QObject::connect(&backend, &Backend::promptChanged, window, showWhenReady);

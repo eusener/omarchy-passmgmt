@@ -48,7 +48,7 @@ Processo malicioso rodando como o usuário (pacote npm, extensão do editor, age
 
 **Garantido**
 - Não lê a memória do processo do cofre nem obtém um core dump dele. → `vault-unlock`: *Proteção da memória*.
-- Não usa o CLI sem aprovação na GUI por sessão de terminal. → `cli`: *Autorização por sessão de terminal*.
+- Não usa o CLI sem aprovação no painel de pedidos, por sessão de terminal. → `cli`: *Autorização por sessão de terminal*.
 - Não assina SSH nem usa passkeys sem confirmação visível. → `ssh-agent`: *Confirmação de uso*; `passkey-provider`: *Verificação do usuário*.
 - Processos de outros usuários do sistema não acessam a sessão. → `vault-unlock`: *Sessão local compartilhada*.
 

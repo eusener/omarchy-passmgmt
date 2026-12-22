@@ -1,6 +1,7 @@
 //! Estado da sessão do daemon e o despacho dos métodos.
 
 use std::collections::HashMap;
+use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -86,6 +87,8 @@ pub struct Session {
     pub pending_pairings: HashMap<String, omapasswd_core::crypto::pairing::PairingPayload>,
     /// Importações lidas e ainda não gravadas (com segredos: somem ao travar).
     pub imports: HashMap<String, super::import::Pending>,
+    /// Quantas vezes o cofre travou: uma aprovação dada antes não vale depois.
+    pub lock_epoch: u64,
     failed_unlocks: u32,
     retry_after: Option<Instant>,
 }
@@ -93,6 +96,12 @@ pub struct Session {
 impl Session {
     pub fn locked(&self) -> bool {
         self.accounts.is_empty()
+    }
+
+    /// Uma aprovação pedida em `epoch` ainda vale? Não, se o cofre travou desde
+    /// então, mesmo que já esteja destravado de novo.
+    pub fn still_granted(&self, epoch: u64) -> bool {
+        !self.locked() && self.lock_epoch == epoch
     }
 }
 
@@ -221,6 +230,17 @@ fn account_error(e: AccountError) -> MethodError {
     }
 }
 
+/// De quanto em quanto tempo uma aprovação pendente confere se quem pediu saiu.
+const HANG_UP_CHECK: Duration = Duration::from_millis(500);
+
+/// O outro lado fechou a conexão de vez? Não lê nada dela, e fechar só a
+/// escrita (`POLLRDHUP`) não conta: o cliente ainda espera a resposta.
+fn hung_up(socket: RawFd) -> bool {
+    let mut p = libc::pollfd { fd: socket, events: 0, revents: 0 };
+    // SAFETY: um `pollfd` válido, e `poll` com prazo 0 não bloqueia.
+    unsafe { libc::poll(&mut p, 1, 0) == 1 && p.revents & libc::POLLHUP != 0 }
+}
+
 impl Daemon {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings = super::settings::Settings::load(&data_dir);
@@ -242,6 +262,7 @@ impl Daemon {
                 imports: HashMap::new(),
                 quick: None,
                 quick_ttl: super::quick::QUICK_TTL,
+                lock_epoch: 0,
                 failed_unlocks: 0,
                 full_unlock_at: 0,
                 last_sync_at: 0,
@@ -265,15 +286,22 @@ impl Daemon {
     }
 
     /// Despacha um método de uma conexão, com a aprovação do terminal quando
-    /// o papel é o CLI.
-    pub async fn call_from(&self, role: Role, peer_pid: Option<i32>, method: &str, p: &Value) -> MethodResult {
+    /// o papel é o CLI. `socket` é o da conexão, para notar que ela fechou.
+    pub async fn call_from(
+        &self,
+        role: Role,
+        peer_pid: Option<i32>,
+        socket: RawFd,
+        method: &str,
+        p: &Value,
+    ) -> MethodResult {
         if role == Role::Cli && super::terminal::NEEDS_APPROVAL.contains(&method) {
-            self.approve_terminal(peer_pid).await?;
+            self.approve_terminal(peer_pid, socket).await?;
         }
         self.call(role, method, p).await
     }
 
-    async fn approve_terminal(&self, pid: Option<i32>) -> Result<(), MethodError> {
+    async fn approve_terminal(&self, pid: Option<i32>, socket: RawFd) -> Result<(), MethodError> {
         use super::terminal;
         let id = pid.and_then(terminal::terminal_of);
         {
@@ -291,15 +319,20 @@ impl Daemon {
         }
         let terminal =
             id.as_ref().map(|t| terminal::leader_name(t.sid)).unwrap_or_else(|| "processo sem terminal".into());
-        let answer = self
-            .ask("cli.approve", json!({ "terminal": terminal, "tty": id.as_ref().map(|t| t.tty) }))
+        let details = json!({ "terminal": terminal, "tty": id.as_ref().map(|t| t.tty) });
+        let (answer, epoch) = self
+            .ask("cli.approve", details, id.clone().map(super::prompts::Group::Terminal), socket)
             .await
             .map_err(|e| MethodError::new(codes::DENIED, e.to_string()))?;
         if !super::prompts::approved(&answer) {
             return Err(MethodError::new(codes::DENIED, "acesso do terminal negado"));
         }
+        let mut s = self.session.lock().await;
+        if !s.still_granted(epoch) {
+            return Err(MethodError::new(codes::LOCKED, "o cofre travou antes da aprovação"));
+        }
         if let Some(id) = id {
-            self.session.lock().await.cli_approvals.insert(id, Instant::now());
+            s.cli_approvals.insert(id, Instant::now());
         }
         Ok(())
     }
@@ -719,15 +752,6 @@ impl Daemon {
                     self.prompts.get(id).ok_or_else(|| MethodError::new(codes::NOT_FOUND, "pedido não existe mais"))?;
                 Ok(json!({ "id": prompt.id, "kind": prompt.kind, "details": prompt.details }))
             }
-            "prompt.pending" => {
-                let list: Vec<Value> = self
-                    .prompts
-                    .pending()
-                    .into_iter()
-                    .map(|p| json!({ "id": p.id, "kind": p.kind, "details": p.details }))
-                    .collect();
-                Ok(Value::Array(list))
-            }
             "prompt.answer" => {
                 let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
                 let answer = p.get("answer").cloned().unwrap_or(Value::Null);
@@ -806,17 +830,32 @@ impl Daemon {
         Ok(Value::Array(out))
     }
 
-    /// Pede algo ao usuário pela GUI (aberta ou iniciada para isso).
-    pub async fn ask(&self, kind: &str, details: Value) -> Result<Value, super::prompts::PromptError> {
-        let events = self.events.clone();
-        self.prompts
-            .ask(kind, details, move |p| {
-                let _ = events.send(Event {
-                    method: "prompt".into(),
-                    params: json!({ "id": p.id, "kind": p.kind, "details": p.details }),
-                });
-            })
-            .await
+    /// Pede uma aprovação pelo painel e espera a vez e a resposta. Com ela vem a
+    /// `lock_epoch` do pedido, para conferir com `still_granted` antes do uso.
+    /// Desiste se quem pediu fechar `socket`.
+    pub async fn ask(
+        &self,
+        kind: &str,
+        details: Value,
+        group: Option<super::prompts::Group>,
+        socket: RawFd,
+    ) -> Result<(Value, u64), super::prompts::PromptError> {
+        use super::prompts::{PromptError, deny};
+        let (mut waiting, epoch) = {
+            // Com a sessão presa, a trava não passa entre a conferência e o pedido.
+            let s = self.session.lock().await;
+            if s.locked() {
+                return Ok((deny(), s.lock_epoch));
+            }
+            (self.prompts.request_approval(kind, details, group)?, s.lock_epoch)
+        };
+        let mut check = tokio::time::interval(HANG_UP_CHECK);
+        loop {
+            tokio::select! {
+                reply = &mut waiting.reply => return reply.unwrap_or(Err(PromptError::Gone)).map(|a| (a, epoch)),
+                _ = check.tick() => if hung_up(socket) { return Err(PromptError::Gone) },
+            }
+        }
     }
 
     /// Pede para destravar pelo painel e espera. Volta aprovado na hora se o
@@ -841,6 +880,8 @@ impl Daemon {
         s.imports.clear();
         s.cli_approvals.clear();
         s.ssh_approvals.clear();
+        s.lock_epoch += 1;
+        self.prompts.cancel_approvals();
         let _ = self.events.send(Event { method: "locked".into(), params: json!({ "reason": reason }) });
     }
 
@@ -1061,5 +1102,25 @@ mod tests {
         assert_eq!(unlock_delay(4), Duration::from_secs(2));
         assert_eq!(unlock_delay(7), Duration::from_secs(16));
         assert_eq!(unlock_delay(20), Duration::from_secs(30));
+    }
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::*;
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn only_a_closed_connection_counts_as_gone() {
+        let (daemon, mut client) = UnixStream::pair().unwrap();
+        assert!(!hung_up(daemon.as_raw_fd()));
+        client.write_all(b"mais dados").unwrap();
+        assert!(!hung_up(daemon.as_raw_fd()), "dados à espera");
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(!hung_up(daemon.as_raw_fd()), "só a escrita fechada");
+        drop(client);
+        assert!(hung_up(daemon.as_raw_fd()));
     }
 }

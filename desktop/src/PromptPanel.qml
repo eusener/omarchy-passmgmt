@@ -3,18 +3,15 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "ui"
 
-// Pedidos do daemon: aprovar um terminal, uma assinatura SSH (com o host de
-// destino), reverificar o usuário para uma passkey, ou destravar o cofre.
-Rectangle {
+// Um pedido do daemon, no painel que desce da barra ou no modal: aprovar um
+// terminal, uma assinatura SSH (com o host de destino) ou destravar o cofre.
+Item {
     id: panel
     signal answered()
     // Sem conta neste dispositivo, destravar vira abrir o app para entrar numa.
     signal openApp()
-    // No painel que desce da barra, o pedido não tem cartão próprio.
-    property bool flat: false
     readonly property var p: backend.prompt
     readonly property var d: p.details || ({})
-    readonly property bool needsPassword: p.kind === "passkey.verify"
     readonly property bool unlocking: p.kind === "unlock"
     readonly property bool noAccount: unlocking && backend.statusKnown && backend.accountCount === 0
     // Quem recusa um pedido próprio cancela; o de outro programa, nega.
@@ -25,22 +22,36 @@ Rectangle {
         "cli": qsTr("The terminal asked to unlock the vault"),
         "ssh": qsTr("An SSH connection asked to unlock the vault")
     })
-    width: flat ? implicitWidth : Math.min(parent.width - 48, 460)
     implicitWidth: 460
-    implicitHeight: column.implicitHeight + (flat ? 28 : 40)
-    height: implicitHeight
-    radius: Style.radius.dialog
-    color: flat ? "transparent" : Style.withAlpha(Style.glass ? Style.tint : Style.detail, Style.glass ? 0.97 : 1)
-    border.color: Style.accLine
-    border.width: flat ? 0 : 1
+    implicitHeight: column.implicitHeight + 28
 
-    onPChanged: { password.text = ""; if (needsPassword) password.forceActiveFocus() }
+    // O painel toma o teclado ao aparecer, e surge onde o ponteiro pode estar:
+    // aprovar só vale depois de meio segundo à vista, e nenhum botão nasce
+    // escolhido. Negar vale desde o início.
+    property bool armed: false
+    property int armDelay: 500
+    readonly property bool onScreen: Window.window !== null && Window.window.visible && Object.keys(p).length > 0
+    onOnScreenChanged: rearm()
+    onPChanged: rearm()
+    Component.onCompleted: rearm()
+    function rearm() {
+        armed = false
+        if (onScreen)
+            arming.restart()
+        else
+            arming.stop()
+    }
+    Timer { id: arming; interval: panel.armDelay; onTriggered: panel.armed = true }
 
     function answer(ok) {
-        if (ok && needsPassword) backend.answerPromptWith({ approved: true, password: password.text })
-        else backend.answerPrompt(ok)
-        password.text = ""
+        backend.answerPrompt(ok)
         panel.answered()
+    }
+
+    // Enter responde como o espaço, com um botão escolhido pelo Tab.
+    component AnswerButton: GButton {
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
     }
 
     ColumnLayout {
@@ -56,7 +67,6 @@ Rectangle {
             Layout.fillWidth: true
             text: panel.p.kind === "cli.approve" ? qsTr("Allow the terminal “%1” to access omapasswd?").arg(panel.d.terminal || "")
                 : panel.p.kind === "ssh.sign" ? qsTr("Allow an SSH signature with “%1” for %2?").arg(panel.d.key || "").arg(panel.d.host || qsTr("an unknown host"))
-                : panel.p.kind === "passkey.verify" ? qsTr("Sign in to %1 with a passkey?").arg(panel.d.rp_id || "")
                 : panel.noAccount ? qsTr("Sign in to an account to use omapasswd")
                 : panel.unlocking ? panel.unlockTitles[panel.d.requested_by] || qsTr("A program asked to unlock the vault")
                 : qsTr("omapasswd needs your confirmation")
@@ -81,50 +91,35 @@ Rectangle {
                 ? qsTr("Forwarded from %1 to %2 (agent forwarding). Confirm only if you started this.").arg(panel.d.via || qsTr("another machine")).arg(panel.d.host || qsTr("an unknown host"))
                 : panel.d.namespace
                     ? qsTr("Signature for %1 (namespace “%2”), requested by %3.").arg(panel.d.namespace === "git" ? qsTr("a Git commit") : qsTr("data")).arg(panel.d.namespace).arg(panel.d.process || "?")
-                    : qsTr("Requested by %1 (PID %2).").arg(panel.d.process || qsTr("a local program")).arg(panel.d.pid || "?")
+                    : qsTr("Requested by %1 (PID %2).").arg(panel.d.process || qsTr("a local program")).arg(String(panel.d.pid || "?"))
             wrapMode: Text.Wrap
             opacity: 0.7
             Layout.fillWidth: true
-        }
-        Label {
-            visible: panel.needsPassword
-            text: qsTr("The site asked to confirm it's you. Account: %1").arg(panel.d.user_name || "")
-            wrapMode: Text.Wrap
-            opacity: 0.7
-            Layout.fillWidth: true
-        }
-        GTextField {
-            id: password
-            objectName: "promptPassword"
-            visible: panel.needsPassword
-            placeholderText: qsTr("Master password")
-            echoMode: TextInput.Password
-            Layout.fillWidth: true
-            onAccepted: if (text) panel.answer(true)
         }
         RowLayout {
             // O pedido de destravar nega ao lado do Destravar.
             visible: !panel.unlocking || panel.noAccount
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            GButton { objectName: "promptDeny"; text: panel.denyText; flat: true; onClicked: panel.answer(false) }
+            AnswerButton { objectName: "promptDeny"; text: panel.denyText; flat: true; onClicked: panel.answer(false) }
             // SSH: lembrar para esta chave, este host e este terminal, até o cofre travar.
-            GButton {
+            AnswerButton {
                 objectName: "promptRemember"
                 visible: panel.p.kind === "ssh.sign" && panel.d.can_remember === true
                 text: qsTr("Allow until lock")
                 flat: true
+                enabled: panel.armed
                 onClicked: { backend.answerPromptWith({ approved: true, remember: true }); panel.answered() }
             }
-            GButton {
+            AnswerButton {
                 objectName: "promptAllow"
-                text: panel.needsPassword ? qsTr("Confirm") : panel.p.kind === "ssh.sign" ? qsTr("Allow once") : qsTr("Allow")
+                text: panel.p.kind === "ssh.sign" ? qsTr("Allow once") : qsTr("Allow")
                 highlighted: true
                 visible: !panel.unlocking
-                enabled: !panel.needsPassword || password.text !== ""
+                enabled: panel.armed
                 onClicked: panel.answer(true)
             }
-            GButton {
+            AnswerButton {
                 objectName: "promptOpenApp"
                 text: qsTr("Open omapasswd")
                 highlighted: true

@@ -5,6 +5,7 @@
 //! `hello`, que fixa o papel da conexão; depois disso cada método passa pela
 //! lista do papel antes de ser despachado.
 
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -89,16 +90,16 @@ async fn write(stream: &mut tokio::net::unix::OwnedWriteHalf, value: &impl serde
     stream.write_all(&line).await
 }
 
-/// Conta as conexões de GUI (ou da extensão) enquanto estiverem abertas.
-struct GuiGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+/// Conta as conexões da extensão enquanto estiverem abertas.
+struct HostGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
-impl Drop for GuiGuard {
+impl Drop for HostGuard {
     fn drop(&mut self) {
         self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-/// Uma conexão que cai sem responder solta o pedido de destravar que buscou.
+/// Uma conexão que cai sem responder solta o pedido que buscou.
 struct PanelGuard {
     prompts: super::prompts::Prompts,
     connection: u64,
@@ -114,26 +115,20 @@ async fn handle(stream: UnixStream, daemon: Daemon, peer_pid: Option<i32>) -> st
     static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let connection = NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let _panel = PanelGuard { prompts: daemon.prompts.clone(), connection };
+    let socket = stream.as_raw_fd();
     let (read, mut write_half) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let mut role: Option<Role> = None;
     let mut events = daemon.events.subscribe();
-    let mut _gui: Option<GuiGuard> = None;
+    let mut _host: Option<HostGuard> = None;
     loop {
         tokio::select! {
             line = lines.next_line() => {
                 let Some(line) = line? else { return Ok(()) };
-                let response = respond(&daemon, &mut role, peer_pid, connection, &line).await;
-                if _gui.is_none() {
-                    let counter = match role {
-                        Some(Role::Gui) => Some(&daemon.prompts.gui_connections),
-                        Some(Role::NativeHost) => Some(&daemon.native_hosts),
-                        _ => None,
-                    };
-                    if let Some(c) = counter {
-                        c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        _gui = Some(GuiGuard(c.clone()));
-                    }
+                let response = respond(&daemon, &mut role, peer_pid, socket, connection, &line).await;
+                if _host.is_none() && role == Some(Role::NativeHost) {
+                    daemon.native_hosts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    _host = Some(HostGuard(daemon.native_hosts.clone()));
                 }
                 write(&mut write_half, &response).await?;
             }
@@ -150,6 +145,7 @@ async fn respond(
     daemon: &Daemon,
     role: &mut Option<Role>,
     peer_pid: Option<i32>,
+    socket: RawFd,
     connection: u64,
     line: &str,
 ) -> Response {
@@ -193,7 +189,13 @@ async fn respond(
             return Response::err(request.id, codes::NOT_FOUND, "o pedido já está em outra janela");
         }
     }
-    match daemon.call_from(r, peer_pid, &request.method, &request.params).await {
+    if request.method == "prompt.answer" {
+        let id = request.params.get("id").and_then(Value::as_str).unwrap_or_default();
+        if !daemon.prompts.may_answer(id, connection) {
+            return Response::ok(request.id, json!({ "delivered": false }));
+        }
+    }
+    match daemon.call_from(r, peer_pid, socket, &request.method, &request.params).await {
         Ok(v) => Response::ok(request.id, v),
         Err(e) => Response::err(request.id, e.code, e.message),
     }
