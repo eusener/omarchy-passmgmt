@@ -17,7 +17,7 @@ services:
   server:
     # Publicada pelo GitHub Actions para cada versão (server-image.yml): nada é
     # compilado aqui. O bin/version-bump atualiza a versão padrão.
-    image: ghcr.io/eusener/omapasswd-server:${OMAPASSWD_VERSION:-0.8.1}
+    image: ghcr.io/eusener/omapasswd-server:${OMAPASSWD_VERSION:-0.9.0}
     restart: unless-stopped
     expose:
       - "8080"
