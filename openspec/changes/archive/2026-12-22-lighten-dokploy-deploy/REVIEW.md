@@ -65,3 +65,4 @@ change: lighten-dokploy-deploy
 - Ainda sem registro: arquitetura e memória da VPS, preparo antes do merge, log do Deploy, versão no ar, limites, identidade, sincronização de um app e limpeza do cache.
 - O usuário aceitou que o servidor ficasse fora do ar durante o Deploy e que o Auto Deploy continuasse ligado.
 - Não medido, e não dá mais para medir: a impressão digital e o commit de antes do Deploy, o tempo fora do ar e a memória da VPS durante o Deploy. Com o acordo do usuário, as tarefas 1.2 e 5.2 passaram a pedir só o que ainda dá para conferir. A identidade fica verificada por um app que já usava o servidor e sincroniza sem confirmar nada.
+- Arquivada em 2026-12-22 por decisão do usuário, com as tarefas 1.1, 1.2, 5.2 e 5.3 abertas: essa conferência na VPS não foi registrada.
