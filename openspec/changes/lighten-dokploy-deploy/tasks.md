@@ -23,7 +23,7 @@ As tarefas marcadas com **(usuário)** dependem de acesso à VPS, ao painel do D
 ## 4. Publicação
 
 - [x] 4.1 Criar `bin/server-image-check` (decisão 2), com testes em `tests/test_server_image_check.py` contra um registro falso em HTTP local, e incluí-los no `just check`. Verificar: os testes cobrem tag fora do formato, tag diferente de `VERSION`, 404 (libera), 200 (já publicada), 401, 500 e sem conexão (recusam).
-- [ ] 4.2 Criar `.github/workflows/server-image.yml` (decisão 2). Verificar: no PR desta change, o job `build` passa com o `tests/server-image.sh`, o `publish` não roda, e o log mostra o código do GHCR para o pacote inexistente. Se não for 404, implementar a entrada `first` antes do merge.
+- [x] 4.2 Criar `.github/workflows/server-image.yml` (decisão 2). Verificar: no PR desta change, o job `build` passa com o `tests/server-image.sh`, o `publish` não roda, e o log mostra o código do GHCR para o pacote inexistente. Se não for 404, implementar a entrada `first` antes do merge.
 - [x] 4.3 Atualizar `docs/self-hosting.md` (seção Dokploy e "Atualizar"), `docs/admin.html` (requisitos, arquivos, Deploy, Atualizar e erros) e README (Versões e Testes). Verificar que o guia do Dokploy cobre, item a item: de onde vem a imagem; Auto Deploy desligado e esperar o workflow; erro de download por imagem inexistente ou pacote privado; escolher e voltar versão; limites e como reconhecer `OOMKilled`; limpeza do cache antigo; build local em ARM; e que nenhum trecho dele diz que o Dokploy compila a imagem.
 
 ## 5. Primeira versão na VPS (depois do merge)
