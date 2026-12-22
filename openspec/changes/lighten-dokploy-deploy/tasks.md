@@ -5,7 +5,7 @@ As tarefas marcadas com **(usuário)** dependem de acesso à VPS, ao painel do D
 ## 1. Antes de mudar o compose
 
 - [ ] 1.1 **(usuário)** Na VPS, rodar `uname -m`, `free -m` e `journalctl -k | grep -i oom`, e anotar as saídas. Verificar: a arquitetura é `x86_64`; se não for, parar e rever a proposta. A falta de registro de OOM não bloqueia o resto.
-- [ ] 1.2 **(usuário)** Seguir o passo 1 do Migration Plan, antes do merge. Verificar e anotar: o Auto Deploy está desligado, a impressão digital e o commit em uso estão registrados, e `docker image ls omapasswd-server` mostra a tag `antes`.
+- [ ] 1.2 **(usuário)** Conferir o que o passo 1 do Migration Plan preparava, já depois do Deploy. Verificar e anotar: se `docker image ls omapasswd-server` mostra a tag `antes`, ou que a volta rápida à versão compilada na VPS não existe mais. O Auto Deploy pode ficar ligado, por decisão do usuário. (Ajustada em 2026-12-22: o Deploy foi feito sem registro da impressão digital e do commit de antes.)
 
 ## 2. Imagem enxuta
 
@@ -28,6 +28,6 @@ As tarefas marcadas com **(usuário)** dependem de acesso à VPS, ao painel do D
 
 ## 5. Primeira versão na VPS (depois do merge)
 
-- [ ] 5.1 **(usuário)** Seguir os passos 2 a 4 do Migration Plan. Verificar: o workflow da tag passa, `docker pull` da imagem nova funciona sem login, `tests/server-image.sh` passa com ela, e repetir o workflow para a mesma tag falha dizendo que a versão já foi publicada.
-- [ ] 5.2 **(usuário)** Fazer o Deploy com um laço de `curl` em `/healthz` a cada segundo rodando fora da VPS e `free -m` anotado antes e durante. Anotar e verificar: o log do Deploy não mostra compilação; o servidor só deixa de responder durante a troca do contêiner, por poucos segundos; os outros serviços da VPS continuam no ar; `/v1/info` traz a versão nova; `admin identity show` traz a impressão digital de antes; um app sincroniza sem confirmar nada; e `docker inspect` mostra os limites.
+- [x] 5.1 **(usuário)** Seguir os passos 2 a 4 do Migration Plan. Verificar: o workflow da tag passa, `docker pull` da imagem nova funciona sem login, `tests/server-image.sh` passa com ela, e repetir o workflow para a mesma tag falha dizendo que a versão já foi publicada.
+- [ ] 5.2 **(usuário)** Conferir o Deploy já feito. Anotar e verificar: o log do Deploy não mostra compilação; `/healthz` responde `ok`, e a imagem em uso ou `/v1/info` traz a versão nova; os outros serviços da VPS estão no ar; um app que já usava o servidor sincroniza sem confirmar nada, o que mostra que a identidade é a mesma; e `docker inspect` mostra os limites. (Ajustada em 2026-12-22: o tempo fora do ar e a memória durante o Deploy não foram medidos, e o usuário aceitou a queda.)
 - [ ] 5.3 **(usuário)** Limpar o cache e as imagens antigas (passo 6). Verificar: `docker system df` mostra o cache de build menor, e o servidor continua no ar.

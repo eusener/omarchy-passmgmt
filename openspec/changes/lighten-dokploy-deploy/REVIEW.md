@@ -49,3 +49,19 @@ change: lighten-dokploy-deploy
   - Elephant: até três transferências e dez logins. Artefato atualizado: `specs/server-deploy/spec.md`.
 - [x] **[menor]** (INTENT) A arquitetura x86-64 é fato ou suposição?
   - Elephant: suposição, agora escrita assim. Artefato atualizado: `INTENT.md`.
+
+## Verificação na VPS
+
+### Publicação da 0.9.0 (tarefa 5.1) · 2026-12-22
+
+- O workflow da tag `v0.9.0` falhou na primeira tentativa: as camadas foram enviadas, e o GHCR recusou o manifesto com `denied`. A segunda tentativa, sem nenhuma mudança, publicou a imagem. A causa não foi descoberta.
+- O pacote já estava público, sem mudar a visibilidade à mão: o `podman pull` sem credenciais funcionou.
+- O `tests/server-image.sh` passou com a imagem baixada do GHCR.
+- Repetir a publicação da `v0.9.0` (execução 51150246571) falhou antes de compilar, com "a versão 0.9.0 já foi publicada", e o digest da imagem continuou o mesmo.
+
+### Deploy no Dokploy (tarefas 1.1, 1.2, 5.2 e 5.3)
+
+- Informado pelo usuário em 2026-12-22: depois do Deploy, `/healthz` respondeu `ok`.
+- Ainda sem registro: arquitetura e memória da VPS, preparo antes do merge, log do Deploy, versão no ar, limites, identidade, sincronização de um app e limpeza do cache.
+- O usuário aceitou que o servidor ficasse fora do ar durante o Deploy e que o Auto Deploy continuasse ligado.
+- Não medido, e não dá mais para medir: a impressão digital e o commit de antes do Deploy, o tempo fora do ar e a memória da VPS durante o Deploy. Com o acordo do usuário, as tarefas 1.2 e 5.2 passaram a pedir só o que ainda dá para conferir. A identidade fica verificada por um app que já usava o servidor e sincroniza sem confirmar nada.
