@@ -33,11 +33,15 @@ Quando um site pede uma asserção WebAuthn e existe passkey correspondente, a e
 - **THEN** o fluxo nativo do navegador abre normalmente, sem erro por perda de foco
 
 ### Requirement: Verificação do usuário
-O provedor MUST sinalizar verificação do usuário (UV) apenas quando o cofre foi destravado com a senha mestra, chave FIDO2 ou autenticação do sistema há menos de 5 minutos. Quando o site exigir UV e o último desbloqueio for mais antigo, o provedor MUST pedir uma nova verificação antes de assinar.
+O provedor MUST sinalizar verificação do usuário (UV) apenas quando o cofre foi destravado com a senha mestra, chave FIDO2 ou autenticação do sistema há menos de 5 minutos. Quando o site exigir UV e o último desbloqueio for mais antigo, o provedor MUST pedir uma nova verificação, pela autenticação do sistema, antes de assinar.
 
 #### Scenario: Site exige verificação
 - **WHEN** um site pede `userVerification: required` e o cofre foi destravado há 2 horas
 - **THEN** o omapasswd pede uma nova verificação antes de concluir a autenticação
+
+#### Scenario: Verificação com o app na bandeja
+- **WHEN** a nova verificação é pedida com o app na bandeja ou fechado
+- **THEN** aparece a janela de autenticação do sistema, sem depender da janela principal
 
 ### Requirement: Vínculo com a origem
 Uma passkey MUST ser usada apenas na origem compatível com seu RP ID, conforme as regras do WebAuthn: o RP ID MUST ser o host da origem ou um sufixo registrável dele, e MUST NOT ser um sufixo público. Em iframes, o provedor MUST respeitar a política de permissões de WebAuthn da página e informar a origem do topo ao site.
