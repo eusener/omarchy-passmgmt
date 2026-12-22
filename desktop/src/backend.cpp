@@ -123,22 +123,21 @@ void Backend::loadOwnPrompt() {
             return;
         }
         m_ownPromptLoaded = true;
-        offerPrompt(r.toObject().toVariantMap(), true);
+        m_prompt = r.toObject().toVariantMap();
+        emit promptChanged();
     });
 }
 
 void Backend::setPromptGone() {
     m_closeWhenIdle = false;
-    // Another request may have queued up behind this one: it goes on screen.
-    if (m_prompt.value("id").toString() == m_promptId)
-        m_prompt = m_promptQueue.isEmpty() ? QVariantMap() : m_promptQueue.takeFirst();
-    m_promptGone = m_prompt.isEmpty();
+    m_prompt.clear();
+    m_promptGone = true;
     emit promptChanged();
 }
 
 void Backend::refreshStatus() {
-    // A `--prompt <id>` window shows its own request first, not whichever is
-    // pending, and before the status, which waits for a running sync.
+    // A `--prompt <id>` window shows its request before the status, which waits
+    // for a running sync. Any other window leaves requests to that one.
     if (!m_promptId.isEmpty())
         loadOwnPrompt();
     m_daemon->call("status", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
@@ -182,36 +181,6 @@ void Backend::refreshStatus() {
         if (m_locked)
             dropDecrypted();
     });
-    if (!m_promptId.isEmpty())
-        return;
-    m_daemon->call("prompt.pending", QJsonValue(), [this](const QJsonValue &r, const QString &error, int) {
-        if (!error.isEmpty())
-            return;
-        for (const QJsonValue &p : r.toArray())
-            offerPrompt(p.toObject().toVariantMap());
-    });
-}
-
-void Backend::offerPrompt(const QVariantMap &prompt, bool front) {
-    const QString id = prompt.value("id").toString();
-    if (id.isEmpty() || m_prompt.value("id").toString() == id)
-        return;
-    // Unlocking has a panel of its own; the main window may be hidden in the tray.
-    if (m_promptId.isEmpty() && prompt.value("kind").toString() == "unlock")
-        return;
-    for (const QVariantMap &queued : std::as_const(m_promptQueue))
-        if (queued.value("id").toString() == id)
-            return;
-    if (m_prompt.isEmpty()) {
-        m_prompt = prompt;
-    } else if (front) {
-        m_promptQueue.prepend(m_prompt);
-        m_prompt = prompt;
-    } else {
-        m_promptQueue.append(prompt);
-        return;
-    }
-    emit promptChanged();
 }
 
 void Backend::dropDecrypted() {
@@ -314,9 +283,6 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
         loadVaults();
         loadPendingShares();
         refreshStatus();
-    } else if (method == "prompt") {
-        // A second request waits behind the one on screen instead of replacing it.
-        offerPrompt(params.toObject().toVariantMap());
     } else if (method == "prompt_closed" || method == "prompt_focus") {
         if (m_promptId.isEmpty() || params.toObject().value("id").toString() != m_promptId)
             return;
@@ -855,7 +821,7 @@ void Backend::answerPrompt(bool approved) { answerPromptWith({{"approved", appro
 
 void Backend::answerPromptWith(const QVariantMap &answer) {
     const QString id = m_prompt.value("id").toString();
-    m_prompt = m_promptQueue.isEmpty() ? QVariantMap() : m_promptQueue.takeFirst();
+    m_prompt.clear();
     emit promptChanged();
     sendPromptAnswer(id, answer);
 }

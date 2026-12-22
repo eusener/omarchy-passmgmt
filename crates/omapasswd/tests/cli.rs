@@ -10,6 +10,7 @@ use omapasswd::daemon::{server, session::Daemon};
 use omapasswd_proto::ipc::Role;
 use serde_json::{Value, json};
 use support::PASSWORD;
+use support::panel::{FakePanel, respond};
 
 struct Env {
     dir: tempfile::TempDir,
@@ -56,13 +57,20 @@ impl Env {
     }
 }
 
-/// Daemon destravado com uma conta sincronizada e uma GUI que aprova terminais.
+/// Daemon destravado com uma conta sincronizada e um painel que aprova terminais.
 async fn setup(approve: bool) -> Env {
+    setup_with(approve, std::time::Duration::ZERO).await
+}
+
+/// `delay`: quanto o painel leva para responder.
+async fn setup_with(approve: bool, delay: std::time::Duration) -> Env {
     let s = support::start().await;
     let new = support::register(&s, "eu@exemplo.com").await;
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rt/daemon.sock");
-    let daemon = Daemon::new(dir.path().join("data"));
+    let mut daemon = Daemon::new(dir.path().join("data"));
+    let panel = FakePanel::new(dir.path());
+    daemon.prompts.command = Some(panel.command.clone());
     tokio::spawn(server::serve(server::bind(&socket).unwrap(), daemon.clone()));
     let mut gui = Client::connect(&socket, Role::Gui, "gui").await.unwrap();
     gui.call(
@@ -73,19 +81,14 @@ async fn setup(approve: bool) -> Env {
     .unwrap();
     gui.call("sync", json!(null)).await.unwrap();
     std::mem::forget(s);
-    // Uma segunda conexão de GUI responde aos pedidos de aprovação.
     let prompts = Arc::new(AtomicUsize::new(0));
-    let mut approver = Client::connect(&socket, Role::Gui, "aprovador").await.unwrap();
     let count = prompts.clone();
-    tokio::spawn(async move {
-        while let Ok((method, params)) = approver.next_notification().await {
-            if method == "prompt" && params["kind"] == "cli.approve" {
-                count.fetch_add(1, Ordering::SeqCst);
-                let _ = approver
-                    .call("prompt.answer", json!({ "id": params["id"], "answer": { "approved": approve } }))
-                    .await;
-            }
+    respond(socket, panel, move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        if !delay.is_zero() {
+            tokio::task::block_in_place(|| std::thread::sleep(delay));
         }
+        json!({ "approved": approve })
     });
     Env { dir, daemon, gui, prompts }
 }
@@ -232,6 +235,19 @@ async fn terminal_approval_is_per_session_and_dropped_on_lock() {
     env.cli(&["list"]).await;
     assert_eq!(env.prompts.load(Ordering::SeqCst), 3, "depois de travar, pede de novo");
     let _ = (&env.daemon, &env.gui);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_commands_in_one_terminal_share_the_answer() {
+    for (approve, code) in [(true, 0), (false, 1)] {
+        let env = setup_with(approve, std::time::Duration::from_millis(1500)).await;
+        let list = || env.cli(&["list"]);
+        let (a, b, c, d, e) = tokio::join!(list(), list(), list(), list(), list());
+        for r in [a, b, c, d, e] {
+            assert_eq!(r.code, code, "{}", r.stderr);
+        }
+        assert_eq!(env.prompts.load(Ordering::SeqCst), 1);
+    }
 }
 
 #[tokio::test]

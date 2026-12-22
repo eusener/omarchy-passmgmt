@@ -1,6 +1,6 @@
 //! Agente SSH de ponta a ponta: `ssh-add -l` e `ssh` de verdade contra dois
 //! `sshd` locais (sem root, cada um com a própria chave de host), com as
-//! confirmações respondidas como a GUI faria. Confere o host de destino no
+//! confirmações respondidas como o painel faria. Confere o host de destino no
 //! pedido, "lembrar até travar" por host, a recusa de pedidos encaminhados,
 //! o desbloqueio sob demanda e a assinatura de commits Git.
 
@@ -16,7 +16,7 @@ use omapasswd::daemon::{server, session::Daemon, ssh_agent};
 use omapasswd_proto::ipc::{Role, codes};
 use serde_json::{Value, json};
 use support::PASSWORD;
-use support::panel::FakePanel;
+use support::panel::{FakePanel, respond};
 
 #[derive(Default)]
 struct Answers {
@@ -24,31 +24,16 @@ struct Answers {
     queue: VecDeque<Value>,
 }
 
-/// Responde aos pedidos como a GUI: aprova ou nega assinaturas.
-async fn answer_prompts(socket: PathBuf, answers: Arc<Mutex<Answers>>) {
-    let mut gui = Client::connect(&socket, Role::Gui, "respondedor").await.unwrap();
-    loop {
-        let Ok((method, params)) = gui.next_notification().await else { return };
-        if method != "prompt" {
-            continue;
-        }
-        let kind = params["kind"].as_str().unwrap_or_default().to_owned();
-        let answer = {
-            let mut a = answers.lock().unwrap();
-            a.seen.push((kind, params["details"].clone()));
-            a.queue.pop_front().unwrap_or(json!({ "approved": true }))
-        };
-        gui.call("prompt.answer", json!({ "id": params["id"], "answer": answer })).await.unwrap();
-    }
-}
-
-/// O painel de desbloqueio: destrava com a senha quando o daemon o abre.
-async fn unlock_from_panel(socket: PathBuf, panel: FakePanel, answers: Arc<Mutex<Answers>>) {
-    let id = panel.launch(1).await;
-    let mut gui = Client::connect(&socket, Role::Gui, "painel").await.unwrap();
-    let prompt = gui.call("prompt.get", json!({ "id": id })).await.unwrap();
-    answers.lock().unwrap().seen.push(("unlock".into(), prompt["details"].clone()));
-    gui.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
+/// Responde aos pedidos como o painel: aprova, se não houver outra resposta na
+/// fila, e destrava.
+fn answer_prompts(socket: PathBuf, panel: FakePanel, answers: Arc<Mutex<Answers>>) {
+    respond(socket, panel, move |prompt| {
+        let kind = prompt["kind"].as_str().unwrap_or_default().to_owned();
+        let mut a = answers.lock().unwrap();
+        a.seen.push((kind.clone(), prompt["details"].clone()));
+        let next = if kind == "unlock" { None } else { a.queue.pop_front() };
+        next.unwrap_or(json!({ "approved": true }))
+    });
 }
 
 struct Sshd {
@@ -148,6 +133,7 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
     let mut daemon = Daemon::new(dir.path().join("data"));
     let panel = FakePanel::new(dir.path());
     daemon.prompts.command = Some(panel.command.clone());
+    let session = daemon.session.clone();
     tokio::spawn(ssh_agent::serve(server::bind(&agent).unwrap(), daemon.clone()));
     tokio::spawn(server::serve(server::bind(&socket).unwrap(), daemon));
     let mut gui = Client::connect(&socket, Role::Gui, "teste").await.unwrap();
@@ -161,7 +147,7 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
     gui.call("sync", json!(null)).await.unwrap();
     let vault = gui.call("vaults", json!(null)).await.unwrap()[0]["vault_id"].clone();
     let answers = Arc::new(Mutex::new(Answers::default()));
-    tokio::spawn(answer_prompts(socket.clone(), answers.clone()));
+    answer_prompts(socket.clone(), panel, answers.clone());
 
     // Uma chave gerada no cofre e outra importada (com senha), fora do agente.
     let a = gui.call("ssh.generate", json!({ "vault": vault, "title": "Notebook", "kind": "ed25519" })).await.unwrap();
@@ -270,7 +256,6 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
 
     // Cofre travado: o agente pede o desbloqueio; as aprovações lembradas caem.
     gui.call("lock", json!(null)).await.unwrap();
-    tokio::spawn(unlock_from_panel(socket.clone(), panel, answers.clone()));
     let (ok, out) = run("ssh-add", vec!["-l".into()], env.clone()).await;
     assert!(ok, "{out}");
     assert!(answers.lock().unwrap().seen.iter().any(|(k, d)| k == "unlock" && d["requested_by"] == "ssh"));
@@ -278,6 +263,33 @@ async fn ssh_agent_with_real_ssh_and_sshd() {
     let (ok, out) = run("ssh", ssh_to(one.port, "true"), vec![]).await;
     assert!(ok, "{out}");
     assert_eq!(sign_prompts(&answers).len(), before + 1, "aprovação lembrada caiu ao travar");
+
+    // Pedido na tela, sem resposta: interromper o ssh o encerra, e travar o cofre
+    // o recusa, sem lembrar nada.
+    let pending = async || {
+        let before = sign_prompts(&answers).len();
+        answers.lock().unwrap().queue.push_back(Value::Null);
+        let ssh = Command::new("ssh").args(ssh_to(one.port, "true")).stdin(Stdio::null()).spawn().unwrap();
+        while sign_prompts(&answers).len() == before {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        ssh
+    };
+    let closed = async |watcher: &mut Client| {
+        let wait = async { while watcher.next_notification().await.unwrap().0 != "prompt_closed" {} };
+        tokio::time::timeout(std::time::Duration::from_secs(2), wait).await.expect("o pedido continua na tela");
+    };
+    let mut watcher = Client::connect(&socket, Role::Gui, "teste").await.unwrap();
+    let mut ssh = pending().await;
+    ssh.kill().unwrap();
+    closed(&mut watcher).await;
+    ssh.wait().unwrap();
+    let mut ssh = pending().await;
+    gui.call("lock", json!(null)).await.unwrap();
+    closed(&mut watcher).await;
+    assert!(!tokio::task::spawn_blocking(move || ssh.wait()).await.unwrap().unwrap().success());
+    assert!(session.lock().await.ssh_approvals.is_empty());
+    gui.call("unlock", json!({ "password": PASSWORD })).await.unwrap();
 
     // Commit assinado com SSH pelo agente.
     let repo = dir.path().join("repo");

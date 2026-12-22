@@ -12,13 +12,15 @@
 //! - Com o cofre travado, o agente pede o desbloqueio e espera.
 
 use std::collections::HashSet;
+use std::os::fd::{AsRawFd, RawFd};
 
 use omapasswd_core::vault::item::{ItemData, SshKey};
 use omapasswd_core::vault::ssh;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
+use super::prompts::Group;
 use super::session::Daemon;
 use super::terminal::{TerminalId, terminal_of};
 
@@ -172,7 +174,15 @@ async fn identities(d: &Daemon) -> Vec<u8> {
     out
 }
 
-async fn sign(d: &Daemon, peer: &Peer, binds: &[Bind], blob: &[u8], data: &[u8], flags: u32) -> Option<Vec<u8>> {
+async fn sign(
+    d: &Daemon,
+    peer: &Peer,
+    socket: RawFd,
+    binds: &[Bind],
+    blob: &[u8],
+    data: &[u8],
+    flags: u32,
+) -> Option<Vec<u8>> {
     if !ensure_unlocked(d).await {
         return None;
     }
@@ -204,15 +214,25 @@ async fn sign(d: &Daemon, peer: &Peer, binds: &[Bind], blob: &[u8], data: &[u8],
             // Encaminhados pedem confirmação a cada uso.
             "can_remember": !forwarded && remembered.is_some(),
         });
-        let answer: Value = d.ask("ssh.sign", details).await.ok()?;
+        let group = remembered.clone().filter(|_| !forwarded).map(Group::Ssh);
+        let (answer, epoch) = d
+            .ask("ssh.sign", details, group, socket)
+            .await
+            .map_err(|e| tracing::warn!(%e, key = %key.fingerprint, "assinatura SSH não aprovada"))
+            .ok()?;
         if !super::prompts::approved(&answer) {
             return None;
         }
-        if answer.get("remember").and_then(Value::as_bool) == Some(true)
+        // A cópia da chave sobrevive à trava; a aprovação, não.
+        let mut s = d.session.lock().await;
+        if !s.still_granted(epoch) {
+            return None;
+        }
+        if super::prompts::remember(&answer)
             && !forwarded
             && let Some(r) = remembered
         {
-            d.session.lock().await.ssh_approvals.insert(r);
+            s.ssh_approvals.insert(r);
         }
     }
     let sig = ssh::sign(&key, data, flags).map_err(|e| tracing::warn!(%e, "assinatura SSH")).ok()?;
@@ -221,14 +241,14 @@ async fn sign(d: &Daemon, peer: &Peer, binds: &[Bind], blob: &[u8], data: &[u8],
     Some(out)
 }
 
-async fn respond(d: &Daemon, peer: &Peer, binds: &mut Vec<Bind>, msg: &[u8]) -> Vec<u8> {
+async fn respond(d: &Daemon, peer: &Peer, socket: RawFd, binds: &mut Vec<Bind>, msg: &[u8]) -> Vec<u8> {
     let Some((&kind, body)) = msg.split_first() else { return vec![FAILURE] };
     let mut r = Reader(body);
     match kind {
         REQUEST_IDENTITIES => identities(d).await,
         SIGN_REQUEST => {
             let (Some(blob), Some(data), Some(flags)) = (r.string(), r.string(), r.u32()) else { return vec![FAILURE] };
-            sign(d, peer, binds, blob, data, flags).await.unwrap_or_else(|| vec![FAILURE])
+            sign(d, peer, socket, binds, blob, data, flags).await.unwrap_or_else(|| vec![FAILURE])
         }
         EXTENSION => {
             if r.string() != Some(b"session-bind@openssh.com") {
@@ -264,7 +284,7 @@ async fn handle(mut stream: UnixStream, d: Daemon, peer: Peer) -> std::io::Resul
         }
         let mut msg = vec![0u8; len];
         stream.read_exact(&mut msg).await?;
-        let reply = respond(&d, &peer, &mut binds, &msg).await;
+        let reply = respond(&d, &peer, stream.as_raw_fd(), &mut binds, &msg).await;
         stream.write_all(&(reply.len() as u32).to_be_bytes()).await?;
         stream.write_all(&reply).await?;
     }

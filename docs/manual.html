@@ -856,7 +856,8 @@ bin/install</code></pre>
     </div>
     <div class="card">
       <h3>No uso</h3>
-      <p class="subtitle">Cada <code>ssh</code> ou <code>git push</code> pede confirmação no app, mostrando a chave, o programa e o servidor de destino. <strong>Permitir até travar</strong> vale para aquela chave e aquele servidor até o cofre travar.</p>
+      <p class="subtitle">A cada <code>ssh</code> ou <code>git push</code>, desce da barra um painel que pede confirmação, com a chave, o programa e o servidor de destino, mesmo com o app na bandeja ou fechado. <strong>Permitir até travar</strong> vale para aquela chave e aquele servidor, naquele terminal, até o cofre travar.</p>
+      <p class="subtitle">Os botões de permitir ficam ativos meio segundo depois de o painel aparecer, para uma tecla ou um clique em andamento não aprovar nada. Vários pedidos aparecem um por vez; <kbd>Esc</kbd> nega, <kbd>Ctrl</kbd>+<kbd>C</kbd> no comando retira o pedido dele, e travar o cofre recusa todos.</p>
       <p class="subtitle">Também dá para assinar commits do Git com a mesma chave. Os passos estão no README, em “Assinar commits com SSH”.</p>
     </div>
   </div>
@@ -898,7 +899,7 @@ bin/install</code></pre>
 <!-- ================================================================== -->
 <section id="terminal">
   <h2>No terminal</h2>
-  <p class="section-intro">Na primeira vez que um terminal pede um segredo, o app pede sua aprovação. Ela vale para aquele terminal até 10 minutos sem uso, ou até o cofre travar.</p>
+  <p class="section-intro">Na primeira vez que um terminal pede um segredo, desce da barra um painel que pede sua aprovação. Ela vale para aquele terminal até 10 minutos sem uso, ou até o cofre travar.</p>
   <div class="grid2">
     <div class="card">
       <h3>Os comandos mais usados</h3>
@@ -973,6 +974,8 @@ omapasswd run --env-file .env -- ./app</code></pre>
         <tr><td>A extensão diz que não acha o app</td><td>Navegador em Flatpak ou Snap, ou o app não está instalado.</td><td>Use o navegador do pacman e confira <code>omapasswd status</code>.</td></tr>
         <tr><td>Pedi para destravar e veio uma janela no meio da tela, em vez do painel</td><td>O ambiente gráfico não aceita painéis presos à barra (X11, GNOME).</td><td>É o esperado: os campos são os mesmos. No GNOME, ela pode abrir sem foco; clique nela antes de digitar.</td></tr>
         <tr><td>Digito a senha e ela não aparece no painel</td><td>O ponteiro passou por outra janela, e o Hyprland deu o teclado a ela.</td><td>Passe o ponteiro sobre o painel, ou escolha <strong>Destravar</strong> de novo.</td></tr>
+        <tr><td>O <code>omapasswd</code> ou o <code>ssh</code> fica parado, e nenhum painel de aprovação aparece</td><td>O pacote foi atualizado, mas o serviço antigo continua rodando.</td><td><code>systemctl --user restart omapasswd.service</code></td></tr>
+        <tr><td>Os painéis de aprovação não param de aparecer</td><td>Um programa está pedindo em laço.</td><td>Trave o cofre: todos os pedidos são recusados. O painel mostra qual programa pediu.</td></tr>
         <tr><td>A chave de segurança não funciona</td><td>Falta a <code>libfido2</code>.</td><td><code>sudo pacman -S libfido2</code></td></tr>
         <tr><td>O app pede atualização para sincronizar</td><td>O servidor exige uma versão mais nova do app.</td><td><code>sudo pacman -Syu</code></td></tr>
         <tr><td>O painel de acesso rápido está opaco</td><td>Falta a regra de blur do Hyprland.</td><td>Veja <a href="#omarchy">Integração com o Omarchy</a>.</td></tr>

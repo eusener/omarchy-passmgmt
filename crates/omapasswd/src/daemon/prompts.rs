@@ -1,18 +1,22 @@
-//! Pedidos de interação do daemon para o usuário (aprovar terminal, aprovar
-//! assinatura SSH, confirmar passkey, destravar a pedido do CLI).
+//! Pedidos de interação do daemon para o usuário: destravar o cofre, aprovar um
+//! terminal, aprovar uma assinatura SSH.
 //!
-//! Se há uma GUI conectada, ela recebe o evento `prompt` e responde com
-//! `prompt.answer`. Se não há, o daemon inicia `omapasswd-gui --prompt <id>`
-//! com `systemd-run --user --collect`: a janela vira uma unit própria, fora do
-//! cgroup do daemon, então reiniciar o daemon não a fecha, e ela recebe o
-//! ambiente gráfico da sessão do usuário.
+//! Todo pedido abre o painel que desce da barra, mesmo com uma GUI conectada: o
+//! app na bandeja tem a janela escondida. O daemon inicia
+//! `omapasswd-gui --prompt <id>` com `systemd-run --user --collect`: a janela
+//! vira uma unit própria, fora do cgroup do daemon, então reiniciar o daemon não
+//! a fecha, e ela recebe o ambiente gráfico da sessão do usuário. O painel busca
+//! o pedido com `prompt.get` e responde com `prompt.answer`.
 //!
-//! O pedido de destravar é diferente: ele sempre abre o painel, mesmo com uma
-//! GUI conectada (o app na bandeja tem a janela escondida), e há um só por
-//! vez. Quem pede enquanto ele está aberto espera pela mesma resposta.
+//! - **Destravar:** há um pedido só. Quem pede enquanto ele está aberto espera
+//!   pela mesma resposta.
+//! - **Aprovações:** formam uma fila, e só a primeira tem painel. Uma permissão
+//!   que vale além de um uso atende também as iguais que esperam ([`Group`]).
+//!
+//! Os dois nunca se cruzam: destravar só se pede com o cofre travado, e travar
+//! recusa todas as aprovações.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -20,13 +24,17 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot};
 
 use super::session::Event;
+use super::terminal::TerminalId;
 
 /// Tempo máximo esperando a resposta do usuário.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// Tempo que o painel de destravar tem para se conectar antes de um novo pedido
-/// iniciá-lo de novo.
+/// Tempo que o painel tem para se conectar antes de um novo pedido iniciá-lo de novo.
 pub const RELAUNCH_AFTER: Duration = Duration::from_secs(15);
+
+/// Aprovações pendentes, a da tela incluída. As que passam disso são recusadas:
+/// um programa em laço não acumula pedidos sem fim.
+pub const MAX_APPROVALS: usize = 16;
 
 /// Um pedido pendente.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,9 +53,58 @@ struct Unlock {
     launched: Instant,
 }
 
+/// O que uma permissão além de um uso cobre. Fica no daemon: o painel não o vê.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Group {
+    /// Uma sessão de terminal: a resposta, qualquer que seja, vale para todos.
+    Terminal(TerminalId),
+    /// Chave, host e terminal: só "permitir até travar" vale para os outros.
+    Ssh((String, String, TerminalId)),
+}
+
+impl Group {
+    fn shares(&self, answer: &Value) -> bool {
+        match self {
+            Group::Terminal(_) => true,
+            Group::Ssh(_) => approved(answer) && remember(answer),
+        }
+    }
+}
+
+type Reply = Result<Value, PromptError>;
+
+/// Uma aprovação na fila. Só a primeira tem painel.
+struct Approval {
+    prompt: Prompt,
+    reply: oneshot::Sender<Reply>,
+    group: Option<Group>,
+    panel: Option<u64>,
+    /// Quando o painel foi iniciado; `None` enquanto espera a vez.
+    launched: Option<Instant>,
+}
+
+/// Uma aprovação pedida. Descartá-la retira o pedido da tela ou da fila.
+pub struct Waiting {
+    prompts: Prompts,
+    id: String,
+    pub reply: oneshot::Receiver<Reply>,
+}
+
+impl Waiting {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.prompts.close_approval(|a| a.prompt.id == self.id, Err(PromptError::Gone));
+    }
+}
+
 #[derive(Default)]
 struct Inner {
-    pending: HashMap<String, (Prompt, Option<oneshot::Sender<Value>>)>,
+    approvals: VecDeque<Approval>,
     unlock: Option<Unlock>,
 }
 
@@ -58,11 +115,11 @@ pub struct Prompts {
     events: broadcast::Sender<Event>,
     /// Prazo do pedido de destravar, contado do primeiro que pediu.
     pub unlock_timeout: Duration,
+    /// Prazo de cada aprovação, contado da partida do painel dela.
+    pub approval_timeout: Duration,
     pub relaunch_after: Duration,
     /// Substitui o comando que abre o painel (testes); o id vai no fim.
     pub command: Option<Vec<String>>,
-    /// Conexões de GUI abertas agora.
-    pub gui_connections: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -71,6 +128,12 @@ pub enum PromptError {
     Timeout,
     #[error("não foi possível abrir a janela de confirmação: {0}")]
     Launch(String),
+    #[error("há pedidos de aprovação demais esperando resposta")]
+    TooMany,
+    #[error("o painel fechou sem resposta")]
+    Closed,
+    #[error("quem pediu encerrou a conexão")]
+    Gone,
 }
 
 /// O comando que abre a janela do pedido. `OMAPASSWD_PROMPT_CMD` substitui o
@@ -90,9 +153,9 @@ impl Prompts {
             inner: Arc::default(),
             events,
             unlock_timeout: PROMPT_TIMEOUT,
+            approval_timeout: PROMPT_TIMEOUT,
             relaunch_after: RELAUNCH_AFTER,
             command: None,
-            gui_connections: Arc::default(),
         }
     }
 
@@ -170,71 +233,132 @@ impl Prompts {
         self.close_unlock(|_| true, Some(json!({ "approved": true })));
     }
 
-    /// Liga o pedido de destravar à conexão que o buscou. `false` se outra já o
-    /// tem: um painel repetido se fecha sozinho. Outros pedidos passam direto.
+    /// Liga o pedido à conexão que o buscou. `false` se outra já o tem: um painel
+    /// repetido se fecha sozinho. Um pedido que não está na tela passa direto, e
+    /// `get` não o encontra.
     pub fn claim(&self, id: &str, connection: u64) -> bool {
-        match &mut self.inner().unlock {
-            Some(u) if u.prompt.id == id => *u.panel.get_or_insert(connection) == connection,
-            _ => true,
-        }
+        let mut inner = self.inner();
+        let Inner { unlock, approvals } = &mut *inner;
+        let panel = match (unlock, approvals.front_mut()) {
+            (Some(u), _) if u.prompt.id == id => &mut u.panel,
+            (_, Some(a)) if a.prompt.id == id => &mut a.panel,
+            _ => return true,
+        };
+        *panel.get_or_insert(connection) == connection
+    }
+
+    /// Uma aprovação só é respondida pelo painel que a buscou: nada é aprovado
+    /// sem ter ido para a tela.
+    pub fn may_answer(&self, id: &str, connection: u64) -> bool {
+        !self.inner().approvals.iter().any(|a| a.prompt.id == id && a.panel != Some(connection))
     }
 
     /// A conexão fechou: se era a do painel, ninguém mais vai responder.
     pub fn disconnected(&self, connection: u64) {
         self.close_unlock(|u| u.panel == Some(connection), Some(deny()));
+        self.close_approval(|a| a.panel == Some(connection), Err(PromptError::Closed));
     }
 
-    /// Pede ao usuário e espera a resposta. `notify` avisa as GUIs conectadas.
-    pub async fn ask(&self, kind: &str, details: Value, notify: impl FnOnce(&Prompt)) -> Result<Value, PromptError> {
+    /// Põe uma aprovação na fila e, se ela é a primeira, abre o painel.
+    pub fn request_approval(&self, kind: &str, details: Value, group: Option<Group>) -> Result<Waiting, PromptError> {
         let id = omapasswd_core::crypto::account::new_id().map_err(|e| PromptError::Launch(e.to_string()))?;
-        let prompt = Prompt { id: id.clone(), kind: kind.to_owned(), details };
         let (tx, rx) = oneshot::channel();
-        self.inner().pending.insert(id.clone(), (prompt.clone(), Some(tx)));
-        if self.gui_connections.load(Ordering::SeqCst) > 0 {
-            notify(&prompt);
-        } else {
-            if let Err(e) = self.launch(&id) {
-                self.inner().pending.remove(&id);
-                return Err(e);
+        let mut inner = self.inner();
+        if inner.approvals.len() >= MAX_APPROVALS {
+            return Err(PromptError::TooMany);
+        }
+        if let Some(head) = inner.approvals.front_mut()
+            && head.panel.is_none()
+            && head.launched.is_some_and(|t| t.elapsed() >= self.relaunch_after)
+        {
+            head.launched = Some(Instant::now());
+            // Uma falha aqui não encerra o da tela: ele segue até o prazo dele.
+            let _ = self.launch(&head.prompt.id);
+        }
+        let prompt = Prompt { id: id.clone(), kind: kind.to_owned(), details };
+        inner.approvals.push_back(Approval { prompt, reply: tx, group, panel: None, launched: None });
+        self.show_next(&mut inner);
+        Ok(Waiting { prompts: self.clone(), id, reply: rx })
+    }
+
+    /// Abre o painel da primeira aprovação, se ainda não abriu. A que não
+    /// consegue abrir recebe o erro, e vem a próxima.
+    fn show_next(&self, inner: &mut Inner) {
+        while let Some(head) = inner.approvals.front_mut()
+            && head.launched.is_none()
+        {
+            if let Err(e) = self.launch(&head.prompt.id) {
+                if let Some(a) = inner.approvals.pop_front() {
+                    let _ = a.reply.send(Err(e));
+                }
+                continue;
+            }
+            head.launched = Some(Instant::now());
+            let (prompts, id) = (self.clone(), head.prompt.id.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(prompts.approval_timeout).await;
+                prompts.close_approval(|a| a.prompt.id == id, Err(PromptError::Timeout));
+            });
+        }
+    }
+
+    /// Encerra a aprovação que `matches`, entrega a resposta do usuário também às
+    /// iguais e abre a próxima. Um erro (prazo, painel fechado, desistência) vale
+    /// só para ela. Quem retira o pedido primeiro vence: o resto não o acha.
+    fn close_approval(&self, matches: impl Fn(&Approval) -> bool, reply: Reply) -> bool {
+        let mut inner = self.inner();
+        let Some(at) = inner.approvals.iter().position(matches) else { return false };
+        let Some(closed) = inner.approvals.remove(at) else { return false };
+        if closed.launched.is_some() {
+            self.emit("prompt_closed", &closed.prompt.id);
+        }
+        if let (Some(group), Ok(answer)) = (&closed.group, &reply)
+            && group.shares(answer)
+        {
+            let (same, rest) =
+                std::mem::take(&mut inner.approvals).into_iter().partition(|a| a.group.as_ref() == Some(group));
+            inner.approvals = rest;
+            for a in same {
+                let _ = a.reply.send(Ok(answer.clone()));
             }
         }
-        let result = tokio::time::timeout(PROMPT_TIMEOUT, rx).await;
-        self.inner().pending.remove(&id);
-        match result {
-            Ok(Ok(answer)) => Ok(answer),
-            _ => Err(PromptError::Timeout),
+        let _ = closed.reply.send(reply);
+        self.show_next(&mut inner);
+        true
+    }
+
+    /// O cofre travou: recusa todas as aprovações.
+    pub fn cancel_approvals(&self) {
+        for a in std::mem::take(&mut self.inner().approvals) {
+            if a.launched.is_some() {
+                self.emit("prompt_closed", &a.prompt.id);
+            }
+            let _ = a.reply.send(Ok(deny()));
         }
     }
 
-    /// Detalhes de um pedido pendente (a janela aberta por `--prompt` busca aqui).
+    /// Detalhes do pedido que está na tela (o painel busca aqui).
     pub fn get(&self, id: &str) -> Option<Prompt> {
         let inner = self.inner();
-        let unlock = inner.unlock.as_ref().map(|u| &u.prompt).filter(|p| p.id == id);
-        unlock.or_else(|| inner.pending.get(id).map(|(p, _)| p)).cloned()
-    }
-
-    /// Pedidos pendentes (uma GUI que abriu depois do aviso). O de
-    /// destravar fica de fora: ele é só do painel.
-    pub fn pending(&self) -> Vec<Prompt> {
-        self.inner().pending.values().map(|(p, _)| p.clone()).collect()
+        let unlock = inner.unlock.as_ref().map(|u| &u.prompt);
+        unlock.into_iter().chain(inner.approvals.front().map(|a| &a.prompt)).find(|p| p.id == id).cloned()
     }
 
     /// Entrega a resposta. Devolve `false` se o pedido não existe mais.
     pub fn answer(&self, id: &str, answer: Value) -> bool {
-        if self.close_unlock(|u| u.prompt.id == id, Some(answer.clone())) {
-            return true;
-        }
-        let mut inner = self.inner();
-        match inner.pending.get_mut(id).and_then(|(_, tx)| tx.take()) {
-            Some(tx) => tx.send(answer).is_ok(),
-            None => false,
-        }
+        self.close_unlock(|u| u.prompt.id == id, Some(answer.clone()))
+            || self.close_approval(|a| a.prompt.id == id && a.panel.is_some(), Ok(answer))
     }
 }
 
 /// Resposta "aprovado" / "negado" padronizada.
 pub fn approved(answer: &Value) -> bool {
     answer.get("approved").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// "Permitir até travar".
+pub fn remember(answer: &Value) -> bool {
+    answer.get("remember").and_then(Value::as_bool).unwrap_or(false)
 }
 
 pub fn deny() -> Value {

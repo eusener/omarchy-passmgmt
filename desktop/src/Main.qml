@@ -207,7 +207,6 @@ ApplicationWindow {
             PromptPanel {
                 id: request
                 objectName: "promptPanel"
-                flat: true
                 visible: Object.keys(backend.prompt).length > 0
                 Layout.fillWidth: true
                 onAnswered: win.finish()
@@ -262,20 +261,6 @@ ApplicationWindow {
         KitView {
             anchors.fill: parent
             visible: Object.keys(backend.kit).length > 0
-        }
-
-        // Escurece a janela enquanto um pedido espera resposta.
-        Rectangle {
-            anchors.fill: parent
-            color: Style.shade(0.6)
-            visible: Object.keys(backend.prompt).length > 0
-            MouseArea { anchors.fill: parent }
-        }
-
-        PromptPanel {
-            objectName: win.promptCard ? "" : "promptPanel"
-            anchors.centerIn: parent
-            visible: Object.keys(backend.prompt).length > 0 && !win.promptCard
         }
 
         Toast {

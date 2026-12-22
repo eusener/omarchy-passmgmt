@@ -168,7 +168,7 @@ class GuiTests : public QObject {
 
     // Looks through the QObject tree and then the visual tree: Repeater
     // delegates are only reachable through the latter. A visible item wins over
-    // a hidden one with the same name (the request card repeats the main window's).
+    // a hidden one with the same name.
     template <typename T = QQuickItem> T *find(const QString &name) const {
         const auto all = window()->findChildren<T *>(name);
         if constexpr (std::is_base_of_v<QQuickItem, T>)
@@ -550,35 +550,154 @@ private slots:
         QVERIFY(!find("shortcutsOverlay")->isVisible());
     }
 
+    // Uma aprovação aberta como `--prompt p1`, no painel ou no modal.
+    void openApproval(const QString &kind, const QJsonObject &details, bool panel) {
+        open([&](FakeDaemon &d) {
+            unlocked(d);
+            d.results["prompt.get"] = QJsonObject{{"id", "p1"}, {"kind", kind}, {"details", details}};
+        }, false, "p1", panel);
+    }
+    // Recomeça a espera dos botões de permitir com outro prazo.
+    void rearm(int delay) {
+        QVERIFY(find("promptPanel")->setProperty("armDelay", delay));
+        QVERIFY(QMetaObject::invokeMethod(find("promptPanel"), "rearm"));
+    }
+    QJsonObject lastAnswer() const { return lastParams("prompt.answer").toObject().value("answer").toObject(); }
+    static QJsonObject sshDetails() {
+        return {{"key", "Notebook"}, {"host", "vps.exemplo.com"}, {"process", "ssh"}, {"pid", 3387790},
+                {"forwarded", false}, {"can_remember", true}};
+    }
+
     void approvalsAreShownAndAnswered_data() {
         QTest::addColumn<QString>("kind");
-        QTest::newRow("terminal") << "cli.approve";
-        QTest::newRow("ssh") << "ssh.sign";
-        QTest::newRow("passkey") << "passkey.verify";
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<bool>("panel");
+        for (const bool panel : {true, false}) {
+            const char *where = panel ? "panel" : "modal";
+            QTest::addRow("terminal-%s", where) << "cli.approve" << "Allow the terminal “kitty” to access omapasswd?" << panel;
+            QTest::addRow("ssh-%s", where) << "ssh.sign" << "Allow an SSH signature with “Notebook” for vps.exemplo.com?" << panel;
+            QTest::addRow("unknown-%s", where) << "passkey" << "omapasswd needs your confirmation" << panel;
+        }
     }
 
     void approvalsAreShownAndAnswered() {
         QFETCH(QString, kind);
-        open([&](FakeDaemon &d) {
-            unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{
-                {"id", "p1"}, {"kind", kind},
-                {"details", QJsonObject{{"terminal", "kitty"}, {"key", "Servidor VPS"}, {"host", "vps.exemplo.com"},
-                                        {"process", "ssh"}, {"rp_id", "github.com"}, {"user_name", "maria.dev"}}}}};
-        });
-        QVERIFY(find("promptPanel")->isVisible());
+        QFETCH(QString, title);
+        QFETCH(bool, panel);
+        QJsonObject details = sshDetails();
+        details["terminal"] = "kitty";
+        openApproval(kind, details, panel);
+        QCOMPARE(find("promptTitle")->property("text").toString(), title);
+        QTRY_VERIFY(find("promptAllow")->isEnabled());
         shot("prompt-" + QString(QTest::currentDataTag()));
-        if (kind == "passkey.verify") {
-            QVERIFY(!find("promptAllow")->isEnabled());
-            find("promptPassword")->forceActiveFocus();
-            type("senha");
+        QTest::mouseClick(window(), Qt::LeftButton, {}, find("promptAllow")->mapToScene(QPointF(8, 8)).toPoint());
+        QCOMPARE(lastAnswer(), (QJsonObject{{"approved", true}}));
+        QCOMPARE(count("prompt.answer"), 1);
+        QTRY_VERIFY(m_quit);
+    }
+
+    // As teclas de quem já estava digitando, ou o segundo clique de um clique
+    // duplo, caem no painel que acabou de aparecer.
+    void nothingIsApprovedByAccident_data() {
+        QTest::addColumn<bool>("panel");
+        QTest::newRow("panel") << true;
+        QTest::newRow("modal") << false;
+    }
+
+    void nothingIsApprovedByAccident() {
+        QFETCH(bool, panel);
+        openApproval("ssh.sign", sshDetails(), panel);
+        rearm(60000);
+        const auto keys = [this] {
+            for (const Qt::Key k : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter, Qt::Key_A})
+                key(k);
+        };
+        keys();
+        for (const char *button : {"promptAllow", "promptRemember"})
+            QTest::mouseClick(window(), Qt::LeftButton, {}, find(button)->mapToScene(QPointF(8, 8)).toPoint());
+        QCOMPARE(count("prompt.answer"), 0);
+        rearm(50);
+        QTRY_VERIFY(find("promptAllow")->isEnabled());
+        keys(); // já ativos, mas nenhum escolhido
+        QCOMPARE(count("prompt.answer"), 0);
+        QVERIFY(!m_quit);
+
+        // A espera de verdade é de meio segundo.
+        openApproval("ssh.sign", sshDetails(), panel);
+        QCOMPARE(find("promptPanel")->property("armDelay").toInt(), 500);
+    }
+
+    void approvalsAreAnsweredFromTheKeyboard_data() {
+        QTest::addColumn<int>("tabs");
+        QTest::addColumn<int>("answerKey");
+        QTest::addColumn<QJsonObject>("answer");
+        const QJsonObject once{{"approved", true}}, always{{"approved", true}, {"remember", true}}, no{{"approved", false}};
+        QTest::newRow("deny") << 1 << int(Qt::Key_Return) << no;
+        QTest::newRow("remember") << 2 << int(Qt::Key_Return) << always;
+        QTest::newRow("remember-space") << 2 << int(Qt::Key_Space) << always;
+        QTest::newRow("once") << 3 << int(Qt::Key_Return) << once;
+        QTest::newRow("once-keypad") << 3 << int(Qt::Key_Enter) << once;
+        QTest::newRow("once-space") << 3 << int(Qt::Key_Space) << once;
+        QTest::newRow("esc") << 0 << int(Qt::Key_Escape) << no;
+    }
+
+    void approvalsAreAnsweredFromTheKeyboard() {
+        QFETCH(int, tabs);
+        QFETCH(int, answerKey);
+        QFETCH(QJsonObject, answer);
+        for (const bool panel : {true, false}) {
+            openApproval("ssh.sign", sshDetails(), panel);
+            QTRY_VERIFY(find("promptAllow")->isEnabled());
+            for (int i = 0; i < tabs; ++i)
+                key(Qt::Key_Tab);
+            key(answerKey);
+            QCOMPARE(lastAnswer(), answer);
+            QCOMPARE(count("prompt.answer"), 1);
+            QTRY_VERIFY(m_quit);
         }
-        QMetaObject::invokeMethod(find("promptAllow"), "clicked");
-        const QJsonObject answer = lastParams("prompt.answer").toObject().value("answer").toObject();
-        QCOMPARE(answer.value("approved").toBool(), true);
-        if (kind == "passkey.verify")
-            QCOMPARE(answer.value("password").toString(), QString("senha"));
-        QVERIFY(!find("promptPanel")->isVisible());
+    }
+
+    // Recusar vale desde o início.
+    void denyingDoesNotWait() {
+        for (const bool panel : {true, false}) {
+            for (const bool esc : {true, false}) {
+                openApproval("cli.approve", {{"terminal", "kitty"}}, panel);
+                rearm(60000);
+                if (esc)
+                    key(Qt::Key_Escape);
+                else
+                    QTest::mouseClick(window(), Qt::LeftButton, {}, find("promptDeny")->mapToScene(QPointF(8, 8)).toPoint());
+                QCOMPARE(lastAnswer(), (QJsonObject{{"approved", false}}));
+                QTRY_VERIFY(m_quit);
+            }
+        }
+    }
+
+    // O cofre travou, quem pediu desistiu ou o prazo passou: o painel fecha sem responder.
+    void approvalClosesWithTheRequest() {
+        openApproval("ssh.sign", sshDetails(), true);
+        m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
+        QTRY_VERIFY(m_quit);
+        QCOMPARE(count("prompt.answer"), 0);
+    }
+
+    // Pedidos são do painel: a janela principal, à vista ou na bandeja, e o
+    // acesso rápido não os mostram.
+    void otherWindowsIgnoreRequests() {
+        for (const bool quick : {false, true}) {
+            for (const char *kind : {"cli.approve", "ssh.sign", "unlock"}) {
+                open(unlocked, quick);
+                m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", kind}, {"details", sshDetails()}});
+                m_daemon->notify("prompt_focus", QJsonObject{{"id", "p1"}});
+                m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
+                QTest::qWait(50);
+                QVERIFY(m_backend->prompt().isEmpty());
+                QVERIFY(!find("promptPanel"));
+                QVERIFY(!m_daemon->called("prompt.pending"));
+                QVERIFY(window()->isVisible());
+                QVERIFY(!m_quit);
+            }
+        }
     }
 
     void promptOnlyWindowQuitsAfterAnswering() {
@@ -626,15 +745,13 @@ private slots:
         QVERIFY(m_quit);
     }
 
-    // A janela aberta por `--prompt <id>` mostra o próprio pedido, mesmo com outro pendente.
+    // A janela aberta por `--prompt <id>` busca e mostra o próprio pedido.
     void promptOnlyWindowShowsItsOwnRequest() {
         open([](FakeDaemon &d) {
             unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}};
             d.results["prompt.get"] = QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}};
         }, false, "p2");
         QCOMPARE(lastParams("prompt.get").toObject().value("id").toString(), QString("p2"));
-        QVERIFY(!m_daemon->called("prompt.pending"));
         QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
         QVERIFY(find("promptPanel")->isVisible());
     }
@@ -650,24 +767,6 @@ private slots:
         QTRY_VERIFY(m_quit);
     }
 
-    // Um segundo pedido espera atrás do primeiro, em vez de tomar o lugar dele.
-    void secondRequestWaitsBehindTheFirst() {
-        open(unlocked);
-        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{{"terminal", "kitty"}}}});
-        m_daemon->notify("prompt", QJsonObject{{"id", "p2"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}});
-        m_daemon->notify("prompt", QJsonObject{{"id", "p1"}, {"kind", "cli.approve"}, {"details", QJsonObject{}}}); // repetido
-        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p1"));
-        QMetaObject::invokeMethod(find("promptDeny"), "clicked");
-        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p1"));
-        QCOMPARE(m_backend->prompt().value("id").toString(), QString("p2"));
-        QTest::qWait(50);
-        QVERIFY(find("promptPanel")->isVisible());
-        QMetaObject::invokeMethod(find("promptAllow"), "clicked");
-        QCOMPARE(lastParams("prompt.answer").toObject().value("id").toString(), QString("p2"));
-        QVERIFY(m_backend->prompt().isEmpty());
-        QCOMPARE(count("prompt.answer"), 2);
-    }
-
     static void lockedPrompt(FakeDaemon &d, const QString &requestedBy, int accounts = 1) {
         d.results["status"] = QJsonObject{{"locked", true}, {"accounts", accounts}};
         d.results["prompt.get"] = QJsonObject{
@@ -678,18 +777,13 @@ private slots:
         return p.value("id").toString() == "p1" && p.value("answer").toObject().value("approved") == QJsonValue(false);
     }
 
-    // Destravar é do painel: a janela principal, escondida na bandeja, segue
-    // escondida e nem guarda o pedido para quando abrir.
-    void mainWindowIgnoresUnlockRequests() {
+    // A janela escondida na bandeja segue escondida e não guarda o pedido.
+    void hiddenWindowIgnoresRequests() {
         m_startHidden = true;
-        open([](FakeDaemon &d) {
-            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{{"id", "u0"}, {"kind", "unlock"}, {"details", QJsonObject{}}}};
-        });
+        open([](FakeDaemon &d) { d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}}; });
         m_startHidden = false;
-        m_daemon->notify("prompt", QJsonObject{{"id", "u1"}, {"kind", "unlock"}, {"details", QJsonObject{}}});
-        m_daemon->notify("prompt_focus", QJsonObject{{"id", "u1"}});
-        m_daemon->notify("prompt_closed", QJsonObject{{"id", "u1"}});
+        for (const char *kind : {"unlock", "cli.approve", "ssh.sign"})
+            m_daemon->notify("prompt", QJsonObject{{"id", kind}, {"kind", kind}, {"details", QJsonObject{}}});
         QTest::qWait(50);
         QVERIFY(!window()->isVisible());
         QVERIFY(m_backend->prompt().isEmpty());
@@ -795,19 +889,6 @@ private slots:
         QVERIFY(!m_quit);
         m_daemon->release("unlock.quick");
         QTRY_VERIFY(m_quit);
-    }
-
-    // Outro pedido que chegou atrás continua na tela depois do primeiro.
-    void requestBehindTheUnlockStaysOnScreen() {
-        open([](FakeDaemon &d) { lockedPrompt(d, "ssh"); }, false, "p1", true);
-        m_daemon->notify("prompt", QJsonObject{{"id", "s1"}, {"kind", "ssh.sign"}, {"details", QJsonObject{{"key", "Notebook"}}}});
-        type("senha");
-        key(Qt::Key_Return);
-        m_daemon->notify("prompt_closed", QJsonObject{{"id", "p1"}});
-        QTest::qWait(300);
-        QVERIFY(!m_quit);
-        QCOMPARE(m_backend->prompt().value("id").toString(), QString("s1"));
-        QVERIFY(find("promptAllow")->isVisible());
     }
 
     void unlockPanelTakesTheFocusBack() {
@@ -1984,27 +2065,18 @@ private slots:
 
     void sshSignPromptsAndKeyImport() {
         // Pedido local: "permitir até travar" lembra a aprovação.
-        open([](FakeDaemon &d) {
-            unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{
-                {"id", "p1"}, {"kind", "ssh.sign"},
-                {"details", QJsonObject{{"key", "Notebook"}, {"host", "vps.exemplo.com"}, {"process", "ssh"}, {"pid", 4242},
-                                        {"forwarded", false}, {"can_remember", true}}}}};
-        });
-        QVERIFY(find("promptRemember")->isVisible());
+        openApproval("ssh.sign", sshDetails(), true);
+        QTRY_VERIFY(find("promptRemember")->isEnabled());
+        QVERIFY(visibleText(find("promptPanel")).contains("(PID 3387790)"));
         shot("prompt-ssh-remember");
         QMetaObject::invokeMethod(find("promptRemember"), "clicked");
-        QCOMPARE(lastParams("prompt.answer").toObject().value("answer").toObject().value("remember").toBool(), true);
+        QCOMPARE(lastAnswer().value("remember").toBool(), true);
 
         // Encaminhado: os dois hosts, sem "lembrar".
-        open([](FakeDaemon &d) {
-            unlocked(d);
-            d.results["prompt.pending"] = QJsonArray{QJsonObject{
-                {"id", "p2"}, {"kind", "ssh.sign"},
-                {"details", QJsonObject{{"key", "Notebook"}, {"host", "db.interno"}, {"via", "bastiao.exemplo.com"},
-                                        {"forwarded", true}, {"can_remember", false}}}}};
-        });
+        openApproval("ssh.sign", {{"key", "Notebook"}, {"host", "db.interno"}, {"via", "bastiao.exemplo.com"},
+                                  {"forwarded", true}, {"can_remember", false}}, true);
         QVERIFY(!find("promptRemember")->isVisible());
+        QVERIFY(visibleText(find("promptPanel")).contains("bastiao.exemplo.com"));
         shot("prompt-ssh-forwarded");
 
         // Importar uma chave com senha.
