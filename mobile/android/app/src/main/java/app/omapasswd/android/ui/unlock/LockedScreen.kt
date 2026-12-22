@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -19,9 +20,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -39,7 +42,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun LockedScreen(vm: LockedViewModel) {
     val activity = LocalActivity.current
-    LaunchedEffect(vm) { activity?.let(vm::autoPrompt) }
+    LaunchedEffect(vm) { vm.autoPrompt(activity) }
     // O atraso vem do `core`; a tela só conta o tempo até a próxima tentativa.
     val waiting = vm.waitMs > 0
     LaunchedEffect(waiting) {
@@ -63,8 +66,15 @@ fun LockedScreen(vm: LockedViewModel) {
             Modifier.padding(vertical = 8.dp).size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).align(Alignment.CenterHorizontally),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(40.dp))
+            if (vm.opening) {
+                val label = stringResource(R.string.unlock_opening)
+                CircularProgressIndicator(Modifier.size(40.dp).semantics { contentDescription = label }, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            } else {
+                Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(40.dp).testTag("lock"))
+            }
         }
+        // O painel da biometria é do sistema e cobre a parte de baixo.
+        if (vm.prompting) return@StepScreen
         PasswordInput(vm.password, { vm.password = it }, stringResource(R.string.password_field), onDone = vm::unlock, isError = vm.error != null)
         ErrorText(vm.error?.let { errorText(it) })
         if (vm.waitMs > 0) {

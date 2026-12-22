@@ -16,6 +16,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import app.omapasswd.ffi.FfiException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,5 +133,67 @@ class ItemTest {
         icon("Copy public key").performClick()
         compose.waitForIdle()
         assertEquals("ssh-ed25519 AAAAteste ana@note", app.clip.text)
+    }
+
+    private val gone = "is no longer in this vault. It was deleted or moved on another device."
+
+    private fun openNote(): Pair<String, String> {
+        fake.seedAccount()
+        val p = fake.vaultId("Pessoal")
+        val id = fake.put(FakeVaultClient.blank(p, "Aviso", ItemData.SecureNote).copy(notes = "o segredo da nota")).id
+        app.openVault()
+        open("Aviso")
+        app.shows("o segredo da nota")
+        return p to id
+    }
+
+    @Test
+    fun apagadoEmOutroAparelhoFechaEAvisa() {
+        val (p, id) = openNote()
+        fake.deleteElsewhere(p, id)
+        compose.waitForIdle()
+        app.shows("“Aviso” $gone")
+        compose.onNode(hasText("o segredo da nota")).assertDoesNotExist()
+        icon("Back").assertDoesNotExist()
+        icon("New item").assertExists()
+    }
+
+    @Test
+    fun outroErroNaoFechaODetalhe() {
+        openNote()
+        fake.getError = FfiException.Internal("falha ao decifrar")
+        fake.events.onItemsChanged()
+        compose.waitForIdle()
+        app.shows("o segredo da nota")
+        compose.onNode(hasText(gone, substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun apagarAquiSoOfereceDesfazer() {
+        openNote()
+        icon("More options").performClick()
+        compose.waitForIdle()
+        app.click("Delete")
+        app.shows("moved to the trash.")
+        compose.onNode(hasText(gone, substring = true)).assertDoesNotExist()
+        app.click("Undo")
+        open("Aviso")
+        app.shows("o segredo da nota")
+    }
+
+    @Test
+    fun cancelarAEdicaoDeUmItemApagadoFechaODetalhe() {
+        val (p, id) = openNote()
+        icon("Edit").performClick()
+        compose.waitForIdle()
+        fake.deleteElsewhere(p, id)
+        compose.waitForIdle()
+        // A edição continua aberta, sem aviso por cima.
+        app.field("Title").assertExists()
+        compose.onNode(hasText(gone, substring = true)).assertDoesNotExist()
+        icon("Cancel").performClick()
+        compose.waitForIdle()
+        app.shows("“Aviso” $gone")
+        icon("New item").assertExists()
     }
 }

@@ -104,4 +104,48 @@ class TabletTest {
         performClick()
         compose.waitForIdle()
     }
+
+    private val gone = "is no longer in this vault. It was deleted or moved on another device."
+
+    @Test
+    fun apagadoEmOutroAparelhoEsvaziaOPainel() {
+        seed()
+        app.openVault()
+        row("Banco Exemplo").performClickAndWait()
+        val item = fake.allItems().single { it.title == "Banco Exemplo" }
+        fake.deleteElsewhere(item.vaultId, item.id)
+        compose.waitForIdle()
+        app.shows("“Banco Exemplo” $gone")
+        app.shows("Pick an item to see its details.")
+        compose.onNode(hasContentDescription("Edit")).assertDoesNotExist()
+        row("E-mail pessoal").assertExists()
+    }
+
+    @Test
+    fun cancelarAEdicaoDeUmItemApagadoEsvaziaOPainel() {
+        seed()
+        app.openVault()
+        row("Banco Exemplo").performClickAndWait()
+        app.clickIcon("Edit")
+        val item = fake.allItems().single { it.title == "Banco Exemplo" }
+        fake.deleteElsewhere(item.vaultId, item.id)
+        compose.waitForIdle()
+        app.field("Title").assertExists()
+        app.clickIcon("Cancel")
+        app.shows("“Banco Exemplo” $gone")
+        app.shows("Pick an item to see its details.")
+    }
+
+    @Test
+    fun apagadoDepoisDeVerOutroItemNaoVoltaAoAnterior() {
+        seed()
+        app.openVault()
+        row("E-mail pessoal").performClickAndWait()
+        row("Banco Exemplo").performClickAndWait()
+        val item = fake.allItems().single { it.title == "Banco Exemplo" }
+        fake.deleteElsewhere(item.vaultId, item.id)
+        compose.waitForIdle()
+        app.shows("“Banco Exemplo” $gone")
+        app.shows("Pick an item to see its details.")
+    }
 }

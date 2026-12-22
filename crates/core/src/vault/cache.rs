@@ -386,6 +386,32 @@ impl Cache {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Marca como apagados os itens que ainda não estão e não têm alteração na
+    /// fila, e grava em `meta` até onde o log foi conferido, tudo ou nada.
+    pub fn apply_deletes(
+        &mut self,
+        vault_id: &str,
+        deletes: &[(String, i64)],
+        meta_key: &str,
+        meta: &[u8],
+    ) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut applied = 0;
+        for (item_id, deleted_at) in deletes {
+            applied += tx.execute(
+                "UPDATE items SET deleted_at = ?3 WHERE vault_id = ?1 AND item_id = ?2 AND deleted_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE vault_id = ?1 AND item_id = ?2)",
+                params![vault_id, item_id, deleted_at],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![meta_key, meta],
+        )?;
+        tx.commit()?;
+        Ok(applied)
+    }
+
     /// Remove definitivamente um item e todo o seu histórico.
     pub fn purge_item(&mut self, vault_id: &str, item_id: &str) -> Result<()> {
         let tx = self.conn.transaction()?;

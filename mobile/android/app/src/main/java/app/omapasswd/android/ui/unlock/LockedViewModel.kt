@@ -39,12 +39,25 @@ class LockedViewModel(private val container: AppContainer, private val onUnlocke
     var biometricBlock by mutableStateOf<BiometricBlock?>(BiometricBlock.NotEnabled)
         private set
 
+    /**
+     * O pedido do sistema está (ou vai estar) na tela. Ele cobre a parte de
+     * baixo, então a tela esconde o formulário até ele terminar.
+     */
+    var prompting by mutableStateOf(false)
+        private set
+
+    /** A biometria foi aceita e o cofre está abrindo. */
+    var opening by mutableStateOf(false)
+        private set
+
     /** O pedido automático da biometria já foi feito nesta tela. */
     private var prompted = false
 
     init {
         refreshWait()
         biometricBlock = container.biometricPolicy.block(client.biometricStatus())
+        // Desde já, para o formulário não piscar antes do pedido automático.
+        prompting = biometricBlock == null
     }
 
     fun refreshWait() {
@@ -76,24 +89,28 @@ class LockedViewModel(private val container: AppContainer, private val onUnlocke
     }
 
     /** Pede a biometria sozinho uma vez, ao abrir a tela. */
-    fun autoPrompt(activity: Activity) {
+    fun autoPrompt(activity: Activity?) {
         if (prompted) return
         prompted = true
-        if (biometricBlock == null) unlockWithBiometric(activity)
+        if (activity == null) prompting = false else unlockWithBiometric(activity)
     }
 
     fun unlockWithBiometric(activity: Activity) {
         if (busy || biometricBlock != null) return
         busy = true
+        prompting = true
         error = null
         viewModelScope.launch {
+            var unlocked = false
             try {
                 val kek = container.biometric.unlock(activity, biometricTexts(activity))
+                opening = true
                 try {
                     client.unlockWithKek(kek)
                 } finally {
                     kek.fill(0)
                 }
+                unlocked = true
                 done()
             } catch (_: BiometricCancelledException) {
                 // Escolheu a senha.
@@ -111,6 +128,11 @@ class LockedViewModel(private val container: AppContainer, private val onUnlocke
                 error = UiError.Thrown(e)
             } finally {
                 busy = false
+                // Aberto o cofre, o formulário não reaparece enquanto a tela sai.
+                if (!unlocked) {
+                    opening = false
+                    prompting = false
+                }
             }
         }
     }

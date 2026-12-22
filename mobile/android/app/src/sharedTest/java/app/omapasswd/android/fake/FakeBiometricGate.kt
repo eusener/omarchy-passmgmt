@@ -16,6 +16,8 @@ class FakeBiometricGate(var availability: BiometricAvailability = BiometricAvail
 
     /** O usuário cancela o próximo pedido. */
     var cancel = false
+    /** O pedido fica na tela até o teste completar. */
+    var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var prompts = 0
         private set
 
@@ -37,6 +39,7 @@ class FakeBiometricGate(var availability: BiometricAvailability = BiometricAvail
     override suspend fun unlock(activity: Activity, texts: BiometricTexts): ByteArray {
         if (invalidated) throw BiometricInvalidatedException()
         prompts++
+        hold?.await()
         if (cancel) throw BiometricCancelledException()
         return kek?.copyOf() ?: throw BiometricInvalidatedException()
     }

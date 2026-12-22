@@ -249,3 +249,77 @@ fn gerador_e_forca() {
     assert_eq!(password_strength(pw, vec![]), 4);
     assert!(password_strength("anasouza2024".into(), vec!["anasouza".into()]) <= 2);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn salvar_um_item_apagado_em_outro_dispositivo_o_traz_de_volta() {
+    use omapasswd_core::vault::item::{Item, ItemData as CoreData, Login};
+    let s = support::start().await;
+    let new = support::register(&s, "volta@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let (_dd, mut desk) = common::desktop(&s, "volta@exemplo.com", &sk).await;
+    let vault = desk.store.vault_ids()[0].clone();
+    // Um login, e uma nota com anexo.
+    let login = desk
+        .save_item(
+            &vault,
+            Item::new(
+                String::new(),
+                "Banco".into(),
+                CoreData::Login(Login { username: "ana".into(), password: "x".into(), ..Default::default() }),
+                0,
+            ),
+        )
+        .unwrap()
+        .id
+        .clone();
+    let note =
+        desk.save_item(&vault, Item::new(String::new(), "Aviso".into(), CoreData::SecureNote, 0)).unwrap().id.clone();
+    desk.add_attachment(&vault, &note, "a.txt", b"anexo").unwrap();
+    desk.sync().await.unwrap();
+
+    let p = Phone::new();
+    enter_kit(&p, &s, "volta@exemplo.com", &sk).await;
+    p.client.sync_now().await.unwrap();
+    let mut edits = Vec::new();
+    for id in [&login, &note] {
+        edits.push(p.client.get_item(vault.clone(), id.clone()).await.unwrap());
+        desk.trash_item(&vault, id).unwrap();
+    }
+    desk.sync().await.unwrap();
+    p.client.sync_now().await.unwrap();
+    for mut e in edits {
+        assert!(matches!(p.client.get_item(vault.clone(), e.id.clone()).await, Err(FfiError::NotFound { .. })));
+        e.notes = "editado no celular".into();
+        // O que não vem do Kotlin sai do item guardado.
+        e.attachments.clear();
+        assert!(p.client.save_item(e).await.unwrap().pending);
+    }
+    assert!(p.client.trash().await.unwrap().is_empty());
+    p.client.sync_now().await.unwrap();
+    desk.sync().await.unwrap();
+    assert!(desk.store.trash(&vault).unwrap().is_empty());
+    assert_eq!(desk.store.get_item(&vault, &login).unwrap().notes, "editado no celular");
+    let on_desk = desk.store.get_item(&vault, &note).unwrap();
+    assert_eq!(on_desk.notes, "editado no celular");
+    assert_eq!(on_desk.attachments.len(), 1, "o anexo não se perde");
+}
+
+#[tokio::test]
+async fn falha_ao_decifrar_nao_parece_item_apagado() {
+    use omapasswd_core::vault::cache::Cache;
+    let (_s, p, vault) = phone("ilegivel@exemplo.com").await;
+    let item = p.client.save_item(new_item(&vault, "Aviso", ItemData::SecureNote)).await.unwrap();
+    let account = p.client.account().unwrap().unwrap().account_id;
+    let dir = p.dir.path().join("accounts").join(account);
+    let db = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|f| f.extension().is_some_and(|x| x == "db" || x == "sqlite"))
+        .expect("o cache da conta");
+    let mut cache = Cache::open(&db).unwrap();
+    let mut stored = cache.item(&vault, &item.id).unwrap();
+    stored.envelope = vec![0; 64];
+    cache.put_item(&stored, 1, false).unwrap();
+    let e = p.client.get_item(vault, item.id).await.unwrap_err();
+    assert!(!matches!(e, FfiError::NotFound { .. }), "{e:?}");
+}

@@ -15,6 +15,7 @@ import androidx.navigation.navArgument
 import app.omapasswd.android.ui.edit.EditScreen
 import app.omapasswd.android.ui.edit.EditViewModel
 import app.omapasswd.android.ui.edit.LoginPrefill
+import app.omapasswd.android.ui.edit.Saved
 import app.omapasswd.android.ui.item.ItemScreen
 import app.omapasswd.android.ui.item.ItemViewModel
 import app.omapasswd.android.ui.scan2fa.Scan2faScreen
@@ -126,13 +127,16 @@ fun MainScaffold(container: AppContainer, onSignedOut: () -> Unit = {}) {
         val scope = rememberCoroutineScope()
         val res = LocalContext.current.resources
         val handoff = remember { Handoff() }
-        val leaks: (Long) -> Unit = { n ->
-            if (n > 0) scope.launch { snack.tell(res.getString(R.string.warn_breached, n.toInt()), SnackbarDuration.Long) }
+        val saved: (Saved) -> Unit = { s ->
+            scope.launch {
+                s.broughtBack?.let { snack.tell(res.getString(R.string.item_brought_back, it), SnackbarDuration.Long) }
+                if (s.leaks > 0) snack.tell(res.getString(R.string.warn_breached, s.leaks.toInt()), SnackbarDuration.Long)
+            }
         }
         CompositionLocalProvider(LocalSnackbar provides snack) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(nav, startDestination = Tab.Vault.route) {
-                    vaultGraph(container, nav, handoff, leaks)
+                    vaultGraph(container, nav, handoff, saved)
                     composable(Tab.Generator.route) {
                         GeneratorScreen(
                             container,
@@ -207,6 +211,14 @@ private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff:
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
     val key = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
     val back: () -> Unit = { scope.launch { navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange) } }
+    // O item sumiu: esvazia o painel, em vez de voltar ao item visto antes dele.
+    val close: () -> Unit = {
+        scope.launch {
+            while (navigator.currentDestination?.pane == ListDetailPaneScaffoldRole.Detail) {
+                if (!navigator.navigateBack(BackNavigationBehavior.PopLatest)) break
+            }
+        }
+    }
     NavigableListDetailPaneScaffold(
         navigator = navigator,
         defaultBackBehavior = BackNavigationBehavior.PopUntilContentChange,
@@ -246,6 +258,7 @@ private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff:
                         container,
                         viewModel(key = "item:$key") { ItemViewModel(container, v, i) },
                         onBack = back,
+                        onGone = close,
                         onEdit = { nav.navigate(editRoute(v, i, null)) },
                         onOpenSecurity = { nav.tab(Tab.Security) },
                         showBack = !twoPanes,
@@ -283,7 +296,7 @@ private fun NavHostController.tab(tab: Tab) = navigate(tab.route) {
     restoreState = true
 }
 
-private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, leaks: (Long) -> Unit) {
+private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, saved: (Saved) -> Unit) {
     navigation(startDestination = VAULT_LIST, route = Tab.Vault.route) {
         composable(VAULT_LIST) { VaultPanes(container, nav, handoff) }
         composable(
@@ -306,14 +319,14 @@ private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostCont
                         itemId,
                         a?.getString("kind")?.let(ItemKind::valueOf),
                         if (a?.getString("handoff") != null) handoff.take() else null,
-                        onSaved = { v, i, n ->
+                        onSaved = { s ->
                             if (itemId != null) {
                                 // Editar volta para onde estava (o item, a Segurança).
                                 nav.popBackStack()
                             } else {
-                                nav.openItem(handoff, v, i)
+                                nav.openItem(handoff, s.vaultId, s.itemId)
                             }
-                            leaks(n)
+                            saved(s)
                         },
                     )
                 },

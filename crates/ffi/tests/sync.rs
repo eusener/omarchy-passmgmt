@@ -233,3 +233,161 @@ async fn servidor_mudo_nao_segura_o_cofre_depois_de_destravar() {
     p.client.lock().await;
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+/// Repassa as conexões enquanto há "rede"; sem ela, derruba as abertas e
+/// recusa as novas, como um celular em modo avião.
+async fn network(target: &str, online: tokio::sync::watch::Receiver<bool>) -> String {
+    let port = target.rsplit_once(':').unwrap().1.to_owned();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut inbound, _) = listener.accept().await.unwrap();
+            let (mut online, port) = (online.clone(), port.clone());
+            tokio::spawn(async move {
+                if !*online.borrow_and_update() {
+                    return;
+                }
+                let mut outbound = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}")).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound) => {}
+                    _ = online.wait_for(|on| !on) => {}
+                }
+            });
+        }
+    });
+    format!("https://localhost:{}", addr.port())
+}
+
+async fn in_trash(p: &Phone, title: &str) -> bool {
+    p.client.trash().await.unwrap().iter().any(|t| t.item.title == title)
+}
+
+fn on_desk(desk: &omapasswd_core::app::OpenAccount, vault: &str, title: &str) -> bool {
+    desk.store.list_items(vault).unwrap().iter().any(|i| i.title == title)
+}
+
+/// Um item do desktop, já no celular.
+async fn shared_item(desk: &mut omapasswd_core::app::OpenAccount, p: &Phone, vault: &str, title: &str) -> String {
+    let id = desk.save_item(vault, core_login(title, "x")).unwrap().id.clone();
+    desk.sync().await.unwrap();
+    assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Idle);
+    assert!(has(p, title).await, "o item não chegou ao celular");
+    id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apagar_no_desktop_some_do_celular_aberto_e_restaurar_volta() {
+    let s = support::start().await;
+    let new = support::register(&s, "apagar@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let (_dd, mut desk) = desktop(&s, "apagar@exemplo.com", &sk).await;
+    let vault = desk.store.vault_ids()[0].clone();
+    let p = Phone::new();
+    enter_kit(&p, &s, "apagar@exemplo.com", &sk).await;
+    let id = shared_item(&mut desk, &p, &vault, "Aviso").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    desk.trash_item(&vault, &id).unwrap();
+    desk.sync().await.unwrap();
+    eventually(10, "a exclusão chega ao app aberto", || async { !has(&p, "aviso").await }).await;
+    assert!(in_trash(&p, "Aviso").await);
+
+    // Restaurado no desktop, volta ao celular.
+    desk.restore_item(&vault, &id).unwrap();
+    desk.sync().await.unwrap();
+    eventually(10, "a restauração chega ao celular", || has(&p, "aviso")).await;
+    assert!(!in_trash(&p, "Aviso").await);
+
+    // Apagado no celular e restaurado nele: o desktop acompanha.
+    p.client.delete_item(vault.clone(), id.clone()).await.unwrap();
+    p.client.sync_now().await.unwrap();
+    desk.sync().await.unwrap();
+    assert!(!on_desk(&desk, &vault, "Aviso"));
+    assert_eq!(desk.store.trash(&vault).unwrap().len(), 1);
+    p.client.restore_item(vault.clone(), id).await.unwrap();
+    p.client.sync_now().await.unwrap();
+    desk.sync().await.unwrap();
+    assert!(on_desk(&desk, &vault, "Aviso"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apagar_com_o_celular_travado() {
+    let s = support::start().await;
+    let new = support::register(&s, "travado@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let (_dd, mut desk) = desktop(&s, "travado@exemplo.com", &sk).await;
+    let vault = desk.store.vault_ids()[0].clone();
+    let p = Phone::new();
+    enter_kit(&p, &s, "travado@exemplo.com", &sk).await;
+    let id = shared_item(&mut desk, &p, &vault, "Aviso").await;
+
+    p.client.lock().await;
+    desk.trash_item(&vault, &id).unwrap();
+    desk.sync().await.unwrap();
+    p.client.clone().unlock(PASSWORD.into()).await.unwrap();
+    assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Idle);
+    assert!(!has(&p, "aviso").await, "a exclusão se perdeu");
+    assert!(in_trash(&p, "Aviso").await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mover_de_cofre_no_desktop_tira_do_cofre_de_origem_no_celular() {
+    let s = support::start().await;
+    let new = support::register(&s, "mover@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let (_dd, mut desk) = desktop(&s, "mover@exemplo.com", &sk).await;
+    let vault = desk.store.vault_ids()[0].clone();
+    let other = omapasswd_core::app::sharing::create_vault(&mut desk, "Trabalho").await.unwrap();
+    let p = Phone::new();
+    enter_kit(&p, &s, "mover@exemplo.com", &sk).await;
+    let id = shared_item(&mut desk, &p, &vault, "Aviso").await;
+
+    desk.store.move_item(&vault, &other, &id, 50).unwrap();
+    desk.sync().await.unwrap();
+    assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Idle);
+    let vaults: Vec<_> =
+        p.client.list_items(None, "aviso".into(), vec![]).await.unwrap().into_iter().map(|i| i.vault_id).collect();
+    assert_eq!(vaults, [other]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apagar_num_lado_e_editar_ou_apagar_no_outro_sem_rede() {
+    let s = support::start().await;
+    let new = support::register(&s, "semrede@exemplo.com").await;
+    let sk = new.secret_key.to_display().to_string();
+    let (_dd, mut desk) = desktop(&s, "semrede@exemplo.com", &sk).await;
+    let vault = desk.store.vault_ids()[0].clone();
+    let (net, online) = tokio::sync::watch::channel(true);
+    let url = network(&s.url, online).await;
+    let p = Phone::new();
+    let fp = p.client.probe_server(url.clone()).await.unwrap();
+    let mut req = common::kit(&s, "semrede@exemplo.com", &sk, PASSWORD, Some(fp));
+    req.server_url = url;
+    p.client.clone().enter(req).await.unwrap();
+    let edited = shared_item(&mut desk, &p, &vault, "Editada").await;
+    let both = shared_item(&mut desk, &p, &vault, "Dois lados").await;
+
+    net.send(false).unwrap();
+    let mut record = p.client.get_item(vault.clone(), edited.clone()).await.unwrap();
+    record.notes = "do celular".into();
+    p.client.save_item(record).await.unwrap();
+    p.client.delete_item(vault.clone(), both.clone()).await.unwrap();
+    assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Offline);
+    desk.trash_item(&vault, &edited).unwrap();
+    desk.trash_item(&vault, &both).unwrap();
+    desk.sync().await.unwrap();
+
+    net.send(true).unwrap();
+    assert_eq!(p.client.sync_now().await.unwrap().status, SyncStatus::Idle);
+    desk.sync().await.unwrap();
+    p.client.sync_now().await.unwrap();
+
+    // A edição vence a exclusão, nos dois lados.
+    assert_eq!(p.client.get_item(vault.clone(), edited.clone()).await.unwrap().notes, "do celular");
+    assert_eq!(desk.store.get_item(&vault, &edited).unwrap().notes, "do celular");
+    // Apagado nos dois, fica apagado nos dois.
+    assert!(!has(&p, "dois lados").await && in_trash(&p, "Dois lados").await);
+    assert!(!on_desk(&desk, &vault, "Dois lados"));
+    assert_eq!(desk.store.trash(&vault).unwrap().len(), 1);
+}

@@ -76,6 +76,7 @@ fun ItemScreen(
     container: AppContainer,
     vm: ItemViewModel,
     onBack: () -> Unit,
+    onGone: () -> Unit,
     onEdit: () -> Unit,
     onOpenSecurity: () -> Unit,
     showBack: Boolean = true,
@@ -86,6 +87,15 @@ fun ItemScreen(
     val scope = rememberCoroutineScope()
     val res = LocalContext.current.resources
     val picker = rememberFilePicker(onLeave = container.autoLock::expectExit)
+    // Só com o detalhe na frente: com a edição aberta por cima, esta tela não
+    // está composta, e o que o usuário digita fica como está.
+    LaunchedEffect(vm.goneTitle) {
+        val title = vm.goneTitle ?: return@LaunchedEffect
+        if (!vm.stillGone()) return@LaunchedEffect
+        // O aviso sobrevive à tela: o escopo é o do app.
+        container.appScope.launch { snack.tell(res.getString(R.string.item_gone, title)) }
+        onGone()
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {

@@ -12,9 +12,19 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import android.os.Looper
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import app.omapasswd.android.ui.theme.OmapasswdTheme
+import app.omapasswd.android.ui.unlock.LockedScreen
+import app.omapasswd.android.ui.unlock.LockedViewModel
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -167,5 +177,93 @@ class UnlockTest {
         for (t in listOf("FIDO", "security key", "Security key", "passkey")) {
             compose.onNode(hasText(t, substring = true, ignoreCase = true)).assertDoesNotExist()
         }
+    }
+
+    private fun formHidden() {
+        app.shows("Vault locked")
+        app.shows(fake.server.email)
+        compose.onNodeWithTag("lock").assertExists()
+        compose.onNode(hasText("Master password")).assertDoesNotExist()
+        unlockButton().assertDoesNotExist()
+        bioButton().assertDoesNotExist()
+        compose.onNode(hasText("password", substring = true, ignoreCase = true)).assertDoesNotExist()
+    }
+
+    private fun formShown() {
+        app.field("Master password").assertExists()
+        unlockButton().assertExists()
+    }
+
+    /** Conta com biometria e o pedido parado na tela. */
+    private fun prompting(): CompletableDeferred<Unit> {
+        fake.seedAccount()
+        app.enableBiometric()
+        return CompletableDeferred<Unit>().also { app.bio.hold = it }
+    }
+
+    @Test
+    fun oPedidoDeBiometriaNaoCobreNada() {
+        val hold = prompting()
+        app.show()
+        formHidden()
+        compose.onRoot().captureRoboImage("src/test/screenshots/locked_prompt_light.png")
+        // Cancelou ou escolheu a senha: o formulário aparece e o pedido não volta sozinho.
+        app.bio.cancel = true
+        hold.complete(Unit)
+        compose.waitForIdle()
+        formShown()
+        bioButton().assertExists()
+        assertEquals(1, app.bio.prompts)
+
+        // Pedir de novo esconde o formulário outra vez, até a digital abrir o cofre.
+        app.bio.cancel = false
+        val again = CompletableDeferred<Unit>()
+        app.bio.hold = again
+        app.click("Use fingerprint or face")
+        formHidden()
+        val opening = CompletableDeferred<Unit>()
+        fake.holdUnlock = opening
+        compose.mainClock.autoAdvance = false
+        again.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithContentDescription("Opening the vault").assertExists()
+        compose.onNode(hasText("Master password")).assertDoesNotExist()
+        opening.complete(Unit)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        app.unlocked()
+        assertEquals(2, app.bio.prompts)
+    }
+
+    @Test
+    fun oPedidoDeBiometriaNoEscuro() {
+        app.dark = true
+        prompting()
+        app.show()
+        formHidden()
+        compose.onRoot().captureRoboImage("src/test/screenshots/locked_prompt_dark.png")
+    }
+
+    @Test
+    fun erroNoPedidoTrazOFormulario() {
+        val hold = prompting()
+        app.show()
+        formHidden()
+        hold.completeExceptionally(IllegalStateException("sensor"))
+        compose.waitForIdle()
+        formShown()
+    }
+
+    @Test
+    fun semActivityOFormularioAparece() {
+        prompting()
+        val vm = LockedViewModel(app.newContainer()) {}
+        compose.setContent {
+            CompositionLocalProvider(LocalActivity provides null) { OmapasswdTheme { LockedScreen(vm) } }
+        }
+        compose.waitForIdle()
+        formShown()
+        assertEquals(0, app.bio.prompts)
     }
 }
