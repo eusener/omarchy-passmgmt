@@ -8,6 +8,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        # Vazio: todos os núcleos. Use 1 numa máquina com pouca memória.
+        CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-}
     image: omapasswd-server:latest
     restart: unless-stopped
     environment:

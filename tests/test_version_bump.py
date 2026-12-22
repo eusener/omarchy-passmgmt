@@ -18,6 +18,7 @@ FILES = {
     "extension/package.json": '{\n  "name": "omapasswd-extension",\n  "version": "0.1.0",\n  "dependencies": {}\n}\n',
     "extension/package-lock.json": '{\n  "name": "x",\n  "version": "0.1.0",\n  "packages": {\n    "": {\n      "version": "0.1.0"\n'
                                    '    },\n    "node_modules/a": {\n      "version": "0.1.0"\n    }\n  }\n}\n',
+    "deploy/compose.dokploy.yaml": "services:\n  server:\n    image: ghcr.io/eusener/omapasswd-server:${OMAPASSWD_VERSION:-0.1.0}\n",
     "pkgbuild/PKGBUILD": "pkgname=omapasswd\npkgver=0.1.0\npkgrel=3\n",
 }
 
@@ -76,6 +77,12 @@ class VersionBump(unittest.TestCase):
         self.assertEqual(self.git("log", "-1", "--format=%s").strip(), "chore(release): 0.1.1")
         self.assertEqual(self.git("describe", "--tags").strip(), "v0.1.1")
         self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_dokploy_image_follows_the_version_in_the_release_commit(self):
+        self.commit("feat: algo no servidor")
+        self.bump()
+        self.assertIn("omapasswd-server:${OMAPASSWD_VERSION:-0.2.0}\n", self.read("deploy/compose.dokploy.yaml"))
+        self.assertIn("deploy/compose.dokploy.yaml", self.git("show", "--name-only", "--format=", "v0.2.0").split())
 
     def test_feat_bumps_minor(self):
         self.commit("fix: um ajuste")

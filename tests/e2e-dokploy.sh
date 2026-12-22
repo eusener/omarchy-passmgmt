@@ -7,7 +7,8 @@
 # (crates/omapasswd/tests/e2e.rs) pelo Traefik, que termina o TLS. Depois sobe
 # o servidor com o DOMAIN errado (o Traefik responde com o certificado padrão
 # dele) e confere que o servidor recusa atestá-lo e explica o motivo, e que
-# volta a atestar com o DOMAIN certo. Derruba tudo no fim. Porta: 19443 (mude
+# volta a atestar com o DOMAIN certo. Antes, confere os limites do contêiner,
+# a memória sob carga e que um deploy sem imagem não para o servidor. Derruba tudo no fim. Porta: 19443 (mude
 # com E2E_HTTPS_PORT).
 set -eu
 
@@ -47,8 +48,19 @@ tls:
 EOF
 chmod -R a+rX "$TLS"
 
-# As labels que o Dokploy põe no serviço ao cadastrar o domínio.
+# As labels que o Dokploy põe no serviço ao cadastrar o domínio, e o build do
+# código atual: o compose de produção só baixa a imagem publicada.
+IMAGE=localhost/omapasswd-dokploy-e2e-server:atual
 LABELS="$(mktemp)"
+BUILD="$(mktemp)"
+cat > "$BUILD" <<EOF
+services:
+  server:
+    image: $IMAGE
+    build:
+      context: $ROOT
+      dockerfile: deploy/Dockerfile
+EOF
 cat > "$LABELS" <<'EOF'
 services:
   server:
@@ -61,7 +73,9 @@ services:
       traefik.http.services.omapasswd-e2e.loadbalancer.server.port: "8080"
 EOF
 
-compose() { docker compose -p "$PROJECT" -f "$ROOT/deploy/compose.dokploy.yaml" -f "$LABELS" "$@"; }
+compose() { docker compose -p "$PROJECT" -f "$ROOT/deploy/compose.dokploy.yaml" -f "$LABELS" -f "$BUILD" "$@"; }
+# Como o Dokploy de verdade: sem o arquivo de build.
+production() { docker compose -p "$PROJECT" -f "$ROOT/deploy/compose.dokploy.yaml" -f "$LABELS" "$@"; }
 CREATED_NET=0
 cleanup() {
     status=$?
@@ -75,7 +89,7 @@ cleanup() {
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     ctr rm -f -v "$DB" >/dev/null 2>&1 || true
     [ "$CREATED_NET" = 1 ] && ctr network rm dokploy-network >/dev/null 2>&1 || true
-    rm -rf "$LABELS" "$TLS"
+    rm -rf "$LABELS" "$BUILD" "$TLS"
     exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -110,6 +124,14 @@ done
 echo "== subindo o compose do Dokploy ($PROJECT)"
 compose up -d --build --wait --wait-timeout 600 server
 
+echo "== limites do contêiner"
+SERVER="$(compose ps -q server)"
+limits="$(ctr inspect "$SERVER" --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}')"
+[ "$limits" = "1073741824 1000000000" ] || {
+    echo "limites inesperados (memória e CPU): $limits" >&2
+    exit 1
+}
+
 # Espera `/v1/identity` responder com "$1" (código HTTP ou trecho do corpo).
 wait_identity() {
     i=0
@@ -134,12 +156,52 @@ invite() {
     compose exec -T server omapasswd-server admin invite create --ttl 1h --note e2e | sed -n 's/^Convite: //p'
 }
 INVITES="$(invite),$(invite)"
+LOAD_INVITE="$(invite)"
 
 echo "== clientes"
 export PATH="$HOME/.cargo/bin:$PATH"
 cd "$ROOT"
 OMAPASSWD_E2E_URL="$URL" OMAPASSWD_E2E_INVITES="$INVITES" \
-    cargo test -p omapasswd --test e2e -- --ignored --nocapture
+    cargo test -p omapasswd --test e2e two_clients -- --ignored --nocapture
+
+echo "== carga: anexos de 50 MiB e logins juntos"
+OMAPASSWD_E2E_URL="$URL" OMAPASSWD_E2E_LOAD_INVITE="$LOAD_INVITE" \
+    cargo test -p omapasswd --test e2e large_attachments -- --ignored --nocapture
+peak="$(ctr exec "$SERVER" cat /sys/fs/cgroup/memory.peak)"
+state="$(ctr inspect "$SERVER" --format '{{.RestartCount}} {{.State.OOMKilled}}')"
+echo "pico de memória: $((peak / 1048576)) MiB de 1024"
+[ "$state" = "0 false" ] || {
+    echo "o contêiner reiniciou ou ficou sem memória (reinícios, OOMKilled): $state" >&2
+    exit 1
+}
+[ "$peak" -lt $((1073741824 * 8 / 10)) ] || {
+    echo "o pico passou de 80% do limite de memória" >&2
+    exit 1
+}
+
+echo "== Deploy de uma versão sem imagem: falha, e o servidor continua no ar"
+DOWN="$(mktemp)"
+(while [ -e "$DOWN" ]; do
+    [ "$(curl -sk -m 5 "$URL/healthz")" = ok ] || echo fora >> "$DOWN"
+    sleep 0.2
+done) &
+WATCH=$!
+for pull in "" "--pull always"; do
+    # shellcheck disable=SC2086
+    if OMAPASSWD_VERSION=0.0.0 production up -d --build --remove-orphans $pull; then
+        echo "o deploy sem imagem devia falhar ($pull)" >&2
+        rm -f "$DOWN"
+        exit 1
+    fi
+done
+sleep 2
+[ -s "$DOWN" ] && fora=1 || fora=0
+rm -f "$DOWN"
+wait "$WATCH"
+[ "$fora" = 0 ] && [ "$(compose ps -q server)" = "$SERVER" ] || {
+    echo "o servidor saiu do ar ou foi trocado durante o deploy que falhou" >&2
+    exit 1
+}
 
 echo "== DOMAIN errado: o Traefik responde com o certificado padrão"
 DOMAIN=errado.localhost compose up -d --wait --wait-timeout 120 --force-recreate server

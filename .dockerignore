@@ -1,11 +1,7 @@
-target/
-**/node_modules/
-extension/dist/
-desktop/build/
-.git/
-.claude/
-deploy/backups/
-deploy/.env
-# Documentação: fora do contexto de build e da imagem.
-docs/
-openspec/
+# Lista de permitidos: o build da imagem (deploy/Dockerfile) só recebe o que a
+# compilação do omapasswd-server lê. O rust-toolchain.toml fica de fora de
+# propósito: ele faria o rustup baixar os alvos do Android dentro do build.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/

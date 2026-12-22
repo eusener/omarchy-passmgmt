@@ -15,6 +15,7 @@ desktop:
 
 scripts:
     python3 tests/test_version_bump.py
+    python3 tests/test_server_image_check.py
 
 extension:
     cd extension && npm run typecheck && npm test && npm run test:e2e

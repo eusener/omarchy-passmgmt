@@ -9,12 +9,15 @@
 # deploy/.env.dokploy.example. Em Domains, aponte o
 # domínio para o serviço `server`, porta 8080, HTTPS com Let's Encrypt. Guia:
 # docs/self-hosting.md (Dokploy).
+#
+# Desligue o Auto Deploy: a imagem de uma versão só existe alguns minutos depois
+# do push da tag.
 
 services:
   server:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
+    # Publicada pelo GitHub Actions para cada versão (server-image.yml): nada é
+    # compilado aqui. O bin/version-bump atualiza a versão padrão.
+    image: ghcr.io/eusener/omapasswd-server:${OMAPASSWD_VERSION:-0.8.1}
     restart: unless-stopped
     expose:
       - "8080"
@@ -36,6 +39,13 @@ services:
       # uma vez (e de novo depois de `admin identity rotate`).
       - server-data:/data
     networks: [dokploy-network]
+    # Tetos para o servidor não disputar a VPS com o banco e o Traefik. Acima da
+    # memória, o Docker encerra o contêiner e o reinicia.
+    deploy:
+      resources:
+        limits:
+          memory: ${SERVER_MEMORY:-1G}
+          cpus: "${SERVER_CPUS:-1.0}"
 
 networks:
   dokploy-network:

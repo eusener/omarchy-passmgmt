@@ -1,0 +1,90 @@
+# Imagem do servidor (deploy/Dockerfile), que o deploy/compose.dokploy.yaml
+# baixa pronta: a VPS não compila nada.
+#   build    nos PRs que mexem no servidor: compila e testa, sem publicar;
+#   publish  no push de uma tag vX.Y.Z: compila, testa e publica
+#            ghcr.io/eusener/omapasswd-server:X.Y.Z. "Run workflow" repete a
+#            publicação de uma tag que falhou.
+# Não depende da variável RELEASE_ENABLED do release.yml: o compose do commit da
+# tag já aponta para a imagem nova. Uma versão publicada não muda (o
+# bin/server-image-check recusa). O pacote nasce privado no GitHub: torne-o
+# público uma vez (docs/self-hosting.md, Dokploy).
+
+name: server-image
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - ".dockerignore"
+      - "deploy/Dockerfile"
+      - "tests/server-image.sh"
+      - "bin/server-image-check"
+      - ".github/workflows/server-image.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a publicar (vX.Y.Z)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-image-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar
+        run: docker build -f deploy/Dockerfile -t omapasswd-server:pr .
+      - name: Testar a imagem
+        run: CONTAINER_ENGINE=docker tests/server-image.sh omapasswd-server:pr
+      - name: O que o registro responde (só informativo)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bin/server-image-check --probe
+
+  publish:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # Sempre a tag, nunca uma branch: o Dockerfile e os scripts saem dela.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: Conferir a tag, a versão e o registro
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bin/server-image-check "$TAG"
+          echo "IMAGE=ghcr.io/eusener/omapasswd-server:${TAG#v}" >> "$GITHUB_ENV"
+      - name: Compilar
+        run: docker build -f deploy/Dockerfile -t "$IMAGE" .
+      - name: Testar a imagem
+        run: CONTAINER_ENGINE=docker tests/server-image.sh "$IMAGE"
+      - name: Publicar
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io

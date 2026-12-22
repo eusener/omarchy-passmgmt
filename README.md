@@ -33,7 +33,7 @@ O passo a passo para quem vai usar o app, com prints, está no [manual do usuár
 
 Escolha um:
 
-- **Dokploy:** crie um banco PostgreSQL no Dokploy (com os backups dele), depois um serviço Compose com este repositório e o Compose Path `./deploy/compose.dokploy.yaml`, defina `DOMAIN` e `DATABASE_URL` (a Internal Connection URL do banco) em Environment e ligue o domínio ao serviço `server`, porta 8080, com HTTPS. Passo a passo em [docs/self-hosting.md › Dokploy](docs/self-hosting.md#dokploy).
+- **Dokploy:** crie um banco PostgreSQL no Dokploy (com os backups dele), depois um serviço Compose com este repositório e o Compose Path `./deploy/compose.dokploy.yaml`, defina `DOMAIN` e `DATABASE_URL` (a Internal Connection URL do banco) em Environment e ligue o domínio ao serviço `server`, porta 8080, com HTTPS. O Dokploy baixa a imagem pronta do servidor, sem compilar na VPS. Passo a passo em [docs/self-hosting.md › Dokploy](docs/self-hosting.md#dokploy).
 - **Docker Compose com Caddy:** numa máquina com as portas 80 e 443 abertas:
 
   ```sh
@@ -323,7 +323,8 @@ O app Android acessa os mesmos cofres do desktop: lista, busca, copia com limpez
 
 - `just check`: formatação, clippy e todos os testes (Rust, desktop e extensão). Os testes do daemon e do servidor usam o PostgreSQL de teste em `127.0.0.1:55432` (ou `TEST_DATABASE_URL`). Eles incluem a suíte de servidor adversário (`crates/omapasswd/tests/adversarial.rs`) e a conferência do `pg_dump` sem texto em claro (`security_review.rs`).
 - `tests/e2e.sh`: sobe o `deploy/compose.yaml` num projeto à parte (portas 18080 e 18443) e roda dois clientes e uma segunda conta contra ele. Cobre convite, pareamento por QR, sync em segundo plano, conflito offline, compartilhamento, remoção de membro, revogação e o TLS com X25519MLKEM768. No fim, derruba tudo, inclusive os volumes.
-- `tests/e2e-dokploy.sh`: o mesmo, com o `deploy/compose.dokploy.yaml` atrás de um Traefik chamado `dokploy-traefik`, com as labels que o Dokploy injeta (porta 19443).
+- `tests/e2e-dokploy.sh`: o mesmo, com o `deploy/compose.dokploy.yaml` atrás de um Traefik chamado `dokploy-traefik`, com as labels que o Dokploy injeta (porta 19443). Compila a imagem do código atual, e confere também os limites do contêiner, a memória com anexos grandes e que um deploy sem imagem não para o servidor.
+- `tests/server-image.sh IMAGEM`: confere a imagem do servidor (só o sistema base e o binário, sem root, no ar com um PostgreSQL temporário). O workflow `.github/workflows/server-image.yml` o roda nos PRs e antes de publicar.
 - App Android (em `mobile/android`): `./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug` roda os testes na JVM (Robolectric), confere as capturas de tela e roda o lint. `tools/connected-test.sh` roda os testes instrumentados num emulador ou aparelho no `adb`, com o servidor de teste no ar. O workflow `.github/workflows/android.yml` roda tudo isso e o `cargo test --workspace` a cada mudança em `mobile/`, `crates/` ou `Cargo.*`.
 - Opcionais, com rede: `cargo test -p omapasswd-core -- --ignored real_api interop` (API de senhas vazadas e TLS híbrido com a Cloudflare).
 
@@ -339,9 +340,11 @@ A versão mora no arquivo `VERSION` e segue o versionamento semântico. Cada bui
 | `feat: ...` ou `feat(escopo): ...` | minor (1.4.2 → 1.5.0) |
 | qualquer outro (`fix:`, `docs:`, `chore:`...) | patch (1.4.2 → 1.4.3) |
 
-Sem commits novos, a versão fica. A versão nova vai para o `Cargo.toml`, o `Cargo.lock`, a extensão e o `PKGBUILD`, num commit `chore(release): X.Y.Z` com a tag `vX.Y.Z`; outras mudanças em andamento ficam fora dele. `bin/version-bump --dry-run` mostra a próxima versão sem gravar, e `OMAPASSWD_NO_BUMP=1 makepkg -f` refaz o pacote sem subir.
+Sem commits novos, a versão fica. A versão nova vai para o `Cargo.toml`, o `Cargo.lock`, a extensão, o `PKGBUILD` e a imagem do `deploy/compose.dokploy.yaml`, num commit `chore(release): X.Y.Z` com a tag `vX.Y.Z`; outras mudanças em andamento ficam fora dele. `bin/version-bump --dry-run` mostra a próxima versão sem gravar, e `OMAPASSWD_NO_BUMP=1 makepkg -f` refaz o pacote sem subir.
 
 ### Publicar uma versão
+
+O push da tag `vX.Y.Z` publica a imagem do servidor, `ghcr.io/eusener/omapasswd-server:X.Y.Z`, pelo workflow `.github/workflows/server-image.yml`, sempre e sem outros segredos. É ela que o Dokploy baixa. Uma versão publicada não muda. Se a publicação falhar, repita em Actions › server-image › Run workflow, com a tag. O resto da release é à parte:
 
 O workflow `.github/workflows/release.yml` monta a release da tag `vX.Y.Z` num Arch limpo, com `bin/release-build`:
 
@@ -353,7 +356,7 @@ O workflow `.github/workflows/release.yml` monta a release da tag `vX.Y.Z` num A
 
 O `.xpi` é assinado antes de o pacote ser montado, para que o pacote instale a extensão desta mesma versão.
 
-Nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` e `CHROMIUM_CRX_KEY` (a chave privada da extensão, em PEM). Sem eles, o build sai sem assinatura, sem `.xpi` e sem `.crx`, só para conferir. O APK é diferente: o job `android` falha sem os quatro segredos `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`, e com ele o workflow inteiro, porque a release nunca leva um APK sem assinatura.
+Dessa parte, nada é publicado por padrão. No push de uma tag, ele só roda com a variável do repositório `RELEASE_ENABLED=true`. Em Actions › release › Run workflow, ele monta os arquivos e os guarda como artefato do workflow; a release só é criada com "publish" marcado. Publicar exige os segredos `PACMAN_GPG_PRIVATE_KEY`, `PACMAN_GPG_KEY_ID`, `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` e `CHROMIUM_CRX_KEY` (a chave privada da extensão, em PEM). Sem eles, o build sai sem assinatura, sem `.xpi` e sem `.crx`, só para conferir. O APK é diferente: o job `android` falha sem os quatro segredos `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`, e com ele o workflow inteiro, porque a release nunca leva um APK sem assinatura.
 
 **Chaves de release e backup.** Três chaves assinam as releases, e cada uma fica no segredo do GitHub e numa cópia fora do repositório:
 
