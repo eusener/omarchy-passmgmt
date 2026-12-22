@@ -198,6 +198,25 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         blank(vaultId, title, ItemData.Login(username, password, listOfNotNull(url).map { app.omapasswd.ffi.LoginUrlRecord(it, false, false) }, totp, emptyList())),
     )
 
+    /** Outro aparelho apagou o item, e o sync trouxe a exclusão. */
+    fun deleteElsewhere(vaultId: String, itemId: String) {
+        deleted[vaultId to itemId] = now()
+        events.onItemsChanged()
+    }
+
+    /** Outro aparelho moveu o item para outro cofre. */
+    fun moveElsewhere(vaultId: String, itemId: String, to: String) {
+        val item = items.remove(vaultId to itemId)!!
+        items[to to itemId] = item.copy(vaultId = to)
+        events.onItemsChanged()
+    }
+
+    /** O desbloqueio com a KEK espera até o teste completar. */
+    var holdUnlock: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** A próxima leitura de um item falha com este erro. */
+    var getError: FfiException? = null
+
     fun openFd(bytes: ByteArray): Int = nextFd++.also { files[it] = bytes }
 
     /** Uma pendência de compartilhamento chegando de outra conta. */
@@ -333,6 +352,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     override suspend fun unlockWithKek(kek: ByteArray): AccountInfo {
         val acc = device()
+        holdUnlock?.await()
         val stored = this.kek ?: throw FfiException.PasswordRequired("biometria desligada")
         if (!stored.contentEquals(kek)) throw FfiException.BadCredentials()
         open()
@@ -411,6 +431,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     override suspend fun getItem(vaultId: String, itemId: String): ItemRecord {
         requireUnlocked()
+        getError?.let { getError = null; throw it }
         return items[vaultId to itemId]?.takeIf { (vaultId to itemId) !in deleted } ?: throw FfiException.NotFound(itemId)
     }
 
@@ -463,6 +484,9 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
         }
         val key = item.vaultId to item.id
         val previous = items[key]
+        if (item.id.isNotEmpty() && previous == null) throw FfiException.NotFound(item.id)
+        // Salvar um item da Lixeira o traz de volta, como no `core`.
+        deleted.remove(key)
         if (previous != null) archive(key, previous, conflict = false)
         val saved = put(item.copy(pending = offline, createdAt = previous?.createdAt ?: 0))
         changed()

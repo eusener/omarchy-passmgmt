@@ -206,6 +206,10 @@
     <string name="action_more">Mais opções</string>
     <string name="item_read_only">Você só pode ver este item: o cofre é somente leitura.</string>
     <string name="item_deleted">“%1$s” foi para a Lixeira.</string>
+    <string name="item_gone">“%1$s” não está mais neste cofre. Foi apagado ou movido em outro aparelho.</string>
+    <string name="item_brought_back">“%1$s” tinha sido apagado em outro aparelho. Ao salvar, ele voltou ao cofre.</string>
+    <string name="edit_gone">Este item não está mais neste cofre. Ele pode ter sido movido em outro aparelho. Copie o que precisar antes de sair.</string>
+    <string name="unlock_opening">Abrindo o cofre</string>
     <string name="item_pending">Aguardando sync</string>
     <string name="totp_remaining">faltam %1$d s</string>
     <string name="totp_clock">O relógio do celular difere do servidor: os códigos 2FA podem estar errados. Acerte a hora automática nas configurações do Android.</string>

@@ -25,6 +25,16 @@ data class LoginPrefill(val title: String = "", val username: String = "", val t
 
 enum class SshMode { Generate, Import }
 
+/** O item salvo. */
+data class Saved(
+    val vaultId: String,
+    val itemId: String,
+    /** Em quantos vazamentos a senha nova aparece. */
+    val leaks: Long,
+    /** O título, se o item tinha sido apagado em outro aparelho e voltou ao salvar. */
+    val broughtBack: String?,
+)
+
 /**
  * Criar ou editar um item (requisito "Criar, editar e apagar itens"). Editar
  * preserva tudo o que a tela não mostra (outros sites, códigos de
@@ -36,8 +46,7 @@ class EditViewModel(
     private val itemId: String?,
     kind: ItemKind?,
     prefill: LoginPrefill?,
-    /** Salvo; o último número é em quantos vazamentos a senha nova aparece. */
-    private val onSaved: (vaultId: String, itemId: String, leaks: Long) -> Unit,
+    private val onSaved: (Saved) -> Unit,
 ) : ViewModel() {
     private val client get() = container.client
     private var original: ItemRecord? = null
@@ -142,20 +151,31 @@ class EditViewModel(
         error = null
         viewModelScope.launch {
             try {
+                val wasGone = itemId != null && isGone(vault, itemId)
                 val saved = if (kind == ItemKind.SSH_KEY && isNew) newSshKey(vault) else client.saveItem(record(vault))
                 val leaks = container.watchtower.checkSaved(original, saved)
-                onSaved(saved.vaultId, saved.id, leaks)
+                onSaved(Saved(saved.vaultId, saved.id, leaks, saved.title.takeIf { wasGone }))
             } catch (_: InvalidTotp) {
                 error = UiError.Text(R.string.scan2fa_invalid)
             } catch (e: FfiException.NeedsPassphrase) {
                 needsPassphrase = true
                 error = UiError.Thrown(e)
+            } catch (e: FfiException.NotFound) {
+                // Movido para outro cofre em outro aparelho: a tela fica, com o que foi digitado.
+                error = if (isNew) UiError.Thrown(e) else UiError.Text(R.string.edit_gone)
             } catch (e: Exception) {
                 error = UiError.Thrown(e)
             } finally {
                 busy = false
             }
         }
+    }
+
+    private suspend fun isGone(vault: String, item: String): Boolean = try {
+        client.getItem(vault, item)
+        false
+    } catch (_: FfiException.NotFound) {
+        true
     }
 
     private suspend fun newSshKey(vault: String): ItemRecord {

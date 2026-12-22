@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
+import app.omapasswd.android.ui.components.aboveKeyboard
 import app.omapasswd.ffi.ItemKind
 import app.omapasswd.ffi.ItemSummary
 import app.omapasswd.ffi.SyncState
@@ -169,12 +170,14 @@ fun VaultScreen(
         if (writable.isNotEmpty()) {
             // O botão limpa a semântica do texto: sem isto, o leitor de tela não diz nada.
             val label = stringResource(R.string.new_item)
-            ExtendedFloatingActionButton(
-                onClick = { sheet = true },
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                text = { Text(stringResource(R.string.new_item)) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = label },
-            )
+            Box(Modifier.aboveKeyboard().fillMaxSize()) {
+                ExtendedFloatingActionButton(
+                    onClick = { sheet = true },
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text(stringResource(R.string.new_item)) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = label },
+                )
+            }
         }
     }
     if (sheet) {

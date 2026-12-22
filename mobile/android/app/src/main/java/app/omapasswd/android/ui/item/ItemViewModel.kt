@@ -14,6 +14,7 @@ import app.omapasswd.android.data.NoSpaceException
 import app.omapasswd.android.data.PickedFile
 import app.omapasswd.android.ui.enter.UiError
 import app.omapasswd.ffi.AttachmentInfo
+import app.omapasswd.ffi.FfiException
 import app.omapasswd.ffi.ItemData
 import app.omapasswd.ffi.ItemRecord
 import app.omapasswd.ffi.TotpCode
@@ -45,6 +46,13 @@ class ItemViewModel(
     var busy by mutableStateOf(false)
         private set
 
+    /** O título do item que sumiu deste cofre depois de aberto (apagado ou movido em outro aparelho). */
+    var goneTitle by mutableStateOf<String?>(null)
+        private set
+
+    /** Apagado por esta tela, que já mostra o "Desfazer". */
+    private var deletedHere = false
+
     /** Mensagem do tamanho do anexo recusado, em bytes. */
     var tooLarge by mutableStateOf<Long?>(null)
         private set
@@ -59,9 +67,19 @@ class ItemViewModel(
         try {
             val record = client.getItem(vaultId, itemId)
             item = record
+            goneTitle = null
             vault = client.vaults().firstOrNull { it.vaultId == vaultId }
             refreshTotp()
             warnings = warningsFor(record)
+        } catch (e: FfiException.NotFound) {
+            val open = item
+            if (open == null) {
+                if (goneTitle == null) error = UiError.Thrown(e)
+            } else if (!deletedHere) {
+                item = null
+                totp = null
+                goneTitle = open.title
+            }
         } catch (e: Exception) {
             if (item == null) error = UiError.Thrown(e)
         }
@@ -80,9 +98,29 @@ class ItemViewModel(
         return ItemWarnings(reusedIn = reused, weak = report.weak.any { mine(it.item) }, breaches = breaches)
     }
 
-    suspend fun delete() = client.deleteItem(vaultId, itemId)
+    /**
+     * Confere de novo se o item sumiu: salvar uma edição pode tê-lo trazido de
+     * volta antes de o detalhe voltar a ser a tela da frente.
+     */
+    suspend fun stillGone(): Boolean {
+        load()
+        return goneTitle != null
+    }
 
-    suspend fun undoDelete() = client.restoreItem(vaultId, itemId)
+    suspend fun delete() {
+        deletedHere = true
+        try {
+            client.deleteItem(vaultId, itemId)
+        } catch (e: Exception) {
+            deletedHere = false
+            throw e
+        }
+    }
+
+    suspend fun undoDelete() {
+        client.restoreItem(vaultId, itemId)
+        deletedHere = false
+    }
 
     fun attach(file: PickedFile) = work {
         tooLarge = null

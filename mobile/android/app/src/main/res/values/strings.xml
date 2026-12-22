@@ -211,6 +211,10 @@
     <string name="action_more">More options</string>
     <string name="item_read_only">You can only view this item: the vault is read only.</string>
     <string name="item_deleted">“%1$s” moved to the trash.</string>
+    <string name="item_gone">“%1$s” is no longer in this vault. It was deleted or moved on another device.</string>
+    <string name="item_brought_back">“%1$s” had been deleted on another device. Saving brought it back.</string>
+    <string name="edit_gone">This item is no longer in this vault. It may have been moved on another device. Copy what you need before leaving.</string>
+    <string name="unlock_opening">Opening the vault</string>
     <string name="item_pending">Waiting to sync</string>
     <string name="totp_remaining">%1$d s left</string>
     <string name="totp_clock">This phone\'s clock differs from the server\'s: 2FA codes may be wrong. Set the time automatically in Android settings.</string>

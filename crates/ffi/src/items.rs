@@ -15,6 +15,7 @@ use omapasswd_core::vault::generator;
 use omapasswd_core::vault::item as core;
 use omapasswd_core::vault::search::{self, Filters};
 use omapasswd_core::vault::ssh::KeyType;
+use omapasswd_core::vault::store::StoreError;
 use omapasswd_core::vault::totp::{Totp, skew_matters};
 
 use crate::client::Client;
@@ -562,7 +563,32 @@ pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &core::Item) -> I
 }
 
 fn get(acc: &OpenAccount, vault_id: &str, item_id: &str) -> Result<core::Item, FfiError> {
-    acc.store.get_item(vault_id, item_id).map_err(|_| FfiError::NotFound { detail: "item não encontrado".into() })
+    acc.store.get_item(vault_id, item_id).map_err(store_error)
+}
+
+/// Só um item que não existe, ou está na lixeira, é `NotFound`: a tela fecha
+/// o detalhe quando o recebe. Uma falha ao decifrar é outra coisa.
+fn store_error(e: StoreError) -> FfiError {
+    match e {
+        StoreError::NotFound(_) => FfiError::NotFound { detail: "item não encontrado".into() },
+        e => FfiError::internal(e),
+    }
+}
+
+/// O item como base de uma edição. Apagado em outro dispositivo enquanto o
+/// usuário editava, ele ainda está na lixeira, e salvar o traz de volta.
+fn get_for_edit(acc: &OpenAccount, vault_id: &str, item_id: &str) -> Result<core::Item, FfiError> {
+    match acc.store.get_item(vault_id, item_id) {
+        Err(StoreError::NotFound(_)) => acc
+            .store
+            .trash(vault_id)
+            .map_err(store_error)?
+            .into_iter()
+            .find(|t| t.item.id == item_id)
+            .map(|t| t.item)
+            .ok_or_else(|| store_error(StoreError::NotFound(item_id.to_owned()))),
+        other => other.map_err(store_error),
+    }
 }
 
 /// Assume o descritor que o app destacou (`ParcelFileDescriptor.detachFd`):
@@ -674,7 +700,7 @@ impl Client {
         let out = self
             .with_acc(|acc| {
                 let vault_id = item.vault_id.clone();
-                let stored = if item.id.is_empty() { None } else { Some(get(acc, &vault_id, &item.id)?) };
+                let stored = if item.id.is_empty() { None } else { Some(get_for_edit(acc, &vault_id, &item.id)?) };
                 let data = core_data(item.data, stored.as_ref().map(|s| &s.data))?;
                 let mut next = stored.unwrap_or_else(|| core::Item::new(String::new(), String::new(), data.clone(), 0));
                 next.title = item.title;

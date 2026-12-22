@@ -26,7 +26,7 @@ use omapasswd_proto::api::{
 use crate::crypto::SymmetricKey;
 use crate::crypto::kem::XWingSecretKey;
 use crate::crypto::sign::{SigningPublicKey, SigningSecretKey};
-use crate::vault::cache::{Cursor, StoredItem};
+use crate::vault::cache::{CacheError, Cursor, StoredItem};
 use crate::vault::checkpoint::{CHECKPOINT_EVERY, Checkpoint, verify_from_checkpoint};
 use crate::vault::grants::{VaultGrant, unwind_epochs};
 use crate::vault::item::{self, Timestamp};
@@ -414,6 +414,7 @@ impl Syncer {
         let head_seq = summary.items.as_ref().map(|h| h.seq).unwrap_or(0);
         state.verifier.check_head(head_seq, head_hash).map_err(|e| integrity(vault_id, e))?;
         report.pulled += self.pull_items(store, vault_id, now, report).await?;
+        recover_deletes(store, vault_id)?;
         // Os anexos sobem antes dos itens que os citam, para que outro
         // dispositivo nunca receba um item com anexo que ainda não existe.
         self.upload_attachments(store, vault_id, report).await?;
@@ -1010,8 +1011,12 @@ impl Syncer {
                     store.cache().dequeue_item(vault_id, &entry.item_id)?;
                     store.cache().set_base(vault_id, &entry.item_id, change.rev, change.epoch, &envelope)?;
                     let head = state.verifier.head_seq;
-                    let mut stored = store.cache().item(vault_id, &entry.item_id)?;
-                    if stored.envelope == entry.envelope {
+                    // Um item movido para outro cofre já não está neste.
+                    let stored = match store.cache().item(vault_id, &entry.item_id) {
+                        Err(CacheError::NotFound) => None,
+                        other => Some(other?),
+                    };
+                    if let Some(mut stored) = stored.filter(|s| s.envelope == entry.envelope) {
                         stored.pending = false;
                         stored.rev = change.rev;
                         stored.epoch = epoch;
@@ -1044,6 +1049,40 @@ impl Syncer {
     }
 }
 
+/// Até que `seq` do log de itens as exclusões do cofre já foram conferidas.
+pub fn deletes_checked_meta(vault_id: &str) -> String {
+    format!("deletes_checked:{vault_id}")
+}
+
+/// Aplica as exclusões que estão no log e não no item. Até a 0.9.0 elas eram
+/// recebidas e ignoradas, e o cursor já passou delas: só o log guardado aqui
+/// ainda as tem. Lê apenas as entradas depois da última conferência.
+fn recover_deletes(store: &mut VaultStore, vault_id: &str) -> Result<(), SyncError> {
+    let key = deletes_checked_meta(vault_id);
+    let checked = store
+        .cache()
+        .meta(&key)?
+        .and_then(|b| std::str::from_utf8(&b).ok().and_then(|s| s.parse::<u64>().ok()))
+        .unwrap_or(0);
+    let entries = store.cache().log_entries(vault_id, ITEMS_LOG, checked)?;
+    let Some(&(head, _)) = entries.last() else { return Ok(()) };
+    let mut latest: HashMap<String, Option<Timestamp>> = HashMap::new();
+    for (seq, bytes) in &entries {
+        match serde_json::from_slice::<ItemEntry>(bytes) {
+            Ok(e) => {
+                latest.insert(e.item_id, e.deleted.then_some(e.timestamp));
+            }
+            Err(e) => tracing::warn!(vault_id, seq, "entrada ilegível no log guardado: {e}"),
+        }
+    }
+    let deletes: Vec<_> = latest.into_iter().filter_map(|(id, at)| Some((id, at?))).collect();
+    let recovered = store.cache_mut().apply_deletes(vault_id, &deletes, &key, head.to_string().as_bytes())?;
+    if recovered > 0 {
+        tracing::info!(vault_id, recovered, "exclusões recuperadas do log");
+    }
+    Ok(())
+}
+
 /// Aplica uma entrada remota verificada. Devolve `true` se houve conflito.
 fn apply_remote(store: &mut VaultStore, entry: &ItemEntry, envelope: &[u8], now: Timestamp) -> Result<bool, SyncError> {
     let vault_id = &entry.vault_id;
@@ -1060,9 +1099,15 @@ fn apply_remote(store: &mut VaultStore, entry: &ItemEntry, envelope: &[u8], now:
     };
     let pending = store.cache().outbox()?.into_iter().any(|o| &o.vault_id == vault_id && &o.item_id == item_id);
     let current = store.cache().item(vault_id, item_id).ok();
-    // A própria alteração voltando do servidor: só atualiza a base.
-    if current.as_ref().is_some_and(|c| c.envelope == envelope) {
+    // Mesmo conteúdo: a própria alteração voltando do servidor, que só atualiza
+    // a base, ou a exclusão feita em outro dispositivo, que reenvia o envelope
+    // sem mudar nada nele. Com algo na fila, vale o que está aqui: a versão
+    // salva pode voltar do servidor depois de o usuário já ter apagado o item.
+    if let Some(c) = current.as_ref().filter(|c| c.envelope == envelope) {
         store.cache().set_base(vault_id, item_id, entry.rev, entry.epoch, envelope)?;
+        if entry.deleted && c.deleted_at.is_none() && !pending {
+            store.cache_mut().put_item(&remote, now, false)?;
+        }
         return Ok(false);
     }
     if !pending || entry.deleted {

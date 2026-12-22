@@ -15,6 +15,8 @@ import app.omapasswd.ffi.WifiSecurity
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import app.omapasswd.android.fake.FakeVaultClient
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,5 +162,43 @@ class EditTest {
         app.openVault()
         newItem("Login", "Novo")
         compose.onNode(hasText("Trabalho")).assertDoesNotExist()
+    }
+
+    private fun editNote(restore: StateRestorationTester? = null): Pair<String, String> {
+        fake.seedAccount()
+        val p = fake.vaultId("Pessoal")
+        val id = fake.put(FakeVaultClient.blank(p, "Aviso", ItemData.SecureNote).copy(notes = "antes")).id
+        app.openVault(restore)
+        app.click("Aviso")
+        app.clickIcon("Edit")
+        app.field("Notes").performTextReplacement("digitado no celular")
+        return p to id
+    }
+
+    @Test
+    fun salvarUmItemApagadoEmOutroAparelhoOTrazDeVolta() {
+        val (p, id) = editNote()
+        fake.deleteElsewhere(p, id)
+        compose.waitForIdle()
+        save()
+        app.shows("“Aviso” had been deleted on another device. Saving brought it back.")
+        app.shows("digitado no celular")
+        compose.onNode(hasText("is no longer in this vault", substring = true)).assertDoesNotExist()
+        assertTrue(kotlinx.coroutines.runBlocking { fake.trash() }.isEmpty())
+    }
+
+    @Test
+    fun salvarUmItemQueSaiuDoCofreMantemOTexto() {
+        val restore = StateRestorationTester(compose)
+        val (p, id) = editNote(restore)
+        fake.moveElsewhere(p, id, fake.addVault("Trabalho"))
+        compose.waitForIdle()
+        save()
+        app.shows("This item is no longer in this vault.")
+        app.shows("digitado no celular")
+        restore.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        app.shows("This item is no longer in this vault.")
+        app.shows("digitado no celular")
     }
 }
