@@ -6,6 +6,8 @@ Ver `proposal.md` para a motivação. O app é Jetpack Compose com Material 3 (B
 
 ### Diagnóstico
 
+Conferido nas capturas do commit `aa87027` em 2026-12-30: as linhas se confirmam, menos a última, corrigida.
+
 Caminhos relativos a `mobile/android/app/src/main/java/app/omapasswd/android/ui/`.
 
 | Tela | Área | Problema encontrado | Correção |
@@ -24,7 +26,7 @@ Caminhos relativos a `mobile/android/app/src/main/java/app/omapasswd/android/ui/
 | Abas | Fonte grande | "Generator" vira "Generat/or" em 200% (`font200_vault_light.png`) | D6 |
 | Tablet | Largura | Só os passos têm limite (560 dp); Gerador, Segurança, Ajustes e edição esticam | D6 |
 | Espaçamento | Grade | Já está em múltiplos de 4, menos o vão de 2 dp da lista e a borda de 3 dp em Segurança | D1 |
-| Travado e entrada | Todas | Boas: uma ação principal e largura limitada. Só ganham os campos da D3 e o brilho da D4 | — |
+| Travado e entrada | Hierarquia | Cadeado abaixo do título e fora do centro, num círculo; botão apagado sem senha; volante quase invisível. A primeira leitura as deu como boas, e o usuário apontou que diferiam do artefato | D3, D4, D5 |
 
 ## Goals / Non-Goals
 
@@ -34,37 +36,41 @@ Caminhos relativos a `mobile/android/app/src/main/java/app/omapasswd/android/ui/
 
 ## Decisions
 
+> **Revisão de 2026-12-30.** Ao ver a primeira versão, o usuário disse que as telas estavam diferentes do artefato. A regra passou a ser: no visual, vale o artefato; em texto e comportamento, vale o app. D2 a D6 foram corrigidas abaixo, e o usuário aprovou o resultado lado a lado com os mockups.
+
 ### D1. Tokens e teste da grade
 
-`ui/theme/Spacing.kt` e `Shapes` no `MaterialTheme`. Espaços: 4, 8, 12, 16, 24, 32, 48. Cantos: 8 (chips), 12 (ícone de 40), 16 (campos), 24 (cartões), 28 (destaques).
+`ui/theme/Spacing.kt` e `Shapes` no `MaterialTheme`. Espaços: 4, 8, 12, 16, 24, 32, 48. Cantos: 8 (chips), 12 (ícone de 40), 16 (campos), 24 (cartões e campos), 28 (destaques).
 
 Um teste da JVM lê os `.kt` de `ui/` e recusa `dp` escrito à mão que não seja múltiplo de 4, e `fontSize` fora de `theme/`. Exceções: 1 e 2 dp para fios, e linhas com `// fora da grade: <motivo>`. É a mesma regra de `desktop/tests/grid_check.py`. O teste não exige o token em vez do número: trocar todos os literais aumentaria a change sem mudar a tela.
 
 ### D2. Escala de texto
 
-Tamanhos: 12, 14, 16, 20, 24 e 32 sp. `headlineLarge` (32, SemiBold) é o título de todas as telas. `headlineMedium` deixa de ser usado para isso, e nenhum estilo `display` é usado; o número de "Vazadas" usa `headlineLarge`. Um componente `SecretText` aplica `RobotoMono` a senhas à mostra, códigos 2FA, chaves, impressões digitais e código de integridade. O teste da D1 recusa `FontFamily.Monospace`, `FontFamily.Default` e cantos fora da lista acima.
+Tamanhos: 12, 14, 16, 20, 24, 32 e 40 sp. `headlineLarge` (32, Bold) é o título de todas as telas. `displaySmall` (40, Bold) aparece só na chegada, no número de "Vazadas" e no código lido do QR. Um componente `SecretText` aplica `RobotoMono` a senhas (também mascaradas), códigos 2FA, chaves, impressões digitais e código de integridade. O teste da D1 recusa `FontFamily.Monospace`, `FontFamily.Default`, os outros estilos `display` e cantos fora da lista acima.
 
 ### D3. Cartões
 
 Em `ui/components/Layers.kt`:
 
-- `LayerCard`: cor `cardLayer`, canto 24, sombra pequena. A variante `hero`, com canto 28, é usada na conta (Ajustes), na senha gerada e no convite (Compartilhar); só a da senha gerada tem sombra maior.
-- `LayerGroup`: um `LayerCard` com várias linhas separadas por um fio de 1 dp em `outlineVariant`.
-- `LayerRow`: linha com ícone, título, apoio e ação, usada em Ajustes, Segurança, Lixeira, aparelhos e membros. `ListItem` fica com `containerColor` transparente dentro dela.
+- `LayerCard`: cor `cardLayer`, canto 24, sombra de 4 dp. A variante `hero`, com canto 28, é usada na conta (Ajustes), na senha gerada e no convite (Compartilhar). A sombra maior, de 8, fica na senha gerada, nos campos principais do item e em "Vazadas".
+- `LayerGroup`: um `LayerCard` com várias linhas separadas por um fio de 1 dp; no item, o fio começa a 16 dp da borda.
+- `LayerRow`: linha com ícone, título, apoio e ação, usada em Ajustes, Segurança, Lixeira, aparelhos e membros.
+- `Segments`: escolha entre poucas opções (senha ou frase, permissão, segurança do Wi-Fi), no lugar dos chips.
 
 A lista do cofre continua `LazyColumn`, com cantos por posição, e sem sombra: a sombra de cada linha cairia sobre a vizinha. O vão de 2 dp vira 1 dp. A separação vem do tom: no claro, o fundo já é desenhado entre `surfaceContainerHigh` e branco, e o cartão é branco.
 
-`TextInput` e `PasswordInput` passam de `OutlinedTextField` para `TextField` preenchido, com `surfaceContainerHighest`, canto 16 e sem linha embaixo. O foco é mostrado por uma borda de 2 dp em `primary`, e o erro por uma em `error`. Os demais `OutlinedTextField` das telas seguem o mesmo estilo.
+`TextInput` e `PasswordInput` passam de `OutlinedTextField` para `TextField` preenchido, com `surfaceContainerHighest`, canto 24, rótulo acima do campo e sem linha embaixo. O foco é mostrado por uma borda de 2 dp em `primary`, e o erro por uma em `error`. Gerar senha é um ícone dentro do campo.
 
 Alternativa descartada: blur com a biblioteca Haze. Ela traria uma dependência e custo de GPU, e o mockup do Android usa superfícies opacas.
 
 ### D4. Fundo e luz
 
-- **Enquadramento:** a imagem (1920×1200, volante no centro) é ampliada 1,6 vez além do recorte que cobre a tela, com o volante em 76% da largura e 27% da altura. O deslocamento é limitado para a imagem sempre cobrir a tela. A conta é uma função pura, testada em retrato, paisagem, tablet e janela estreita.
-- **Força por tela:** entrada e travado 1,0; item, Gerador e Segurança 0,7; lista, Ajustes, edição e demais 0,4. O valor de cada tela está em `telas.md`. A rota atual do `MainScaffold` decide, e o valor sobe ao `AppRoot`. O item não tem rota própria: vale 0,7 quando ele está sozinho na tela, e 0,4 com a lista ao lado. O fundo ocupa a janela e ignora o teclado, então não se move quando ele abre. A troca usa `animateFloatAsState`, que o Compose já torna imediata com as animações do sistema desligadas.
-- **Luz:** a do alto à esquerda, que já existe, e uma segunda, fraca, embaixo à direita: `primary` a 10% no claro e preto a 44% no escuro, como no mockup.
+- **Enquadramento:** a imagem do Android é própria (1600×1600, porta inteira, gerada por `desktop/tools/backdrop/render.sh android`). Cada tela tem um `Relief`: força, posição do volante, ampliação e a faixa em que o desenho perde força para descansar atrás do conteúdo. O deslocamento é limitado para a imagem sempre cobrir a tela. A conta é uma função pura, testada em retrato, paisagem, tablet e janela estreita.
+- **Por tela:** `ENTRY` 0,70; `LOCKED` 0,88, com o volante no centro, atrás do selo; `FOCUS` 0,72 (item sozinho, Gerador e Segurança); `REST` 0,44 (as demais); `WIDE` 0,80 (lista com o detalhe ao lado). A rota atual do `MainScaffold` decide, e o valor sobe ao `AppRoot`. O fundo ocupa a janela e ignora o teclado. A troca usa `animateFloatAsState`, que o Compose já torna imediata com as animações do sistema desligadas.
+- **Custo:** o fundo é desenhado numa camada própria (`CompositingStrategy.Offscreen`). Sem ela, rolar 500 logins levou o percentil 95 do quadro de 73 para 128 ms no emulador; com ela, 85.
+- **Luz:** a do alto à esquerda e uma segunda, fraca, embaixo à direita: `primary` a 10% no claro e preto a 44% no escuro.
 - **Brilho:** só o botão principal das telas de entrada e de cofre travado projeta sombra na cor `primary`.
-- **Contraste:** a imagem é cinza e vira uma cor entre `low` e `high`. A força mistura essa cor com `background`, e as duas luzes vêm por cima. O teste chama a mesma função de cor que desenha o fundo, com as duas pontas, as três forças (0,4, 0,7 e 1,0) e cada luz em zero e no máximo, e usa o pior resultado. Um teste percorre uma tabela de pares e calcula o contraste de cada um:
+- **Contraste:** a imagem é cinza e vira uma cor entre `low` e `high`. O teste usa a mesma função de cor que desenha o fundo e percorre a tela ponto a ponto (imagem enquadrada, máscara e as duas luzes), em retrato, paisagem e tablet, e usa o pior ponto. No escuro, `high` ficou em 44% de `primary`, contra 48% medidos no artefato, para o texto passar de 4,5:1. Um teste percorre uma tabela de pares e calcula o contraste de cada um:
   - sobre a imagem, nos piores pontos: `onSurface`, `onSurfaceVariant`, `primary`, `error`;
   - sobre `cardLayer`, o painel do tablet e os cartões dentro dele: os mesmos quatro;
   - campos: `onSurface` e `onSurfaceVariant` sobre `surfaceContainerHighest`;
@@ -77,22 +83,25 @@ Alternativa descartada: blur com a biblioteca Haze. Ela traria uma dependência 
 
 | Tela | Primário | O que muda |
 |---|---|---|
-| Cofre | "Novo item" | Botão em `primary`; a busca passa para `cardLayer` |
-| Item | Título e campos | Ícone de 64 dp; aviso de senha fraca ou repetida depois dos campos continua onde está, no alto |
-| Segurança | Vazadas | Cartão de largura toda, com 112 dp de altura mínima; os outros em pares |
+| Cofre | "Novo item" | Botão em `primary`; a busca passa para `cardLayer`. No tablet, a lista fica solta sobre o fundo, e o botão vai para a barra lateral |
+| Item | Título e campos | Ícone de 64 dp; usuário, senha e 2FA na mesma peça, com o tempo do código num anel; avisos depois dos campos |
+| Segurança | Vazadas | Cartão de largura toda, com 112 dp de altura mínima; "Reutilizadas", "Fracas" e "Sem 2FA" em três colunas (duas se não couberem ou com fonte grande), e "Ignorados" numa linha |
 | Gerador | A senha gerada | Cartão com sombra maior; "Copiar" é o único botão preenchido; tamanho e opções num grupo |
-| Ajustes | Conta | Grupos em cartões; "Sair" continua em contorno |
+| Ajustes | Conta | Grupos em cartões; sincronizar é um ícone na conta; "Sair" preenchido em `errorContainer` |
 | Edição | "Salvar" | Título grande abaixo da barra, em até duas linhas |
+| Travado | "Destravar" | Selo sobre o volante; o botão fica aceso e, sem senha, leva ao campo |
 
-Onde o mockup muda comportamento ou texto, vale o app: o cadeado no cofre em vez do avatar, "Segurança" em vez de "Watchtower", anexos no detalhe, o cartão "Ignorados" e o botão "Novo item" sobre a lista no tablet.
+No celular, a barra de abas só aparece nas quatro telas principais: item, edição, compartilhar e as telas abertas por Ajustes ocupam a janela toda, como no artefato.
 
-O cartão escolhido em Segurança tem borda de 2 dp e continua anunciado como selecionado. A borda usa a cor de texto do próprio cartão, que contrasta com o fundo dele.
+Onde o mockup muda comportamento ou texto, vale o app: o cadeado no lugar do avatar, "Segurança" em vez de "Watchtower", anexos no detalhe, "Ignorados", o tempo de inatividade, o campo do segredo 2FA e o painel da digital, que é do Android e esconde o formulário enquanto está aberto.
+
+O cartão escolhido em Segurança tem borda de 2 dp e é anunciado como selecionado.
 
 ### D6. Telas largas e fonte grande
 
 - `Modifier.readingWidth()` limita a 640 dp e centraliza, em qualquer janela, nas telas de `telas.md`, menos a lista do cofre e a folha "Novo item", que tem a largura do Material. A câmera do QR entra no limite. Os passos de entrada e os avisos de tela cheia ficam em 560.
 - A lista e o detalhe continuam lado a lado a partir da largura que o `ListDetailPaneScaffold` já usa (840 dp), e a barra lateral aparece quando o `NavigationSuiteScaffold` decide. Janela dividida e dobrável seguem a largura da janela. O giro no meio de uma edição já preserva o texto (o estado está no `EditViewModel`), e não muda.
-- Com lista e detalhe lado a lado, o detalhe fica numa superfície `surfaceContainer` com canto 28 e margem de 16 dp. Os cartões dentro dela mudam para um tom acima, para não sumirem no escuro.
+- Com lista e detalhe lado a lado, o detalhe fica numa superfície `surfaceContainer` com canto 28 e margem de 24 dp, ou mais onde as barras do sistema e o teclado pedem. Os cartões dentro dela mudam para um tom acima, para não sumirem no escuro.
 - Os nomes das abas ficam numa linha só, e a escala da fonte deles é limitada a 1,3. É o que o Android faz nas próprias barras: o ícone e o leitor de tela continuam identificando a aba. Alternativa descartada: esconder os nomes, porque o ícone do Gerador não é óbvio.
 
 ### D7. Ícones por contexto

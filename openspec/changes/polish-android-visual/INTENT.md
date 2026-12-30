@@ -15,6 +15,12 @@ Feito pela skill `mobile-visual:polish` (grade e fontes, hierarquia, imagem de p
 - Direção: "Cofre em camadas", com a nota "tem o artefato linkado no projeto com as telas".
 - Ícones por contexto, como no app gpui: "Sim, nesta change".
 
+Em 2026-12-30, ao ver a primeira versão:
+
+> as telas estao diferentez do artefato
+
+No visual, passa a valer o artefato, inclusive a barra de abas escondida nas telas internas do celular. Depois de comparar as telas lado a lado, o usuário respondeu "ok" e "perfeito".
+
 ## Problema
 
 A branch `feat/visual-em-camadas` tem uma primeira versão desse visual, escrita sem compilar. Ela deixou telas pela metade: em Ajustes, faixas lisas tapam o fundo; em Segurança e no Gerador, o conteúdo fica solto sobre a imagem; e o volante do cofre cai atrás da lista. Além disso, todos os logins têm o mesmo ícone de chave, e fica difícil achar um item de relance.

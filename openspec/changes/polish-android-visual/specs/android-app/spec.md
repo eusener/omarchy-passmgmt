@@ -11,7 +11,7 @@ O app MUST mostrar a porta de cofre atrás de todas as telas próprias, inclusiv
 
 #### Scenario: Cofre travado
 - **WHEN** o usuário abre o app com o cofre travado
-- **THEN** a porta de cofre ocupa a tela inteira, com o volante no alto à direita
+- **THEN** a porta de cofre ocupa a tela inteira, com o volante atrás do cadeado
 
 #### Scenario: Lista do cofre
 - **WHEN** o usuário destrava o cofre e vê a lista
@@ -60,7 +60,7 @@ Cada tela MUST ter no máximo um botão preenchido com a cor principal; com list
 
 #### Scenario: Busca por vazamentos desligada
 - **WHEN** a busca por vazamentos está desligada
-- **THEN** o cartão "Vazadas" não aparece, e os outros ficam em pares do mesmo tamanho
+- **THEN** o cartão "Vazadas" não aparece, e os outros continuam com o mesmo tamanho entre si
 
 #### Scenario: Senha gerada
 - **WHEN** o usuário abre o Gerador
@@ -73,6 +73,28 @@ Cada tela MUST ter no máximo um botão preenchido com a cor principal; com list
 #### Scenario: Novo item
 - **WHEN** o usuário vê a lista de um cofre em que pode escrever
 - **THEN** "Novo item" é o único botão preenchido com a cor principal
+
+### Requirement: Telas internas sem as abas
+No celular, a barra de abas MUST aparecer só nas quatro telas principais. As telas abertas a partir delas MUST ocupar a janela toda, com o botão de voltar. Onde há barra lateral, ela MUST continuar visível.
+
+#### Scenario: Item no celular
+- **WHEN** o usuário abre um item no celular
+- **THEN** a barra de abas some, e voltar a traz de novo
+
+#### Scenario: Item criado
+- **WHEN** o usuário salva um item novo e toca em voltar
+- **THEN** o app mostra a lista do cofre com as abas
+
+#### Scenario: Aviso que leva a Segurança
+- **WHEN** o usuário toca no aviso de senha repetida de um item
+- **THEN** a aba Segurança abre com a barra de abas visível
+
+### Requirement: Teclado só quando pedido
+Voltar para a aba do cofre MUST NOT dar foco à busca nem abrir o teclado.
+
+#### Scenario: Troca de aba
+- **WHEN** o usuário vai de Ajustes para o Cofre
+- **THEN** a lista aparece com o teclado fechado
 
 ### Requirement: Largura de leitura em telas largas
 Em qualquer tela, formulários, opções, textos e o detalhe do item MUST ter no máximo 640 dp de largura. O detalhe ao lado da lista MUST ficar num painel próprio, distinto do fundo.
