@@ -7,8 +7,8 @@ Tudo na branch `feat/visual-em-camadas`. Os comandos do Gradle rodam em `mobile/
 ## 1. Base que compila
 
 - [x] 1.1 Instalar o SDK do Android em `~/Android/Sdk` (D8) e o `cargo-ndk` 4.1.2, sem mudar arquivos do projeto. Verificar: `./gradlew :app:assembleDebug` na `main` termina sem erro, num worktree temporário, e o emulador API 34 liga e aparece em `adb devices`.
-- [ ] 1.2 Compilar a branch como está e corrigir o que o commit `aa87027` tiver de errado. Verificar: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passa.
-  Situação em 2026-12-30: tudo passa, menos o `lintDebug` nesta máquina. Ele acusa só "MainActivity must extend android.app.Activity", o mesmo erro da `main` aqui, que passa no GitHub. Fecha quando o workflow `android` rodar na branch.
+- [x] 1.2 Compilar a branch como está e corrigir o que o commit `aa87027` tiver de errado. Verificar: `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passa.
+  Situação em 2026-12-30: tudo passa. O `lintDebug` foi conferido no GitHub (PR #7), porque nesta máquina ele acusa um erro na `MainActivity` que também aparece na `main`.
 - [x] 1.3 Gravar as capturas de "antes" fora do repositório e conferir nelas a tabela do diagnóstico. Verificar: cada linha da tabela é confirmada ou corrigida em `design.md`.
 
 ## 2. Tokens, escala e fontes
@@ -46,8 +46,8 @@ Tudo na branch `feat/visual-em-camadas`. Os comandos do Gradle rodam em `mobile/
 ## 7. Verificação final
 
 - [x] 7.1 Dar contextos variados ao cofre das capturas, regravar todas e olhar uma por uma. Verificar: toda captura de `telas.md` existe, `verifyRoborazziDebug` passa, e as notas de `docs/mockups.md` trazem as diferenças da D5.
-- [ ] 7.2 Rodar `cargo fmt --all --check`, `cargo test --workspace`, `./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug` e `tools/connected-test.sh` no emulador, com o servidor de teste. Verificar: tudo passa.
-  Situação em 2026-12-30: tudo passa, menos o `lintDebug` nesta máquina. Ele acusa só "MainActivity must extend android.app.Activity", o mesmo erro da `main` aqui, que passa no GitHub. Fecha quando o workflow `android` rodar na branch.
+- [x] 7.2 Rodar `cargo fmt --all --check`, `cargo test --workspace`, `./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug` e `tools/connected-test.sh` no emulador, com o servidor de teste. Verificar: tudo passa.
+  Situação em 2026-12-30: tudo passa. O `lintDebug` foi conferido no GitHub (PR #7), porque nesta máquina ele acusa um erro na `MainActivity` que também aparece na `main`.
 - [x] 7.3 Percorrer o app no emulador com dados de teste, em celular e tablet, claro e escuro. Verificar: a imagem aparece sob a barra de status e a de gestos, o conteúdo fica fora delas, e os ícones da barra de status são legíveis; trocar o papel de parede muda as cores do fundo; e, rolando 500 logins criados por um teste instrumentado com o cliente falso, o percentil 95 do tempo de quadro em `dumpsys gfxinfo` passa no máximo 20% do medido na `main`, no mesmo emulador.
   Medido em 2026-12-30 (mediana de 6 rodadas): 85 ms contra 73 na `main`, 16% a mais. O teste é o `ScrollFramesTest`.
 - [ ] 7.4 **(usuário, com o agente)** Comparar as capturas com o mockup em `docs/mockups.md`. Verificar: toda linha tem "confere" ou a diferença aceita.
