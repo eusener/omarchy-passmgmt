@@ -26,7 +26,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 40
             width: Math.min(root.width - 64, 640)
-            spacing: 14
+            spacing: 16
 
             Text { text: root.kit.compromised === true ? qsTr("Your new Emergency Kit") : qsTr("Your Emergency Kit"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
             // Depois do fluxo de conta comprometida: o que mudou e o que falta.
@@ -41,7 +41,7 @@ Rectangle {
                     id: notes
                     anchors.fill: parent
                     anchors.margins: 12
-                    spacing: 6
+                    spacing: 8
                     Label {
                         text: qsTr("Your keys were changed. The old Emergency Kit no longer signs in; keep it only while you still need automatic backups made before today, which open with it.")
                         wrapMode: Text.Wrap
@@ -89,11 +89,11 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.bottomMargin: 8
                             spacing: 2
-                            Label { text: modelData[0]; opacity: 0.6; font.pixelSize: 12 }
+                            Label { text: modelData[0]; opacity: 0.6; font.pixelSize: Style.size.small }
                             Label {
                                 text: modelData[1] || ""
                                 font.family: modelData[2] ? "monospace" : Qt.application.font.family
-                                font.pixelSize: modelData[2] ? 15 : 14
+                                font.pixelSize: modelData[2] ? Style.size.strong : Style.size.body
                                 wrapMode: Text.WrapAnywhere
                                 Layout.fillWidth: true
                             }
@@ -108,7 +108,7 @@ Rectangle {
                     radius: Style.radius.row
                     Image {
                         anchors.fill: parent
-                        anchors.margins: 6
+                        anchors.margins: 8
                         source: root.kit.qr_svg ? "data:image/svg+xml;utf8," + encodeURIComponent(root.kit.qr_svg) : ""
                         sourceSize: Qt.size(400, 400)
                         smooth: false

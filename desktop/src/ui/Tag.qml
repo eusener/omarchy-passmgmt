@@ -6,8 +6,8 @@ import "."
 Rectangle {
     property alias text: label.text
     property bool danger: false
-    implicitWidth: label.implicitWidth + 20
-    implicitHeight: label.implicitHeight + 6
+    implicitWidth: label.implicitWidth + 16
+    implicitHeight: label.implicitHeight + 8
     radius: height / 2
     color: danger ? Style.withAlpha(Style.danger, 0.16) : Style.accB
     border.width: 1

@@ -61,7 +61,7 @@ Item {
         spacing: 12
         Label {
             objectName: "promptTitle"
-            font.pixelSize: 18
+            font.pixelSize: Style.size.heading
             font.weight: Font.DemiBold
             wrapMode: Text.Wrap
             Layout.fillWidth: true

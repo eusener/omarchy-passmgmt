@@ -96,7 +96,7 @@ Flickable {
         x: 32
         y: 24
         width: Math.min(root.width - 64, 760)
-        spacing: 10
+        spacing: 8
 
         Text { text: qsTr("Wi-Fi"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
         Label {
@@ -125,14 +125,14 @@ Flickable {
             objectName: "wifiMessage"
             visible: root.message !== ""
             Layout.fillWidth: true
-            implicitHeight: messageLabel.implicitHeight + 20
+            implicitHeight: messageLabel.implicitHeight + 16
             radius: Style.radius.row
             color: root.messageIsError ? Style.withAlpha(Style.danger, 0.14) : Style.withAlpha(Style.ok, 0.14)
             border.color: root.messageIsError ? Style.danger : Style.ok
             Label {
                 id: messageLabel
                 anchors.fill: parent
-                anchors.margins: 10
+                anchors.margins: 8
                 text: root.message
                 wrapMode: Text.Wrap
             }
@@ -205,7 +205,7 @@ Flickable {
                         text: root.reasonText(sysRow.modelData.unavailable_reason)
                         wrapMode: Text.Wrap
                         color: Style.warn
-                        font.pixelSize: 12
+                        font.pixelSize: Style.size.small
                         Layout.fillWidth: true
                         Layout.leftMargin: 48
                     }

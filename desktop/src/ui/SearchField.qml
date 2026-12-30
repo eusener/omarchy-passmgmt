@@ -3,19 +3,19 @@ import QtQuick.Templates as T
 import "."
 
 // Campo de busca: ícone à esquerda, atalho à direita. `large` é a busca do
-// acesso rápido (64 px, texto 22 fino, sem caixa).
+// acesso rápido (64 px, texto 24 fino, sem caixa).
 T.TextField {
     id: control
     property string shortcut: ""
     property bool large: false
 
     implicitWidth: 240
-    implicitHeight: large ? 64 : 42
-    leftPadding: large ? 22 + 22 + 14 : 12 + 17 + 10
-    rightPadding: (large ? 22 : 12) + (hint.visible ? hint.width + 10 : 0)
+    implicitHeight: large ? 64 : 40
+    leftPadding: large ? 24 + 24 + 16 : 12 + 16 + 8
+    rightPadding: (large ? 24 : 12) + (hint.visible ? hint.width + 8 : 0)
     verticalAlignment: TextInput.AlignVCenter
     font.family: Style.sans
-    font.pixelSize: large ? Style.size.large : Style.size.strong
+    font.pixelSize: large ? Style.size.large : Style.size.row
     font.weight: Font.Light
     color: Style.text
     selectionColor: Style.accent
@@ -45,10 +45,10 @@ T.TextField {
         }
         Icon {
             name: "search"
-            size: control.large ? 22 : 17
+            size: control.large ? 24 : 16
             color: Style.muted
             anchors.verticalCenter: parent.verticalCenter
-            x: control.mirrored ? parent.width - width - (control.large ? 22 : 12) : (control.large ? 22 : 12)
+            x: control.mirrored ? parent.width - width - (control.large ? 24 : 12) : (control.large ? 24 : 12)
         }
         Text {
             x: control.leftPadding
@@ -66,7 +66,7 @@ T.TextField {
             visible: control.shortcut !== ""
             text: control.shortcut
             anchors.verticalCenter: parent.verticalCenter
-            x: control.mirrored ? (control.large ? 22 : 12) : parent.width - width - (control.large ? 22 : 12)
+            x: control.mirrored ? (control.large ? 24 : 12) : parent.width - width - (control.large ? 24 : 12)
         }
     }
 }

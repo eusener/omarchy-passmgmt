@@ -21,10 +21,10 @@ T.ItemDelegate {
     property string sharedTip: ""
     property bool focused: ListView.view ? ListView.view.activeFocus && current : false
 
-    implicitHeight: 50
+    implicitHeight: 56
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: 8
+    rightPadding: 8
     topPadding: 8
     bottomPadding: 8
     spacing: 12
@@ -45,11 +45,11 @@ T.ItemDelegate {
             spacing: 2
             Layout.fillWidth: true
             RowLayout {
-                spacing: 6
+                spacing: 8
                 Layout.fillWidth: true
                 Text {
                     text: control.title
-                    font.pixelSize: Style.size.strong
+                    font.pixelSize: Style.size.row
                     font.weight: Font.Medium
                     color: Style.text
                     elide: Text.ElideRight
@@ -91,7 +91,7 @@ T.ItemDelegate {
         }
         StatusDot {
             visible: control.warn
-            size: 7
+            size: 8
             color: Style.warn
         }
         Kbd {

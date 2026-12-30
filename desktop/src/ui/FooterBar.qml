@@ -6,7 +6,7 @@ import "."
 Rectangle {
     default property alias content: row.data
     property int horizontalPadding: 20
-    implicitHeight: row.implicitHeight + 20
+    implicitHeight: row.implicitHeight + 16
     color: Style.glass ? Style.shade(0.14) : Style.withAlpha(Style.side, 0.6)
 
     Rectangle {
@@ -20,8 +20,8 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: parent.horizontalPadding
         anchors.rightMargin: parent.horizontalPadding
-        anchors.topMargin: 10
-        anchors.bottomMargin: 10
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
         spacing: 16
     }
 }

@@ -17,7 +17,7 @@ T.DialogButtonBox {
     }
     contentItem: ListView {
         implicitWidth: contentWidth
-        implicitHeight: 34
+        implicitHeight: 32
         model: control.contentModel
         spacing: control.spacing
         orientation: ListView.Horizontal

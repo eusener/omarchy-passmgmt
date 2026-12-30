@@ -12,7 +12,7 @@ Item {
         spacing: 12
         Label {
             text: qsTr("The omapasswd service is not running")
-            font.pixelSize: 22
+            font.pixelSize: Style.size.large
             Layout.fillWidth: true
             wrapMode: Text.Wrap
         }

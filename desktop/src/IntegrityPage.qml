@@ -25,7 +25,7 @@ Flickable {
         x: 32
         y: 24
         width: Math.min(root.width - 64, 720)
-        spacing: 10
+        spacing: 8
 
         Text { text: qsTr("Integrity"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
         Label {
@@ -79,7 +79,7 @@ Flickable {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: root.vaultName(v.vault_id); font.bold: true; Layout.fillWidth: true }
-                                Label { text: v.code; font.family: Style.mono; font.pixelSize: 18; color: Style.accent }
+                                Label { text: v.code; font.family: Style.mono; font.pixelSize: Style.size.heading; color: Style.accent }
                             }
                             Label {
                                 visible: !!v.fork
@@ -102,7 +102,7 @@ Flickable {
                                 text: qsTr("The two versions signed by the server, which don't extend each other. Select and copy them to send to whoever runs your server.")
                                 wrapMode: Text.Wrap
                                 opacity: 0.8
-                                font.pixelSize: 12
+                                font.pixelSize: Style.size.small
                                 Layout.fillWidth: true
                             }
                             GTextArea {
@@ -113,7 +113,7 @@ Flickable {
                                 selectByMouse: true
                                 wrapMode: TextEdit.WrapAnywhere
                                 font.family: Style.mono
-                                font.pixelSize: 11
+                                font.pixelSize: Style.size.small
                                 Layout.fillWidth: true
                             }
                             Label {
@@ -125,13 +125,13 @@ Flickable {
                                 text: v.last_compared ? qsTr("Last compared %1").arg(new Date(v.last_compared).toLocaleString(Qt.locale(), Locale.ShortFormat))
                                                       : qsTr("Never compared with another device")
                                 opacity: 0.6
-                                font.pixelSize: 12
+                                font.pixelSize: Style.size.small
                             }
                             Label {
                                 visible: v.needs_comparison === true
                                 text: qsTr("Compare this code with one of your other devices.")
                                 color: Style.warn
-                                font.pixelSize: 12
+                                font.pixelSize: Style.size.small
                             }
                         }
                     }

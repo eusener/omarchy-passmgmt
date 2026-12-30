@@ -133,6 +133,9 @@
         <file alias="ui/GSwitch.qml">ui/GSwitch.qml</file>
         <file alias="ui/GTextField.qml">ui/GTextField.qml</file>
         <file alias="ui/GToolTip.qml">ui/GToolTip.qml</file>
+        <file alias="images/vault.jpg">images/vault.jpg</file>
+        <file alias="ui/Backdrop.qml">ui/Backdrop.qml</file>
+        <file alias="ui/shaders/backdrop.frag.qsb">ui/shaders/backdrop.frag.qsb</file>
         <file alias="ui/GlassPanel.qml">ui/GlassPanel.qml</file>
         <file alias="ui/Hairline.qml">ui/Hairline.qml</file>
         <file alias="ui/Icon.qml">ui/Icon.qml</file>

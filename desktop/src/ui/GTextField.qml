@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Templates as T
 import "."
 
-// Campo de texto. `deep` é o campo do desbloqueio (44 px, fundo escuro,
+// Campo de texto. `deep` é o campo do desbloqueio (48 px, fundo escuro,
 // contorno no destaque). Com foco, ganha anel de 4 px no tom do destaque.
 T.TextField {
     id: control
@@ -11,12 +11,12 @@ T.TextField {
     property bool invalid: false
 
     implicitWidth: 200
-    implicitHeight: deep ? 44 : 40
-    leftPadding: deep ? 14 : 12
-    rightPadding: deep ? 14 : 12
+    implicitHeight: deep ? 48 : 40
+    leftPadding: deep ? 16 : 12
+    rightPadding: deep ? 16 : 12
     verticalAlignment: TextInput.AlignVCenter
     font.family: mono ? Style.mono : Style.sans
-    font.pixelSize: deep ? 15 : Style.size.strong
+    font.pixelSize: deep ? Style.size.strong : Style.size.body
     font.letterSpacing: echoMode === TextInput.Password ? 1.6 : 0
     color: Style.text
     selectionColor: Style.accent

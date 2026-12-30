@@ -7,7 +7,7 @@ T.TabBar {
     id: control
     implicitWidth: Math.max(implicitBackgroundWidth, contentWidth + leftPadding + rightPadding)
     implicitHeight: 36
-    padding: 3
+    padding: 4
     spacing: 2
     contentItem: ListView {
         model: control.contentModel

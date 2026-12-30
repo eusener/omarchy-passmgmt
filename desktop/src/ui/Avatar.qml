@@ -7,7 +7,7 @@ Item {
     id: root
     property string itemId
     property string title
-    property int size: 34
+    property int size: 40
     property real radius: 10
     property int fontSize: 14
     // Mantida por compatibilidade; o avatar não brilha mais.

@@ -7,7 +7,7 @@ T.Menu {
     id: control
     implicitWidth: Math.max(200, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-    padding: 6
+    padding: 8
     margins: 8
     overlap: 1
     delegate: GMenuItem {}

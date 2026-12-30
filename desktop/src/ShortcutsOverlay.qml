@@ -34,10 +34,10 @@ Rectangle {
             id: column
             anchors.fill: parent
             anchors.margins: 24
-            spacing: 14
+            spacing: 16
             Text {
                 text: qsTr("Keyboard shortcuts")
-                font.pixelSize: 18
+                font.pixelSize: Style.size.heading
                 font.weight: Font.DemiBold
                 color: Style.text
             }

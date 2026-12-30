@@ -1,5 +1,6 @@
 #include "appearance.h"
 
+#include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -11,6 +12,22 @@ QStringList g_families;
 }
 
 namespace Appearance {
+
+static void applyFont() {
+    QFont font(QStringLiteral("Outfit"));
+    font.setPixelSize(14); // Style.size.body
+    font.setHintingPreference(QFont::PreferNoHinting);
+    QGuiApplication::setFont(font);
+}
+
+class FontKeeper : public QObject {
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == qGuiApp && event->type() == QEvent::ApplicationFontChange
+            && QGuiApplication::font().family() != QLatin1String("Outfit"))
+            applyFont();
+        return QObject::eventFilter(watched, event);
+    }
+};
 
 void setup() {
     // As preferências locais do app (Settings do QtCore) ficam em
@@ -31,10 +48,11 @@ void setup() {
         }
     }
 
-    QFont font(QStringLiteral("Outfit"));
-    font.setPixelSize(13);
-    font.setHintingPreference(QFont::PreferNoHinting);
-    QGuiApplication::setFont(font);
+    applyFont();
+    // A fonte do sistema pode chegar depois (pelo portal) e trocar a do app: os
+    // textos criados dali em diante sairiam nela.
+    static FontKeeper keeper;
+    qGuiApp->installEventFilter(&keeper);
 }
 
 QStringList embeddedFamilies() { return g_families; }

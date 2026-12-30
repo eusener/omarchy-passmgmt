@@ -23,7 +23,7 @@ Rectangle {
             if (c.visible) h = Math.max(h, c.implicitHeight)
         return h
     }
-    implicitHeight: Math.max(16, label.implicitHeight, actionHeight) + 20
+    implicitHeight: Math.max(16, label.implicitHeight, actionHeight) + 16
     radius: Style.radius.control
     color: Style.withAlpha(tone, kind === "ok" ? 0.12 : 0.14)
     border.width: kind === "ok" ? 0 : 1
@@ -34,11 +34,11 @@ Rectangle {
     RowLayout {
         id: row
         anchors.fill: parent
-        anchors.leftMargin: 14
-        anchors.rightMargin: 10
-        anchors.topMargin: 10
-        anchors.bottomMargin: 10
-        spacing: 10
+        anchors.leftMargin: 16
+        anchors.rightMargin: 8
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
+        spacing: 8
         Icon {
             name: root.iconName
             color: root.tone
@@ -53,8 +53,11 @@ Rectangle {
         }
         RowLayout {
             id: actionRow
-            spacing: 6
+            spacing: 8
             visible: children.length > 0
+            // Uma ação escondida ainda daria altura à linha e empurraria o texto
+            // para baixo do centro.
+            Layout.maximumHeight: root.actionHeight
         }
     }
 }

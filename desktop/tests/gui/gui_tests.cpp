@@ -19,6 +19,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "appearance.h"
@@ -1667,6 +1669,71 @@ private slots:
         m_backend->selectItem("pessoal-0", "github-6");
         QTest::qWait(100);
         shot(QString(glass ? "glass-" : "opaque-") + "main");
+        noGlass();
+    }
+
+    // O fundo com a porta de cofre, desenhado de verdade em temas claros e
+    // escuros: cada ponto fora do cartão mantém o texto secundário legível.
+    void backdropScenes_data() {
+        QTest::addColumn<QByteArray>("palette");
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("light") << QByteArray(
+            "accent = \"#1e66f5\"\nbackground = \"#eff1f5\"\ndark_background = \"#e3e4e8\"\ndarker_background = \"#d7d8dc\"\n"
+            "lighter_background = \"#f7f8fa\"\nforeground = \"#4c4f69\"\ndark_foreground = \"#9ca0b0\"\nbright_foreground = \"#4c4f69\"\n"
+            "red = \"#d20f39\"\nyellow = \"#df8e1d\"\ngreen = \"#40a02b\"\nblue = \"#1e66f5\"\ncyan = \"#179299\"\n") << false;
+        QTest::newRow("green") << QByteArray(
+            "accent = \"#a7c080\"\nbackground = \"#2d353b\"\ndark_background = \"#272e33\"\ndarker_background = \"#1e2326\"\n"
+            "lighter_background = \"#3d484d\"\nforeground = \"#d3c6aa\"\ndark_foreground = \"#859289\"\nbright_foreground = \"#e6dcc3\"\n") << true;
+    }
+
+    void backdropScenes() {
+        QFETCH(QByteArray, palette);
+        QFETCH(bool, dark);
+        noGlass();
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QFile colors(dir.filePath("theme/colors.toml"));
+        QVERIFY(colors.open(QIODevice::WriteOnly));
+        colors.write((dark ? "mode = \"dark\"\n" : "mode = \"light\"\n") + palette);
+        colors.close();
+        m_themeDir = dir.path();
+        open([](FakeDaemon &d) {
+            d.results["status"] = QJsonObject{{"locked", true}, {"accounts", 1}};
+            d.results["accounts"] = QJsonArray{QJsonObject{{"account_id", "a1"}, {"email", "voce@exemplo.com"},
+                                                           {"server_url", "https://cofre.exemplo.com"}, {"unlocked", false}}};
+        });
+        QCOMPARE(m_theme->dark(), dark);
+        QTRY_VERIFY(find("unlockAccount") && find("unlockAccount")->isVisible());
+        QTRY_VERIFY(find("backdropLight")->isVisible());
+        QTest::qWait(600);
+        const QString name = QTest::currentDataTag();
+        shot("backdrop-unlock-" + name);
+
+        auto channel = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        auto luminance = [&](const QColor &c) {
+            return 0.2126 * channel(c.redF()) + 0.7152 * channel(c.greenF()) + 0.0722 * channel(c.blueF());
+        };
+        // O texto de apoio, na cor que a tela usa.
+        const double text = luminance(find("shortcutHintText")->property("color").value<QColor>());
+        const QImage image = window()->grabWindow();
+        double worst = 21, brightest = 0, darkest = 1;
+        for (int y = 0; y < image.height(); y += 8) {
+            for (int x = 0; x < image.width() / 4; x += 8) {
+                const double bg = luminance(image.pixelColor(x, y));
+                worst = std::min(worst, (std::max(bg, text) + 0.05) / (std::min(bg, text) + 0.05));
+                brightest = std::max(brightest, bg);
+                darkest = std::min(darkest, bg);
+            }
+        }
+        QVERIFY2(worst >= 4.4, qPrintable(QString("contraste %1").arg(worst)));
+        // A imagem aparece: o fundo não é uma cor só.
+        QVERIFY2((brightest + 0.05) / (darkest + 0.05) > 1.15, qPrintable(QString::number(brightest / darkest)));
+
+        open(mockupVault);
+        QTRY_COMPARE(find("itemList")->property("count").toInt(), 128);
+        m_backend->selectItem("pessoal-0", "github-6");
+        QTest::qWait(700);
+        shot("backdrop-main-" + name);
         noGlass();
     }
 

@@ -16,11 +16,11 @@ T.ItemDelegate {
 
     implicitHeight: 32
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: 8
+    rightPadding: 8
     topPadding: 0
     bottomPadding: 0
-    spacing: 10
+    spacing: 8
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     highlighted: active
@@ -36,7 +36,7 @@ T.ItemDelegate {
         }
         StatusDot {
             visible: control.iconName === "" && control.swatch.a > 0
-            size: 14
+            size: 16
             radius: 4
             color: control.swatch
         }
@@ -50,7 +50,7 @@ T.ItemDelegate {
         }
         RowLayout {
             id: trail
-            spacing: 6
+            spacing: 8
             visible: children.length > 0
         }
         Text {
@@ -61,8 +61,8 @@ T.ItemDelegate {
         }
         Rectangle {
             visible: control.badge > 0
-            implicitWidth: Math.max(18, badgeText.implicitWidth + 10)
-            implicitHeight: 18
+            implicitWidth: Math.max(16, badgeText.implicitWidth + 8)
+            implicitHeight: 16
             radius: 9
             color: Style.danger
             Text {

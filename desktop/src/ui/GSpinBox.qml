@@ -12,7 +12,7 @@ T.SpinBox {
     editable: false
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
-    font.pixelSize: Style.size.strong
+    font.pixelSize: Style.size.body
     Accessible.name: value
 
     validator: IntValidator { bottom: Math.min(control.from, control.to); top: Math.max(control.from, control.to) }
@@ -32,18 +32,18 @@ T.SpinBox {
     down.indicator: Rectangle {
         x: control.mirrored ? control.width - width : 0
         height: control.height
-        implicitWidth: 34
+        implicitWidth: 32
         color: control.down.pressed ? Style.veil(0.12) : control.down.hovered ? Style.veil(0.07) : "transparent"
         radius: Style.radius.control
-        Icon { anchors.centerIn: parent; name: "chevron-left"; size: 14; color: Style.muted }
+        Icon { anchors.centerIn: parent; name: "chevron-left"; size: 16; color: Style.muted }
     }
     up.indicator: Rectangle {
         x: control.mirrored ? 0 : control.width - width
         height: control.height
-        implicitWidth: 34
+        implicitWidth: 32
         color: control.up.pressed ? Style.veil(0.12) : control.up.hovered ? Style.veil(0.07) : "transparent"
         radius: Style.radius.control
-        Icon { anchors.centerIn: parent; name: "chevron-right"; size: 14; color: Style.muted }
+        Icon { anchors.centerIn: parent; name: "chevron-right"; size: 16; color: Style.muted }
     }
     background: Rectangle {
         radius: Style.radius.control

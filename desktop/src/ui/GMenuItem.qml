@@ -11,9 +11,9 @@ T.MenuItem {
 
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: 32
-    leftPadding: 10
-    rightPadding: 10
-    spacing: 10
+    leftPadding: 8
+    rightPadding: 8
+    spacing: 8
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
     Accessible.name: text

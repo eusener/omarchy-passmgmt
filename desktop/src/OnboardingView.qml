@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import "ui"
 
@@ -54,15 +55,38 @@ Item {
     Flickable {
         id: pageFlick
         anchors.fill: parent
-        contentHeight: column.implicitHeight + 96
+        contentHeight: column.implicitHeight + 128
         clip: true
         SmoothWheel { flickable: pageFlick }
+
+        // A camada do formulário, a mesma do cartão de desbloqueio.
+        RectangularShadow {
+            anchors.fill: sheet
+            radius: sheet.radius
+            blur: 64
+            offset.y: 24
+            color: Qt.rgba(0, 0, 0, 0.35)
+        }
+        GlassPanel {
+            id: sheet
+            x: column.x - 32
+            y: column.y - 32
+            width: column.width + 64
+            height: column.height + 64
+            radius: Style.radius.dialog
+            topColor: Style.veil(0.10)
+            bottomColor: Style.veil(0.04)
+            lineColor: Style.veil(0.12)
+            highlight: 0.22
+            opaqueColor: Style.dark ? Style.list : Style.raised
+        }
         ColumnLayout {
             id: column
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 48
-            width: Math.min(root.width - 64, 480)
-            spacing: 12
+            // No meio da janela quando cabe; senão, rola a partir do topo.
+            y: Math.max(64, (pageFlick.height - height) / 2)
+            width: Math.min(root.width - 96, 480)
+            spacing: 16
 
             Text { text: qsTr("Welcome to omapasswd"); font.pixelSize: Style.size.page; font.weight: Font.DemiBold; color: Style.text }
 
@@ -158,7 +182,7 @@ Item {
                 text: qsTr("Use at least 10 characters. A passphrase of four or more words is easier to remember.")
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                font.pixelSize: 12
+                font.pixelSize: Style.size.small
                 color: Style.warn
             }
             RowLayout {
@@ -206,7 +230,7 @@ Item {
                     Label {
                         text: root.fingerprint
                         font.family: Style.mono
-                        font.pixelSize: 15
+                        font.pixelSize: Style.size.strong
                         color: Style.accent
                         wrapMode: Text.WrapAnywhere
                         Layout.fillWidth: true

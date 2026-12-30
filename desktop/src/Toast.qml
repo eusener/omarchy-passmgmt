@@ -7,7 +7,7 @@ Item {
     id: toast
     property bool isError: false
     width: Math.min(row.implicitWidth + 32, parent.width - 48)
-    height: row.implicitHeight + 20
+    height: row.implicitHeight + 16
     opacity: 0
     visible: opacity > 0
     Accessible.role: Accessible.AlertMessage
@@ -36,7 +36,7 @@ Item {
         id: row
         anchors.centerIn: parent
         width: parent.width - 32
-        spacing: 10
+        spacing: 8
         Icon {
             name: toast.isError ? "circle-alert" : "circle-check"
             color: toast.isError ? Style.danger : Style.ok

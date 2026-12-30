@@ -186,6 +186,19 @@ ApplicationWindow {
             GradientStop { position: 0; color: Style.withAlpha(Style.tint, windowBg.quickAlpha - 0.08) }
             GradientStop { position: 1; color: Style.withAlpha(Style.tint, Math.min(1, windowBg.quickAlpha + 0.06)) }
         }
+        // A porta de cofre, só na janela: os painéis que descem da barra são
+        // pequenos e abrem mais rápido sem ela. Travado, o volante fica atrás do
+        // cartão; destravado, ele recua para trás do detalhe e quase some.
+        Backdrop {
+            objectName: "backdrop"
+            readonly property bool open: backend.connected && backend.accountCount !== 0 && !backend.locked
+            anchors.fill: parent
+            visible: !win.panel && !win.promptCard && !quickMode
+            animated: theme.animations
+            focusX: open ? 0.76 : 0.5
+            focusY: open ? 0.62 : 0.5
+            relief: open ? 0.5 : 1
+        }
         // Luz de 1 px no topo do vidro; o Hyprland arredonda os cantos e desenha a borda.
         Rectangle {
             visible: Style.glass && !win.panel

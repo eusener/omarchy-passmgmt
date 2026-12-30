@@ -5,10 +5,10 @@ import "."
 T.TabButton {
     id: control
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
-    implicitHeight: 30
-    padding: 6
-    leftPadding: 14
-    rightPadding: 14
+    implicitHeight: 32
+    padding: 8
+    leftPadding: 16
+    rightPadding: 16
     hoverEnabled: true
     Accessible.name: text
     contentItem: Text {

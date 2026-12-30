@@ -42,7 +42,7 @@ FieldRow {
     objectName: "field_" + key
     Layout.alignment: Qt.AlignTop
     visible: shown
-    verticalPadding: 11
+    verticalPadding: 12
 
     MaskedField {
         objectName: "edit_" + field.key
@@ -95,7 +95,7 @@ FieldRow {
         TextEdit {
             objectName: "value_" + field.key
             width: Math.min(implicitWidth, readRow.width)
-            text: field.masked ? "••••••••••••" : field.kind === "choice" || field.kind === "segmented"
+            text: field.masked ? "••••••••" : field.kind === "choice" || field.kind === "segmented"
                 ? ((field.choices.find(c => c[0] === field.value) || [field.value, field.value])[1])
                 : field.shownText
             readOnly: true
