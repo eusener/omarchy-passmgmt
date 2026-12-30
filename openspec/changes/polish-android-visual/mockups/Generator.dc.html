@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Gerador de senhas</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..700&amp;family=Roboto+Mono:wght@500&amp;family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.th-claro{--layer:#ffffff;--line:#d9e3e0;--sh1:0 1px 2px rgba(0,50,45,.10),0 4px 16px rgba(0,50,45,.08);--sh2:0 2px 4px rgba(0,50,45,.12),0 16px 32px rgba(0,50,45,.16);--glow:0 8px 24px rgba(0,106,99,.30);--primary:#006a63;--on-primary:#ffffff;--primary-container:#9df2e8;--on-primary-container:#00504a;--secondary:#4a6360;--on-secondary:#ffffff;--secondary-container:#cce8e4;--on-secondary-container:#324b48;--tertiary:#47617a;--on-tertiary:#ffffff;--tertiary-container:#cee5ff;--on-tertiary-container:#2f4961;--error:#ba1a1a;--on-error:#ffffff;--error-container:#ffdad6;--on-error-container:#93000a;--surface:#f4fbf9;--on-surface:#161d1c;--on-surface-variant:#3f4947;--surface-dim:#d5dbd9;--surface-bright:#f4fbf9;--surface-container-lowest:#ffffff;--surface-container-low:#eff5f3;--surface-container:#e9efed;--surface-container-high:#e3eae7;--surface-container-highest:#dde4e2;--outline:#6f7977;--outline-variant:#bec9c6;--inverse-surface:#2b3231;--inverse-on-surface:#ecf2f0;--inverse-primary:#81d5cc;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#8b5000;--on-warn:#ffffff;--warn-container:#ffdcbe;--on-warn-container:#2d1600;--id-container:#e2dfff;--on-id-container:#140f53;color-scheme:light}
+.th-escuro{--layer:#212a29;--line:#323c3a;--sh1:0 1px 2px rgba(0,0,0,.40),0 4px 16px rgba(0,0,0,.28);--sh2:0 2px 4px rgba(0,0,0,.45),0 16px 32px rgba(0,0,0,.45);--glow:0 8px 24px rgba(129,213,204,.20);--primary:#81d5cc;--on-primary:#003733;--primary-container:#00504a;--on-primary-container:#9df2e8;--secondary:#b1ccc8;--on-secondary:#1c3532;--secondary-container:#324b48;--on-secondary-container:#cce8e4;--tertiary:#afc9e7;--on-tertiary:#17324a;--tertiary-container:#2f4961;--on-tertiary-container:#cee5ff;--error:#ffb4ab;--on-error:#690005;--error-container:#93000a;--on-error-container:#ffdad6;--surface:#0e1514;--on-surface:#dde4e2;--on-surface-variant:#bec9c6;--surface-dim:#0e1514;--surface-bright:#343a39;--surface-container-lowest:#090f0f;--surface-container-low:#161d1c;--surface-container:#1a2120;--surface-container-high:#252b2a;--surface-container-highest:#303635;--outline:#899391;--outline-variant:#3f4947;--inverse-surface:#dde4e2;--inverse-on-surface:#2b3231;--inverse-primary:#006a63;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#ffb871;--on-warn:#4a2800;--warn-container:#6a3c00;--on-warn-container:#ffdcbe;--id-container:#413f80;--on-id-container:#e2dfff;color-scheme:dark}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;width:1em;height:1em;overflow:hidden;flex:none;-webkit-font-feature-settings:'liga';font-feature-settings:'liga';font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}
+.ms-fill{font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 24}
+input::placeholder,textarea::placeholder{color:var(--on-surface-variant)}
+
+a{color:var(--primary);text-decoration:none}a:hover{color:var(--on-primary-container)}
+button,input{font-family:inherit}
+button{cursor:pointer}
+input[type=range]{accent-color:var(--primary)}
+.cofre{background-size:100% 100%}
+.th-claro .cofre{background-image:url(/_blob/c71d736d6566a5b924736f22fa721768)}
+.th-escuro .cofre{background-image:url(/_blob/6744b3a1d80bd8487ced16cd4b16deae)}
+.th-claro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(255,255,255,.88),rgba(255,255,255,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,106,99,.10),rgba(0,106,99,0))}
+.th-escuro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(157,242,232,.16),rgba(157,242,232,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,0,0,.44),rgba(0,0,0,0))}
+</style>
+</helmet>
+<div class="th-{{theme}}" style="width: 390px; height: 844px; position: relative; overflow: hidden; isolation: isolate; background: var(--surface); font-family: 'Roboto Flex', Roboto, Arial, sans-serif; color: var(--on-surface); display: flex; flex-direction: column">
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none">
+    <div class="cofre" style="position: absolute; left: -472px; top: -536px; width: 1536px; height: 1536px; opacity: 0.72; -webkit-mask-image: linear-gradient(#000 44%, rgba(0,0,0,0.45) 70%); mask-image: linear-gradient(#000 44%, rgba(0,0,0,0.45) 70%)"></div>
+    <div class="luz" style="position: absolute; inset: 0"></div>
+  </div>
+  <div style="height: 80px; padding: 8px 16px 0; display: flex; align-items: center"><h1 style="margin: 0; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.6px">Gerador</h1></div>
+
+  <div style="flex: 1; padding: 8px 16px 80px; display: flex; flex-direction: column; gap: 16px">
+    <div role="group" aria-label="Tipo" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px">
+      <button onClick="{{modePw}}" aria-pressed="{{isPw}}" style="height: 48px; border: none; border-radius: {{pwR}}; background: {{pwBg}}; color: {{pwFg}}; font-size: 14px; line-height: 20px; font-weight: 500">Senha</button>
+      <button onClick="{{modePhrase}}" aria-pressed="{{isPhrase}}" style="height: 48px; border: none; border-radius: {{phR}}; background: {{phBg}}; color: {{phFg}}; font-size: 14px; line-height: 20px; font-weight: 500">Frase</button>
+    </div>
+
+    <div style="padding: 24px 24px; border-radius: 28px; background: var(--layer); box-shadow: var(--sh2); color: var(--on-surface); display: flex; flex-direction: column; gap: 16px">
+      <output style="font-family: 'Roboto Mono', monospace; font-size: 24px; line-height: 32px; overflow-wrap: anywhere; min-height: 64px">{{value}}</output>
+      <div style="display: flex; gap: 8px; justify-content: flex-end">
+        <button onClick="{{regen}}" style="height: 40px; padding: 0 16px; border: 1px solid var(--outline-variant); border-radius: 20px; background: transparent; color: var(--on-surface-variant); font-size: 14px; line-height: 20px; font-weight: 500">Gerar outra</button>
+        <button onClick="{{copy}}" style="height: 40px; padding: 0 24px; border: none; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: 14px; line-height: 20px; font-weight: 500">Copiar</button>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 1px; border-radius: 24px; overflow: hidden; background: var(--line); box-shadow: var(--sh1)">
+    <div style="display: flex; flex-direction: column; gap: 4px; padding: 16px 24px 8px; background: var(--layer)">
+      <div style="display: flex; justify-content: space-between; font-size: 16px; line-height: 24px"><label for="len">{{lenLabel}}</label><span style="font-weight: 500">{{len}}</span></div>
+      <input id="len" type="range" min="{{min}}" max="{{max}}" value="{{len}}" onChange="{{onLen}}" style="width: 100%; height: 48px; accent-color: var(--primary)">
+    </div>
+
+    <sc-for list="{{toggles}}" as="t" hint-placeholder-count="3">
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 24px; background: var(--layer)">
+        <span style="font-size: 16px; line-height: 24px">{{t.label}}</span>
+        <button onClick="{{t.flip}}" aria-label="{{t.label}}" aria-pressed="{{t.on}}" style="flex: none; width: 56px; height: 32px; border-radius: 16px; border: 2px solid {{t.border}}; background: {{t.track}}; padding: 0; display: flex; align-items: center; justify-content: {{t.justify}}"><span style="width: 24px; height: 24px; margin: 0 4px; border-radius: 12px; background: {{t.thumb}}"></span></button>
+      </div>
+    </sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{toast}}" hint-placeholder-val="{{false}}">
+    <div role="status" style="position: absolute; left: 16px; right: 16px; bottom: 80px; min-height: 48px; padding: 12px 16px; box-sizing: border-box; border-radius: 4px; background: var(--inverse-surface); color: var(--inverse-on-surface); font-size: 14px; line-height: 20px; display: flex; align-items: center">{{toast}}</div>
+  </sc-if>
+
+  <nav aria-label="Principal" style="position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: var(--surface-container); box-shadow: var(--sh2); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
+    <a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">lock</span></span>Cofre</a>
+    <a href="Generator.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--secondary); font-size: 12px; line-height: 16px; font-weight: 600"><span style="width: 56px; height: 32px; border-radius: 16px; background: var(--secondary-container); color: var(--on-secondary-container); display: flex; align-items: center; justify-content: center"><span class="ms ms-fill" aria-hidden="true" style="font-size: 24px">password</span></span>Gerador</a>
+    <a href="Watchtower.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">shield</span></span>Segurança</a>
+    <a href="Settings.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">settings</span></span>Ajustes</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["claro","escuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'pw', len: 20, words: 5, upper: true, digits: true, symbols: true, seed: 1, toast: '' };
+  }
+  make() {
+    const s = this.state;
+    if (s.mode === 'phrase') {
+      const w = ['cacto', 'farol', 'janela', 'trigo', 'neblina', 'pipoca', 'ponte', 'violino', 'mangue', 'cometa', 'caju', 'tapete'];
+      const out = [];
+      for (let i = 0; i < s.words; i++) out.push(w[(s.seed * 7 + i * 5) % w.length]);
+      return out.join('-') + (s.digits ? '-' + ((s.seed * 37) % 90 + 10) : '');
+    }
+    let set = 'abcdefghijkmnpqrstuvwxyz';
+    if (s.upper) set += 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    if (s.digits) set += '23456789';
+    if (s.symbols) set += '!#%+-=?@';
+    let out = '';
+    let x = s.seed * 9301 + s.len;
+    for (let i = 0; i < s.len; i++) { x = (x * 9301 + 49297) % 233280; out += set[x % set.length]; }
+    return out;
+  }
+  renderVals() {
+    const s = this.state;
+    const phrase = s.mode === 'phrase';
+    const sw = (key, label) => {
+      const on = s[key];
+      return { label, on, flip: () => this.setState({ [key]: !on }), track: on ? 'var(--primary)' : 'var(--surface-container-highest)', border: on ? 'var(--primary)' : 'var(--outline)', thumb: on ? 'var(--on-primary)' : 'var(--outline)', justify: on ? 'flex-end' : 'flex-start' };
+    };
+    return {
+      theme: this.props.theme ?? 'claro',
+      value: this.make(),
+      isPw: !phrase, isPhrase: phrase,
+      pwBg: phrase ? 'var(--layer)' : 'var(--secondary-container)', pwFg: phrase ? 'var(--on-surface-variant)' : 'var(--on-secondary-container)', pwR: phrase ? '24px 8px 8px 24px' : '24px',
+      phBg: phrase ? 'var(--secondary-container)' : 'var(--layer)', phFg: phrase ? 'var(--on-secondary-container)' : 'var(--on-surface-variant)', phR: phrase ? '24px' : '8px 24px 24px 8px',
+      modePw: () => this.setState({ mode: 'pw' }), modePhrase: () => this.setState({ mode: 'phrase' }),
+      lenLabel: phrase ? 'Palavras' : 'Tamanho',
+      len: phrase ? s.words : s.len, min: phrase ? 3 : 8, max: phrase ? 10 : 64,
+      onLen: (e) => this.setState(phrase ? { words: +e.target.value } : { len: +e.target.value }),
+      toggles: phrase ? [sw('digits', 'Número no fim')] : [sw('upper', 'Letras maiúsculas'), sw('digits', 'Números'), sw('symbols', 'Símbolos')],
+      regen: () => this.setState({ seed: s.seed + 1 }),
+      toast: s.toast,
+      copy: () => { clearTimeout(this.t); this.setState({ toast: 'Copiada. Sai da área de transferência em 30 s.' }); this.t = setTimeout(() => this.setState({ toast: '' }), 2800); }
+    };
+  }
+}
+</script>
+</body>
+</html>

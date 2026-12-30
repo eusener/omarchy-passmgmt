@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cofre no tablet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..700&amp;family=Roboto+Mono:wght@500&amp;family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.th-claro{--layer:#ffffff;--line:#d9e3e0;--sh1:0 1px 2px rgba(0,50,45,.10),0 4px 16px rgba(0,50,45,.08);--sh2:0 2px 4px rgba(0,50,45,.12),0 16px 32px rgba(0,50,45,.16);--glow:0 8px 24px rgba(0,106,99,.30);--primary:#006a63;--on-primary:#ffffff;--primary-container:#9df2e8;--on-primary-container:#00504a;--secondary:#4a6360;--on-secondary:#ffffff;--secondary-container:#cce8e4;--on-secondary-container:#324b48;--tertiary:#47617a;--on-tertiary:#ffffff;--tertiary-container:#cee5ff;--on-tertiary-container:#2f4961;--error:#ba1a1a;--on-error:#ffffff;--error-container:#ffdad6;--on-error-container:#93000a;--surface:#f4fbf9;--on-surface:#161d1c;--on-surface-variant:#3f4947;--surface-dim:#d5dbd9;--surface-bright:#f4fbf9;--surface-container-lowest:#ffffff;--surface-container-low:#eff5f3;--surface-container:#e9efed;--surface-container-high:#e3eae7;--surface-container-highest:#dde4e2;--outline:#6f7977;--outline-variant:#bec9c6;--inverse-surface:#2b3231;--inverse-on-surface:#ecf2f0;--inverse-primary:#81d5cc;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#8b5000;--on-warn:#ffffff;--warn-container:#ffdcbe;--on-warn-container:#2d1600;--id-container:#e2dfff;--on-id-container:#140f53;color-scheme:light}
+.th-escuro{--layer:#212a29;--line:#323c3a;--sh1:0 1px 2px rgba(0,0,0,.40),0 4px 16px rgba(0,0,0,.28);--sh2:0 2px 4px rgba(0,0,0,.45),0 16px 32px rgba(0,0,0,.45);--glow:0 8px 24px rgba(129,213,204,.20);--primary:#81d5cc;--on-primary:#003733;--primary-container:#00504a;--on-primary-container:#9df2e8;--secondary:#b1ccc8;--on-secondary:#1c3532;--secondary-container:#324b48;--on-secondary-container:#cce8e4;--tertiary:#afc9e7;--on-tertiary:#17324a;--tertiary-container:#2f4961;--on-tertiary-container:#cee5ff;--error:#ffb4ab;--on-error:#690005;--error-container:#93000a;--on-error-container:#ffdad6;--surface:#0e1514;--on-surface:#dde4e2;--on-surface-variant:#bec9c6;--surface-dim:#0e1514;--surface-bright:#343a39;--surface-container-lowest:#090f0f;--surface-container-low:#161d1c;--surface-container:#1a2120;--surface-container-high:#252b2a;--surface-container-highest:#303635;--outline:#899391;--outline-variant:#3f4947;--inverse-surface:#dde4e2;--inverse-on-surface:#2b3231;--inverse-primary:#006a63;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#ffb871;--on-warn:#4a2800;--warn-container:#6a3c00;--on-warn-container:#ffdcbe;--id-container:#413f80;--on-id-container:#e2dfff;color-scheme:dark}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;width:1em;height:1em;overflow:hidden;flex:none;-webkit-font-feature-settings:'liga';font-feature-settings:'liga';font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}
+.ms-fill{font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 24}
+input::placeholder,textarea::placeholder{color:var(--on-surface-variant)}
+
+a{color:var(--primary);text-decoration:none}a:hover{color:var(--on-primary-container)}
+button,input{font-family:inherit}
+button{cursor:pointer}
+.cofre{background-size:100% 100%}
+.th-claro .cofre{background-image:url(/_blob/c71d736d6566a5b924736f22fa721768)}
+.th-escuro .cofre{background-image:url(/_blob/6744b3a1d80bd8487ced16cd4b16deae)}
+.th-claro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(255,255,255,.88),rgba(255,255,255,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,106,99,.10),rgba(0,106,99,0))}
+.th-escuro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(157,242,232,.16),rgba(157,242,232,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,0,0,.44),rgba(0,0,0,0))}
+</style>
+</helmet>
+<div class="th-{{theme}}" style="width: 1280px; height: 800px; position: relative; overflow: hidden; isolation: isolate; background: var(--surface); font-family: 'Roboto Flex', Roboto, Arial, sans-serif; color: var(--on-surface); display: flex">
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none">
+    <div class="cofre" style="position: absolute; left: -64px; top: -664px; width: 2048px; height: 2048px; opacity: 0.8; -webkit-mask-image: linear-gradient(#000 56%, rgba(0,0,0,0.6) 80%); mask-image: linear-gradient(#000 56%, rgba(0,0,0,0.6) 80%)"></div>
+    <div class="luz" style="position: absolute; inset: 0"></div>
+  </div>
+  <nav aria-label="Principal" style="flex: none; width: 96px; padding: 24px 0; display: flex; flex-direction: column; align-items: center; gap: 16px">
+    <button onClick="{{newItem}}" aria-label="Novo item" style="width: 56px; height: 56px; margin-bottom: 24px; border: none; border-radius: 16px; background: var(--primary); color: var(--on-primary); box-shadow: 0 1px 2px rgba(0,32,29,.18), 0 6px 16px rgba(0,106,99,.22); display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">add</span></button>
+    <a href="Tablet.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--secondary); font-size: 12px; line-height: 16px; font-weight: 600"><span style="width: 56px; height: 32px; border-radius: 16px; background: var(--secondary-container); color: var(--on-secondary-container); display: flex; align-items: center; justify-content: center"><span class="ms ms-fill" aria-hidden="true" style="font-size: 24px">lock</span></span>Cofre</a>
+    <a href="Generator.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">password</span></span>Gerador</a>
+    <a href="Watchtower.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">shield</span></span>Segurança</a>
+    <a href="Settings.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--on-surface-variant); font-size: 12px; line-height: 16px; font-weight: 500"><span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">settings</span></span>Ajustes</a>
+  </nav>
+
+  <section aria-label="Itens" style="flex: none; width: 416px; padding: 24px 12px 24px 0; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 12px"><span style="font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.6px">Pessoal</span><span style="font-size: 12px; line-height: 16px; color: var(--on-surface-variant)">Sincronizado</span></div>
+    <label style="display: flex; align-items: center; gap: 16px; height: 56px; padding: 0 16px; border-radius: 28px; background: var(--layer); box-shadow: var(--sh1); color: var(--on-surface-variant)">
+      <span class="ms" aria-hidden="true" style="font-size: 24px">search</span>
+      <input value="{{q}}" onChange="{{onSearch}}" placeholder="Buscar no cofre" aria-label="Buscar no cofre" style="flex: 1; border: none; background: transparent; font-size: 16px; line-height: 24px; color: var(--on-surface); outline: none; min-width: 0">
+    </label>
+    <div style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+        <button onClick="{{r.pick}}" style="display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 8px 16px; border: none; border-radius: 20px; background: {{r.bg}}; text-align: left">
+          <span style="flex: none; width: 40px; height: 40px; border-radius: 12px; background: {{r.avBg}}; color: {{r.avFg}}; display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 24px; font-weight: 600">{{r.initial}}</span>
+          <span style="min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 16px; line-height: 24px; font-weight: 600; color: var(--on-surface)">{{r.title}}</span><span style="font-size: 14px; line-height: 20px; color: var(--on-surface-variant)">{{r.sub}}</span></span>
+        </button>
+      </sc-for>
+    </div>
+  </section>
+
+  <section aria-label="Detalhe" style="flex: 1; margin: 24px 24px 24px 0; padding: 32px; border-radius: 32px; background: var(--surface-container); box-shadow: var(--sh2); display: flex; flex-direction: column; gap: 24px; overflow-y: auto">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <span style="width: 64px; height: 64px; border-radius: 24px; background: {{sel.avBg}}; color: {{sel.avFg}}; display: flex; align-items: center; justify-content: center; font-size: 24px; line-height: 32px; font-weight: 500">{{sel.initial}}</span>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.6px">{{sel.title}}</span><span style="font-size: 14px; line-height: 20px; color: var(--on-surface-variant)">{{sel.kindName}} · cofre Pessoal</span></div>
+      <a href="Edit.dc.html" style="height: 40px; padding: 0 24px; border: 1px solid var(--outline-variant); border-radius: 20px; color: var(--on-surface-variant); font-size: 14px; line-height: 20px; font-weight: 500; display: flex; align-items: center">Editar</a>
+    </div>
+    <div style="border-radius: 24px; overflow: hidden; display: flex; flex-direction: column; gap: 1px; background: var(--line); box-shadow: var(--sh1)">
+      <sc-for list="{{sel.fields}}" as="f" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; min-height: 64px; padding: 8px 8px 8px 24px; background: var(--layer)">
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 12px; line-height: 16px; color: var(--on-surface-variant)">{{f.label}}</span><span style="font-size: 16px; line-height: 24px; font-family: {{f.font}}">{{f.value}}</span></div>
+          <button onClick="{{f.copy}}" aria-label="Copiar {{f.label}}" style="width: 48px; height: 48px; border: none; border-radius: 24px; background: transparent; color: var(--on-surface-variant); display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">content_copy</span></button>
+        </div>
+      </sc-for>
+    </div>
+    <sc-if value="{{toast}}" hint-placeholder-val="{{false}}">
+      <div role="status" style="align-self: flex-start; padding: 12px 16px; border-radius: 4px; background: var(--inverse-surface); color: var(--inverse-on-surface); font-size: 14px; line-height: 20px">{{toast}}</div>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["claro","escuro"],"default":"claro","section":"Tema"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { q: '', sel: 0, toast: '' };
+  }
+  renderVals() {
+    const s = this.state;
+    const pal = { login: ['var(--secondary-container)', 'var(--on-secondary-container)', 'Login'], card: ['var(--tertiary-container)', 'var(--on-tertiary-container)', 'Cartão'], wifi: ['var(--tertiary-container)', 'var(--on-tertiary-container)', 'Rede Wi-Fi'], note: ['var(--warn-container)', 'var(--on-warn-container)', 'Nota'], ssh: ['var(--surface-container-highest)', 'var(--on-surface)', 'Chave SSH'] };
+    const mono = "'Roboto Mono', monospace";
+    const items = [
+      { kind: 'login', title: 'Banco Exemplo', sub: 'ana.silva', fields: [['Usuário', 'ana.silva', 'inherit'], ['Senha', '••••••••••••••••', mono], ['Código 2FA', '418 093', mono], ['Site', 'banco.exemplo.net', 'inherit']] },
+      { kind: 'login', title: 'E-mail pessoal', sub: 'ana@exemplo.com', fields: [['Usuário', 'ana@exemplo.com', 'inherit'], ['Senha', '••••••••••••', mono]] },
+      { kind: 'card', title: 'Cartão final 4242', sub: 'Visa · vence 08/29', fields: [['Número', '4242 4242 4242 4242', mono], ['Validade', '08/29', mono], ['Código de segurança', '•••', mono]] },
+      { kind: 'wifi', title: 'Wi-Fi Casa', sub: 'WPA2', fields: [['Rede', 'Casa', 'inherit'], ['Senha', '••••••••••••', mono]] },
+      { kind: 'ssh', title: 'Servidor do homelab', sub: 'Ed25519', fields: [['Chave pública', 'ssh-ed25519 AAAAC3Nza…q9', mono]] },
+      { kind: 'note', title: 'Respostas de segurança', sub: 'Nota', fields: [['Texto', 'Nome do primeiro bicho: …', 'inherit']] }
+    ];
+    const q = s.q.trim().toLowerCase();
+    const sel = items[s.sel];
+    const decorate = (it) => ({ ...it, initial: it.title.charAt(0), avBg: pal[it.kind][0], avFg: pal[it.kind][1], kindName: pal[it.kind][2] });
+    const d = decorate(sel);
+    return {
+      theme: this.props.theme ?? 'claro',
+      q: s.q,
+      onSearch: (e) => this.setState({ q: e.target.value }),
+      rows: items.map((it, i) => ({ ...decorate(it), i })).filter((it) => !q || (it.title + ' ' + it.sub).toLowerCase().includes(q))
+        .map((it) => ({ ...it, bg: it.i === s.sel ? 'var(--secondary-container)' : 'transparent', pick: () => this.setState({ sel: it.i, toast: '' }) })),
+      sel: { ...d, fields: d.fields.map(([label, value, font]) => ({ label, value, font, copy: () => { clearTimeout(this.t); this.setState({ toast: label + ' copiado.' }); this.t = setTimeout(() => this.setState({ toast: '' }), 2600); } })) },
+      toast: s.toast,
+      newItem: () => {}
+    };
+  }
+}
+</script>
+</body>
+</html>
