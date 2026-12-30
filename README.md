@@ -159,6 +159,15 @@ Para abrir a busca com `Super + Ctrl + /` (livre nos atalhos padrão do Omarchy,
 o.bind("SUPER + CTRL + SLASH", "omapasswd quick access", "omapasswd quick")
 ```
 
+### App do segundo plano
+
+O ícone na bandeja, o início com a sessão, o acesso rápido e os pedidos são sempre de um app só: o atual ou, se estiver instalado, o app novo em Rust (`desktop-next/`, em desenvolvimento). A escolha fica nas Configurações do app novo, e o padrão é o atual.
+
+- `omapasswd quick` abre o acesso rápido e `omapasswd tray` põe o ícone na bandeja, no app escolhido.
+- Se o app novo não abrir, o atual assume: um pedido que ninguém mostrou em 5 segundos abre nele.
+- `omapasswd-next --use-current` devolve o segundo plano ao app atual sem abrir janela.
+- `OMAPASSWD_GUI=/caminho/do/app` vence a escolha nos comandos do terminal.
+
 ## Terminal
 
 O `omapasswd` fala com o daemon local. Na primeira vez que um terminal pede segredos, um painel desce da barra e pede aprovação, com o app aberto, na bandeja ou fechado. Ela vale para aquela sessão de terminal por 10 minutos sem uso e cai quando o cofre trava. Todo comando aceita `--json`, termina com código 0 em sucesso e 1 em erro, e escreve os erros na saída de erro.

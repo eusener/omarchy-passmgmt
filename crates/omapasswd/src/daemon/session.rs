@@ -245,6 +245,8 @@ impl Daemon {
     pub fn new(data_dir: PathBuf) -> Self {
         let settings = super::settings::Settings::load(&data_dir);
         let events = broadcast::channel(256).0;
+        let prompts = super::prompts::Prompts::new(events.clone());
+        prompts.set_background_app(&settings.background_app);
         Self {
             session: Arc::new(Mutex::new(Session {
                 data_dir,
@@ -269,7 +271,7 @@ impl Daemon {
                 ssh_approvals: Default::default(),
                 retry_after: None,
             })),
-            prompts: super::prompts::Prompts::new(events.clone()),
+            prompts,
             events,
             authorizer: super::quick::Authorizer::Polkit,
             native_hosts: Arc::default(),
@@ -342,6 +344,11 @@ impl Daemon {
         let r = self.call_inner(role, method, p).await;
         if r.is_ok() && super::syncloop::CHANGES.contains(&method) {
             self.sync_kick.notify_one();
+            // As outras janelas mudam já, sem esperar o servidor. Destravar tem
+            // o aviso dele.
+            if !method.starts_with("unlock") {
+                let _ = self.events.send(Event { method: "vaults_changed".into(), params: json!(null) });
+            }
         }
         r
     }
@@ -377,6 +384,8 @@ impl Daemon {
                     // Digital pronta no polkit: a tela oferece "Destravar com a digital".
                     "fingerprint": super::quick::fingerprint_ready(),
                     "quick_unlock_enabled": s.quick_enabled,
+                    // O app do segundo plano, já sabendo se o novo está instalado.
+                    "background_app": crate::background::resolve(&s.settings.background_app),
                     // Relógio desviado do servidor: os códigos 2FA podem falhar.
                     "clock_skew": s.accounts.values().filter_map(|a| a.clock_skew)
                         .filter(|k| omapasswd_core::vault::totp::skew_matters(*k))
@@ -543,6 +552,8 @@ impl Daemon {
                     }
                 }
                 s.settings = new.clone();
+                self.prompts.set_background_app(&new.background_app);
+                let _ = self.events.send(Event { method: "settings_changed".into(), params: json!(null) });
                 Ok(serde_json::to_value(new).expect("serializa"))
             }
             "vault.create"

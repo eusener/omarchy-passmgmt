@@ -160,6 +160,7 @@ void Backend::refreshStatus() {
         m_clockSkew = s.value("clock_skew").toInt();
         m_securityKey = s.value("security_key").toObject().toVariantMap();
         m_quickUnlock = s.value("quick_unlock").toBool();
+        m_ownsBackground = s.value("background_app").toString() != QLatin1String("next");
         m_fingerprint = s.value("fingerprint").toBool();
         m_quickUnlockEnabled = s.value("quick_unlock_enabled").toBool();
         // A GUI aberta depois de uma sync em segundo plano não recebeu o evento.
@@ -253,6 +254,11 @@ void Backend::onNotification(const QString &method, const QJsonValue &params) {
     } else if (method == "watchtower_changed") {
         if (!m_watchtower.isEmpty())
             loadWatchtower();
+    } else if (method == "settings_changed") {
+        // Saving sends the whole set back: an old copy would undo the change.
+        if (!m_settings.isEmpty())
+            loadSettings();
+        refreshStatus();
     } else if (method == "vaults_changed") {
         loadVaults();
         loadItems();
@@ -1050,7 +1056,7 @@ void Backend::setAutostart(bool on) {
             return;
         }
         // Mesmo nome do arquivo do sistema: pela regra do XDG, este o cobre.
-        file.write("[Desktop Entry]\nType=Application\nName=omapasswd\nExec=omapasswd-gui --tray\nHidden=true\n");
+        file.write("[Desktop Entry]\nType=Application\nName=omapasswd\nExec=omapasswd tray\nHidden=true\n");
     }
     emit autostartChanged();
 }

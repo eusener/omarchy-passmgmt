@@ -87,6 +87,9 @@ public:
 
     bool connected() const;
     bool locked() const { return m_locked; }
+    // The tray, the session start and the requests are this app's, not the
+    // new one's. An older daemon has no choice to report.
+    bool ownsBackground() const { return m_ownsBackground; }
     int accountCount() const { return m_accountCount; }
     QVariantList accounts() const { return m_accounts; }
     bool busy() const { return m_busy; }
@@ -407,6 +410,7 @@ private:
     QVariantMap m_pairing;
     QVariantList m_devices;
     QVariantMap m_settings;
+    bool m_ownsBackground = true;
     QVariantList m_integrity;
     QVariantMap m_wifi;
     QVariantMap m_watchtower;

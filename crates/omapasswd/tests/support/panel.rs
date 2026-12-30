@@ -23,8 +23,12 @@ pub struct FakePanel {
 
 impl FakePanel {
     pub fn new(dir: &Path) -> Self {
-        let log = dir.join("panel.log");
-        let script = dir.join("fake-panel");
+        Self::named(dir, "panel")
+    }
+
+    pub fn named(dir: &Path, name: &str) -> Self {
+        let log = dir.join(format!("{name}.log"));
+        let script = dir.join(format!("fake-{name}"));
         std::fs::write(&script, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         Self { log, command: vec![script.display().to_string()] }
@@ -125,12 +129,12 @@ pub fn code(r: Result<Value, ClientError>) -> i64 {
     }
 }
 
-/// O próximo evento, que precisa ser `method`. O aviso de backup, que vem por
-/// conta própria depois de destravar, não conta.
+/// O próximo evento, que precisa ser `method`. Os avisos de backup, que vêm por
+/// conta própria depois de destravar, e os de itens mudados não contam.
 pub async fn event(c: &mut Client, method: &str) -> Value {
     loop {
         let (m, params) = tokio::time::timeout(Duration::from_secs(5), c.next_notification()).await.unwrap().unwrap();
-        if m != "backups_changed" {
+        if m == method || !["backups_changed", "vaults_changed"].contains(&m.as_str()) {
             assert_eq!(m, method);
             return params;
         }

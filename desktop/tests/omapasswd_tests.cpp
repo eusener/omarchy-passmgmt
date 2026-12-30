@@ -24,6 +24,7 @@
 
 #include <QAction>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QMenu>
 #include <QElapsedTimer>
 #include <QThread>
@@ -869,6 +870,91 @@ private slots:
 
         watcher.unregisterService(watcherName);
         QDBusConnection::disconnectFromBus("fake-watcher");
+    }
+
+    void trayBelongsToTheChosenApp() {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected())
+            QSKIP("sem barramento de sessão (bin/test usa dbus-run-session)");
+        const QString watcherName = testName("Watcher"), trayName = testName("Tray");
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "other-app");
+        QVERIFY(other.registerService(watcherName));
+        FakeDaemon d;
+        const QJsonObject current{{"locked", true}, {"background_app", "current"}};
+        const QJsonObject next{{"locked", true}, {"background_app", "next"}};
+        d.results["status"] = current;
+        d.results["settings"] = QJsonObject{{"tray", true}};
+        Backend b(&d);
+        FakeLauncher launcher;
+        {
+            Tray tray(&b, &launcher, bus, watcherName, nullptr, trayName);
+            QSignalSpy replaced(&tray, &Tray::replaced);
+            QVERIFY(tray.iconShown());
+            QVERIFY(bus.interface()->isServiceRegistered(trayName).value());
+
+            // A escolha passa para o app novo: o ícone sai, e o nome fica livre.
+            d.results["status"] = next;
+            d.notify("settings_changed");
+            QVERIFY(!tray.iconShown());
+            QCOMPARE(replaced.count(), 1);
+            QVERIFY(!bus.interface()->isServiceRegistered(trayName).value());
+
+            // Volta com o ícone do outro ainda na barra: espera ele sair.
+            QVERIFY(other.registerService(trayName));
+            d.results["status"] = current;
+            d.notify("settings_changed");
+            QVERIFY(!tray.iconShown());
+            QVERIFY(other.unregisterService(trayName));
+            QTRY_VERIFY(tray.iconShown());
+            QVERIFY(tray.active());
+            QCOMPARE(replaced.count(), 1);
+        }
+        QVERIFY(!bus.interface()->isServiceRegistered(trayName).value());
+
+        // O início com a sessão não fica se o segundo plano é do outro.
+        d.results["status"] = next;
+        b.refreshStatus();
+        b.loadSettings();
+        {
+            Tray tray(&b, &launcher, bus, watcherName, nullptr, trayName);
+            TrayStartup startup(&tray, 100, 100);
+            QSignalSpy finished(&startup, &TrayStartup::finished);
+            startup.start();
+            QTRY_COMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toBool(), false);
+            QVERIFY(!tray.iconShown());
+        }
+        // --fallback: fica, até a escolha voltar e mudar de novo.
+        {
+            Tray tray(&b, &launcher, bus, watcherName, nullptr, trayName);
+            tray.setFallback();
+            QSignalSpy replaced(&tray, &Tray::replaced);
+            b.refreshStatus();
+            QVERIFY(tray.iconShown());
+            d.results["status"] = current;
+            b.refreshStatus();
+            QVERIFY(tray.iconShown());
+            QCOMPARE(replaced.count(), 0);
+            d.results["status"] = next;
+            b.refreshStatus();
+            QVERIFY(!tray.iconShown());
+            QCOMPARE(replaced.count(), 1);
+        }
+        QDBusConnection::disconnectFromBus("other-app");
+    }
+
+    void settingsChangedElsewhereAreReloaded() {
+        FakeDaemon d;
+        d.results["settings"] = QJsonObject{{"auto_lock_minutes", 10}};
+        Backend b(&d);
+        // Ninguém leu as configurações: nada a recarregar.
+        d.notify("settings_changed");
+        QVERIFY(!d.called("settings"));
+        b.loadSettings();
+        d.results["settings"] = QJsonObject{{"auto_lock_minutes", 5}, {"background_app", "next"}};
+        d.notify("settings_changed");
+        QCOMPARE(b.settings().value("auto_lock_minutes").toInt(), 5);
+        QCOMPARE(b.settings().value("background_app").toString(), QString("next"));
     }
 
     void trayStartupStaysOnlyWithTheOptionAndABar() {

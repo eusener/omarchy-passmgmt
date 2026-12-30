@@ -17,12 +17,14 @@
 #include "backend.h"
 
 void ProcessQuickLauncher::startQuick() {
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--quick")});
+    // The command opens whichever app owns the background.
+    if (!QProcess::startDetached(QStringLiteral("omapasswd"), {QStringLiteral("quick")}))
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--quick")});
 }
 
 Tray::Tray(Backend *backend, QuickLauncher *launcher, const QDBusConnection &bus, const QString &watcherService,
-           QObject *parent)
-    : QObject(parent), m_backend(backend), m_launcher(launcher) {
+           QObject *parent, const QString &trayName)
+    : QObject(parent), m_backend(backend), m_launcher(launcher), m_bus(bus), m_trayName(trayName) {
     m_menu = new QMenu();
     auto add = [this](const char *name) {
         auto *a = m_menu->addAction(QString());
@@ -55,6 +57,7 @@ Tray::Tray(Backend *backend, QuickLauncher *launcher, const QDBusConnection &bus
 
     // The state changes in the same turn as the daemon's event: no timer.
     connect(m_backend, &Backend::stateChanged, this, &Tray::updateState);
+    connect(m_backend, &Backend::stateChanged, this, &Tray::followChoice);
     connect(m_backend, &Backend::settingsChanged, this, [this] {
         const QVariantMap s = m_backend->settings();
         if (s.isEmpty())
@@ -82,11 +85,57 @@ Tray::Tray(Backend *backend, QuickLauncher *launcher, const QDBusConnection &bus
     connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] { setAvailable(false); });
     m_available = bus.isConnected() && bus.interface() && bus.interface()->isServiceRegistered(watcherService).value();
 
+    if (m_bus.interface())
+        connect(m_bus.interface(), &QDBusConnectionInterface::serviceRegistered, this, [this](const QString &name) {
+            // The other app let go of the name this one was waiting for.
+            if (name != m_trayName || !m_requested || m_owned)
+                return;
+            const bool wasActive = active();
+            m_owned = true;
+            apply(wasActive);
+        });
+
+    m_chosen = m_backend->ownsBackground();
     updateState();
     apply(false);
 }
 
-Tray::~Tray() { delete m_menu; }
+Tray::~Tray() {
+    m_enabled = false;
+    updateOwnership();
+    delete m_menu;
+}
+
+void Tray::setFallback() {
+    const bool wasActive = active();
+    m_fallback = true;
+    apply(wasActive);
+}
+
+void Tray::followChoice() {
+    const bool wasActive = active(), wasChosen = chosen();
+    m_chosen = m_backend->ownsBackground();
+    // Chosen again: standing in is over, and the next change is obeyed.
+    if (m_chosen && m_backend->statusKnown())
+        m_fallback = false;
+    apply(wasActive);
+    if (wasChosen && !chosen())
+        emit replaced();
+}
+
+void Tray::updateOwnership() {
+    if (wanted() == m_requested || !m_bus.interface())
+        return;
+    m_requested = wanted();
+    if (m_requested) {
+        const auto reply = m_bus.interface()->registerService(m_trayName, QDBusConnectionInterface::QueueService,
+                                                              QDBusConnectionInterface::DontAllowReplacement);
+        m_owned = reply.value() == QDBusConnectionInterface::ServiceRegistered;
+    } else {
+        m_owned = false;
+        m_bus.interface()->unregisterService(m_trayName);
+    }
+}
 
 void Tray::retranslate() {
     m_open->setText(tr("Open omapasswd"));
@@ -128,6 +177,7 @@ void Tray::setColor(const QColor &color) {
 }
 
 void Tray::apply(bool wasActive) {
+    updateOwnership();
     if (active() && !m_shown) {
         m_icon->show();
         m_shown = true;
@@ -194,16 +244,21 @@ void TrayStartup::settingsReady() {
         finish(false);
         return;
     }
-    if (m_tray->available()) {
+    if (!m_tray->chosen()) {
+        qInfo("omapasswd: the other app owns the background; not staying");
+        finish(false);
+        return;
+    }
+    if (m_tray->active()) {
         finish(true);
         return;
     }
-    connect(m_tray, &Tray::availableChanged, this, [this] {
-        if (m_tray->available())
+    connect(m_tray, &Tray::activeChanged, this, [this] {
+        if (m_tray->active())
             finish(true);
     });
     QTimer::singleShot(m_watcherWaitMs, this, [this] {
-        if (!m_tray->available()) {
+        if (!m_tray->active()) {
             qInfo("omapasswd: no tray in this session; not staying in the background");
             finish(false);
         }

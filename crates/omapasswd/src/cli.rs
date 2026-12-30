@@ -11,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 use omapasswd_proto::ipc::{Role, codes};
 use serde_json::{Value, json};
 
+use crate::background;
 use crate::client::{Client, ClientError};
 use crate::paths;
 
@@ -127,6 +128,8 @@ pub enum Command {
     Open,
     /// Abre a busca flutuante (para um atalho global do Hyprland).
     Quick,
+    /// Deixa o app na bandeja da barra (início com a sessão).
+    Tray,
 }
 
 #[derive(Subcommand)]
@@ -692,8 +695,11 @@ pub async fn execute(command: Command) -> R<i32> {
             println!("{}", value.as_str());
         }
         Command::Run(args) => return run(args).await,
-        Command::Open => return Err(exec_gui(&[])),
-        Command::Quick => return Err(exec_gui(&["--quick"])),
+        Command::Open => return Err(CliError(background::exec_current(&[]))),
+        Command::Quick => return background::open(&["--quick"], &["--quick"]).await.map(|()| 0).map_err(CliError),
+        Command::Tray => {
+            return background::open(&["--tray"], &["--tray", "--fallback"]).await.map(|()| 0).map_err(CliError);
+        }
         Command::Backup(BackupCommand::Decrypt { file, out }) => {
             use omapasswd_core::backup;
             let bytes = std::fs::read(&file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
@@ -768,14 +774,6 @@ pub async fn execute(command: Command) -> R<i32> {
         }
     }
     Ok(0)
-}
-
-/// Troca este processo pela GUI. Só volta se não conseguir executá-la.
-fn exec_gui(args: &[&str]) -> CliError {
-    use std::os::unix::process::CommandExt;
-    let gui = std::env::var("OMAPASSWD_GUI").unwrap_or_else(|_| "omapasswd-gui".into());
-    let e = std::process::Command::new(&gui).args(args).exec();
-    CliError(format!("não consegui abrir {gui}: {e}"))
 }
 
 #[cfg(test)]

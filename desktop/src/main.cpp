@@ -50,7 +50,8 @@ int main(int argc, char *argv[]) {
 
     // `omapasswd quick` abre só a busca flutuante; `--prompt <id>` abre só um
     // pedido do daemon (destravar, aprovar um terminal ou uma assinatura SSH). `--tray` é o início
-    // com a sessão: a janela principal carregada, mas escondida, e o ícone.
+    // com a sessão: a janela principal carregada, mas escondida, e o ícone. Com
+    // `--fallback`, ele fica mesmo que o app escolhido seja o novo, que falhou.
     const QStringList args = app.arguments();
     const bool quick = args.contains("--quick");
     const int promptIndex = args.indexOf("--prompt");
@@ -94,6 +95,8 @@ int main(int argc, char *argv[]) {
         QObject::connect(tray.get(), &Tray::activeChanged, &app, [&app, &tray] { app.setQuitOnLastWindowClosed(!tray->active()); });
         QObject::connect(tray.get(), &Tray::quitRequested, &app, &QCoreApplication::quit);
         QObject::connect(&translator, &Translator::changed, tray.get(), &Tray::retranslate);
+        if (args.contains("--fallback"))
+            tray->setFallback();
         backend.loadSettings();
     }
 
@@ -216,6 +219,11 @@ int main(int argc, char *argv[]) {
         QObject::connect(&instance, &SingleInstance::showRequested, window, showWindow);
         if (tray) {
             QObject::connect(tray.get(), &Tray::showWindowRequested, window, showWindow);
+            // Sem ícone nem janela, não haveria como ver nem fechar este app.
+            QObject::connect(tray.get(), &Tray::replaced, window, [window] {
+                if (!window->isVisible())
+                    QCoreApplication::quit();
+            });
             QObject::connect(tray.get(), &Tray::toggleWindowRequested, window, [window, showWindow] {
                 if (window->isVisible())
                     window->hide();

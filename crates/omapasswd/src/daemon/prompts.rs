@@ -8,6 +8,10 @@
 //! a fecha, e ela recebe o ambiente gráfico da sessão do usuário. O painel busca
 //! o pedido com `prompt.get` e responde com `prompt.answer`.
 //!
+//! Com o app novo no segundo plano, o painel é o dele. Se ninguém busca o pedido
+//! em [`FALLBACK_AFTER`], ou se quem o buscou cai nesse prazo sem responder, o
+//! daemon abre o do app atual, uma vez por pedido.
+//!
 //! - **Destravar:** há um pedido só. Quem pede enquanto ele está aberto espera
 //!   pela mesma resposta.
 //! - **Aprovações:** formam uma fila, e só a primeira tem painel. Uma permissão
@@ -17,6 +21,7 @@
 //! recusa todas as aprovações.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,12 +30,16 @@ use tokio::sync::{broadcast, oneshot};
 
 use super::session::Event;
 use super::terminal::TerminalId;
+use crate::background;
 
 /// Tempo máximo esperando a resposta do usuário.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Tempo que o painel tem para se conectar antes de um novo pedido iniciá-lo de novo.
 pub const RELAUNCH_AFTER: Duration = Duration::from_secs(15);
+
+/// Tempo que o app novo tem para buscar o pedido antes de o atual abrir.
+pub const FALLBACK_AFTER: Duration = Duration::from_secs(5);
 
 /// Aprovações pendentes, a da tela incluída. As que passam disso são recusadas:
 /// um programa em laço não acumula pedidos sem fim.
@@ -44,13 +53,23 @@ pub struct Prompt {
     pub details: Value,
 }
 
+/// A partida de um painel.
+#[derive(Clone, Copy)]
+struct Launch {
+    at: Instant,
+    /// É o app novo, e o atual ainda não foi aberto para este pedido.
+    may_fall_back: bool,
+    /// O atual já assumiu este pedido.
+    fell_back: bool,
+}
+
 /// O pedido de destravar pendente, com todos os que esperam por ele.
 struct Unlock {
     prompt: Prompt,
     waiters: Vec<oneshot::Sender<Value>>,
     /// A conexão do painel: a primeira que buscou o pedido com `prompt.get`.
     panel: Option<u64>,
-    launched: Instant,
+    launched: Launch,
 }
 
 /// O que uma permissão além de um uso cobre. Fica no daemon: o painel não o vê.
@@ -80,7 +99,7 @@ struct Approval {
     group: Option<Group>,
     panel: Option<u64>,
     /// Quando o painel foi iniciado; `None` enquanto espera a vez.
-    launched: Option<Instant>,
+    launched: Option<Launch>,
 }
 
 /// Uma aprovação pedida. Descartá-la retira o pedido da tela ou da fila.
@@ -120,6 +139,11 @@ pub struct Prompts {
     pub relaunch_after: Duration,
     /// Substitui o comando que abre o painel (testes); o id vai no fim.
     pub command: Option<Vec<String>>,
+    /// Com `command`, faz as vezes do app atual quando o painel não vem (testes).
+    pub fallback_command: Option<Vec<String>>,
+    pub fallback_after: Duration,
+    /// O usuário escolheu o app novo para o segundo plano.
+    next: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -136,15 +160,17 @@ pub enum PromptError {
     Gone,
 }
 
-/// O comando que abre a janela do pedido. `OMAPASSWD_PROMPT_CMD` substitui o
-/// padrão (testes, instalações sem systemd).
-pub fn launch_command(id: &str) -> Vec<String> {
-    if let Ok(custom) = std::env::var("OMAPASSWD_PROMPT_CMD") {
-        let mut v: Vec<String> = custom.split_whitespace().map(str::to_owned).collect();
-        v.push(id.to_owned());
-        return v;
-    }
-    ["systemd-run", "--user", "--collect", "--quiet", "omapasswd-gui", "--prompt", id].map(str::to_owned).to_vec()
+/// `OMAPASSWD_PROMPT_CMD` substitui o comando que abre a janela do pedido
+/// (testes, instalações sem systemd).
+fn custom_command() -> Option<Vec<String>> {
+    let custom = std::env::var("OMAPASSWD_PROMPT_CMD").ok()?;
+    Some(custom.split_whitespace().map(str::to_owned).collect())
+}
+
+/// O comando que abre o painel de `app`; o id vai no fim.
+fn launch_command(app: &str) -> Vec<String> {
+    let bin = if app == background::NEXT { background::NEXT_BIN } else { background::CURRENT_BIN };
+    ["systemd-run", "--user", "--collect", "--quiet", bin, "--prompt"].map(str::to_owned).to_vec()
 }
 
 impl Prompts {
@@ -156,6 +182,9 @@ impl Prompts {
             approval_timeout: PROMPT_TIMEOUT,
             relaunch_after: RELAUNCH_AFTER,
             command: None,
+            fallback_command: None,
+            fallback_after: FALLBACK_AFTER,
+            next: Arc::default(),
         }
     }
 
@@ -164,16 +193,67 @@ impl Prompts {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn launch(&self, id: &str) -> Result<(), PromptError> {
-        let cmd = match &self.command {
-            Some(c) => c.iter().cloned().chain([id.to_owned()]).collect(),
-            None => launch_command(id),
+    pub fn set_background_app(&self, choice: &str) {
+        self.next.store(choice == background::NEXT, Ordering::SeqCst);
+    }
+
+    /// Abre o painel no app do segundo plano.
+    fn launch(&self, id: &str) -> Result<Launch, PromptError> {
+        let (cmd, may_fall_back) = if let Some(c) = &self.command {
+            (c.clone(), self.fallback_command.is_some())
+        } else if let Some(c) = custom_command() {
+            (c, false)
+        } else {
+            let choice = if self.next.load(Ordering::SeqCst) { background::NEXT } else { background::CURRENT };
+            let app = background::resolve(choice);
+            (launch_command(app), app == background::NEXT)
         };
-        tokio::process::Command::new(&cmd[0])
-            .args(&cmd[1..])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| PromptError::Launch(e.to_string()))
+        spawn(&cmd, id)?;
+        if may_fall_back {
+            let (prompts, id) = (self.clone(), id.to_owned());
+            tokio::spawn(async move {
+                tokio::time::sleep(prompts.fallback_after).await;
+                prompts.fall_back(|p, panel, l| p.id == id && panel.is_none() && l.may_fall_back);
+            });
+        }
+        Ok(Launch { at: Instant::now(), may_fall_back, fell_back: false })
+    }
+
+    /// Abre no app atual o pedido na tela que `matches`, e o deixa livre para quem
+    /// o buscar primeiro. `false` se não há um assim, ou se o app não abriu.
+    fn fall_back(&self, matches: impl Fn(&Prompt, Option<u64>, Launch) -> bool) -> bool {
+        let mut inner = self.inner();
+        let Inner { unlock, approvals } = &mut *inner;
+        let unlock = unlock.as_mut().map(|u| (&u.prompt, &mut u.panel, &mut u.launched));
+        let approval = approvals.front_mut().and_then(|a| Some((&a.prompt, &mut a.panel, a.launched.as_mut()?)));
+        let Some((prompt, panel, launched)) =
+            [unlock, approval].into_iter().flatten().find(|(p, panel, l)| matches(p, **panel, **l))
+        else {
+            return false;
+        };
+        launched.may_fall_back = false;
+        launched.fell_back = true;
+        tracing::warn!("o app novo não mostrou o pedido; abrindo o atual");
+        if self.launch_current(&prompt.id).is_err() {
+            return false;
+        }
+        launched.at = Instant::now();
+        *panel = None;
+        true
+    }
+
+    /// Abre de novo o painel que não apareceu, no app que já valia para o pedido.
+    fn relaunch(&self, id: &str, last: Launch) -> Result<Launch, PromptError> {
+        if last.fell_back {
+            self.launch_current(id)?;
+            return Ok(Launch { at: Instant::now(), ..last });
+        }
+        self.launch(id)
+    }
+
+    fn launch_current(&self, id: &str) -> Result<(), PromptError> {
+        let cmd = self.fallback_command.clone().unwrap_or_else(|| launch_command(background::CURRENT));
+        spawn(&cmd, id)
     }
 
     fn emit(&self, method: &str, id: &str) {
@@ -188,21 +268,21 @@ impl Prompts {
         if let Some(u) = &mut inner.unlock {
             if u.panel.is_some() {
                 self.emit("prompt_focus", &u.prompt.id);
-            } else if u.launched.elapsed() >= self.relaunch_after {
-                u.launched = Instant::now();
-                self.launch(&u.prompt.id)?;
+            } else if u.launched.at.elapsed() >= self.relaunch_after {
+                u.launched.at = Instant::now();
+                u.launched = self.relaunch(&u.prompt.id, u.launched)?;
             }
             u.waiters.push(tx);
             return Ok(rx);
         }
         let id = omapasswd_core::crypto::account::new_id().map_err(|e| PromptError::Launch(e.to_string()))?;
-        self.launch(&id)?;
+        let launched = self.launch(&id)?;
         let details = json!({ "requested_by": requested_by });
         inner.unlock = Some(Unlock {
             prompt: Prompt { id: id.clone(), kind: "unlock".into(), details },
             waiters: vec![tx],
             panel: None,
-            launched: Instant::now(),
+            launched,
         });
         drop(inner);
         // Um prazo só, do primeiro pedido: renovar deixaria um programa em laço
@@ -255,6 +335,12 @@ impl Prompts {
 
     /// A conexão fechou: se era a do painel, ninguém mais vai responder.
     pub fn disconnected(&self, connection: u64) {
+        // Caiu logo na partida, sem resposta: o app atual assume.
+        if self.fall_back(|_, panel, l| {
+            panel == Some(connection) && l.may_fall_back && l.at.elapsed() < self.fallback_after
+        }) {
+            return;
+        }
         self.close_unlock(|u| u.panel == Some(connection), Some(deny()));
         self.close_approval(|a| a.panel == Some(connection), Err(PromptError::Closed));
     }
@@ -269,11 +355,12 @@ impl Prompts {
         }
         if let Some(head) = inner.approvals.front_mut()
             && head.panel.is_none()
-            && head.launched.is_some_and(|t| t.elapsed() >= self.relaunch_after)
+            && let Some(last) = head.launched
+            && last.at.elapsed() >= self.relaunch_after
         {
-            head.launched = Some(Instant::now());
             // Uma falha aqui não encerra o da tela: ele segue até o prazo dele.
-            let _ = self.launch(&head.prompt.id);
+            let again = self.relaunch(&head.prompt.id, last);
+            head.launched = Some(again.unwrap_or(Launch { at: Instant::now(), ..last }));
         }
         let prompt = Prompt { id: id.clone(), kind: kind.to_owned(), details };
         inner.approvals.push_back(Approval { prompt, reply: tx, group, panel: None, launched: None });
@@ -287,13 +374,15 @@ impl Prompts {
         while let Some(head) = inner.approvals.front_mut()
             && head.launched.is_none()
         {
-            if let Err(e) = self.launch(&head.prompt.id) {
-                if let Some(a) = inner.approvals.pop_front() {
-                    let _ = a.reply.send(Err(e));
+            match self.launch(&head.prompt.id) {
+                Ok(launch) => head.launched = Some(launch),
+                Err(e) => {
+                    if let Some(a) = inner.approvals.pop_front() {
+                        let _ = a.reply.send(Err(e));
+                    }
+                    continue;
                 }
-                continue;
             }
-            head.launched = Some(Instant::now());
             let (prompts, id) = (self.clone(), head.prompt.id.clone());
             tokio::spawn(async move {
                 tokio::time::sleep(prompts.approval_timeout).await;
@@ -351,6 +440,16 @@ impl Prompts {
     }
 }
 
+fn spawn(cmd: &[String], id: &str) -> Result<(), PromptError> {
+    let (program, args) = cmd.split_first().ok_or_else(|| PromptError::Launch("comando vazio".into()))?;
+    tokio::process::Command::new(program)
+        .args(args)
+        .arg(id)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| PromptError::Launch(e.to_string()))
+}
+
 /// Resposta "aprovado" / "negado" padronizada.
 pub fn approved(answer: &Value) -> bool {
     answer.get("approved").and_then(Value::as_bool).unwrap_or(false)
@@ -371,10 +470,10 @@ mod tests {
 
     #[test]
     fn launches_outside_the_daemon_cgroup() {
-        // SAFETY: nenhum outro teste deste módulo lê a variável.
-        unsafe { std::env::remove_var("OMAPASSWD_PROMPT_CMD") };
-        let cmd = launch_command("abc");
-        assert_eq!(&cmd[..3], ["systemd-run", "--user", "--collect"]);
-        assert_eq!(&cmd[cmd.len() - 2..], ["--prompt", "abc"]);
+        for (app, bin) in [(background::CURRENT, "omapasswd-gui"), (background::NEXT, "omapasswd-next")] {
+            let cmd = launch_command(app);
+            assert_eq!(&cmd[..3], ["systemd-run", "--user", "--collect"]);
+            assert_eq!(&cmd[cmd.len() - 2..], [bin, "--prompt"]);
+        }
     }
 }
