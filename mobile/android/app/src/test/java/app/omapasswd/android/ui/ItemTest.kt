@@ -89,8 +89,7 @@ class ItemTest {
         fake.login(p, "Portal da prefeitura", "ana.silva", "Mesma-Senha-Forte-123")
         app.openVault()
         open("Banco Exemplo")
-        app.shows("This password is used in 2 items.")
-        app.click("See in Security")
+        app.click("This password is used in 2 items. See in Security")
         compose.onNode(hasText("Security") and isSelectable()).assertIsSelected()
     }
 

@@ -42,6 +42,24 @@ class NavigationTest {
 
     private fun tab(label: String) = compose.onNode(hasText(label) and isSelectable())
 
+    /** Como nos mockups: no celular, o item aberto ocupa a janela toda, e voltar traz as abas. */
+    @Test
+    fun asAbasSomemNasTelasInternas() {
+        val app = AppHarness(compose)
+        app.fake.seedAccount()
+        app.fake.login(app.fake.vaultId("Pessoal"), "Banco Exemplo", "ana", "s3nha")
+        app.openVault()
+        app.click("Banco Exemplo")
+        tab("Vault").assertDoesNotExist()
+        app.clickIcon("Back")
+        tab("Vault").assertIsSelected()
+        tab("Settings").performClick()
+        app.scrollClick("Trash")
+        tab("Settings").assertDoesNotExist()
+        app.clickIcon("Back")
+        tab("Settings").assertIsSelected()
+    }
+
     @Test
     fun trocaDeAba() {
         show()

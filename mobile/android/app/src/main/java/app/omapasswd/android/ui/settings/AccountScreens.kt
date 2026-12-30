@@ -1,8 +1,13 @@
 package app.omapasswd.android.ui.settings
 
+import app.omapasswd.android.ui.components.EntryStep
+import app.omapasswd.android.ui.components.SmallButton
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerRow
+import app.omapasswd.android.ui.components.LayerGroup
+import app.omapasswd.android.ui.components.LayerCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,7 +19,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +37,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -113,10 +116,7 @@ fun DevicesScreen(container: AppContainer, vm: DevicesViewModel, onBack: () -> U
         ErrorText(vm.error?.let { errorText(it) })
         val c = vm.confirming
         if (c != null) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            LayerCard {
                 Text(stringResource(R.string.devices_revoke_title, c.name), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.devices_revoke_body), style = MaterialTheme.typography.bodyMedium)
                 Row(
@@ -130,21 +130,19 @@ fun DevicesScreen(container: AppContainer, vm: DevicesViewModel, onBack: () -> U
                 TextButton(onClick = vm::cancel) { Text(stringResource(R.string.action_cancel)) }
             }
         }
-        vm.devices?.forEach { d ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (d.current) stringResource(R.string.devices_this, d.name) else d.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.devices_last_seen, whenOf(d.lastSeenAt, container.clock)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        LayerGroup {
+            vm.devices?.forEach { d ->
+                row {
+                    LayerRow(
+                        if (d.current) stringResource(R.string.devices_this, d.name) else d.name,
+                        sub = stringResource(R.string.devices_last_seen, whenOf(d.lastSeenAt, container.clock)),
+                        actions = {
+                            if (!d.current && vm.confirming == null) {
+                                val desc = stringResource(R.string.devices_revoke_of, d.name)
+                                SmallButton(stringResource(R.string.devices_revoke), { vm.ask(d) }, Modifier.semantics { contentDescription = desc })
+                            }
+                        },
                     )
-                }
-                if (!d.current && vm.confirming == null) {
-                    val desc = stringResource(R.string.devices_revoke_of, d.name)
-                    OutlinedButton(onClick = { vm.ask(d) }, modifier = Modifier.semantics { contentDescription = desc }) {
-                        Text(stringResource(R.string.devices_revoke))
-                    }
                 }
             }
         }
@@ -198,12 +196,14 @@ fun KitScreen(container: AppContainer, vm: KitViewModel, onBack: () -> Unit) {
             return@StepScreen
         }
         val copy = rememberCopy(container)
-        Field(stringResource(R.string.label_server), kit.serverUrl)
-        Field(stringResource(R.string.field_email), kit.email)
-        Field(stringResource(R.string.field_secret_key), kit.secretKey, mono = true)
         val skLabel = stringResource(R.string.field_secret_key)
-        TextButton(onClick = { copy(skLabel, kit.secretKey) }) {
-            Text(stringResource(R.string.gen_copy))
+        LayerCard {
+            Field(stringResource(R.string.label_server), kit.serverUrl)
+            Field(stringResource(R.string.field_email), kit.email)
+            Field(skLabel, kit.secretKey, mono = true)
+            TextButton(onClick = { copy(skLabel, kit.secretKey) }) {
+                Text(stringResource(R.string.gen_copy))
+            }
         }
         vm.qr?.let { QrCode(it, stringResource(R.string.kit_qr)) }
     }
@@ -213,7 +213,7 @@ fun KitScreen(container: AppContainer, vm: KitViewModel, onBack: () -> Unit) {
 private fun Field(label: String, value: String, mono: Boolean = false) {
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default))
+        if (mono) SecretText(value) else Text(value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -253,12 +253,9 @@ fun IntegrityScreen(container: AppContainer, vm: IntegrityViewModel, onBack: () 
         val info = vm.info ?: return@StepScreen
         if (info.singleDevice) Note(stringResource(R.string.integrity_single))
         info.vaults.forEach { v ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            LayerCard {
                 Text(v.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                Text(v.code, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))
+                SecretText(v.code, style = MaterialTheme.typography.headlineSmall)
                 Text(
                     v.lastCompared?.let { stringResource(R.string.integrity_compared, dateOf(it, container.clock)) }
                         ?: stringResource(R.string.integrity_never),
@@ -338,7 +335,7 @@ fun SignOutScreen(vm: SignOutViewModel, onBack: () -> Unit) {
 fun RevokedScreen(container: AppContainer, onSignedOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by androidx.compose.runtime.remember { mutableStateOf(false) }
-    StepScreen(stringResource(R.string.revoked_title), onBack = null, body = stringResource(R.string.revoked_body)) {
+    EntryStep(stringResource(R.string.revoked_title), onBack = null, body = stringResource(R.string.revoked_body)) {
         PrimaryButton(stringResource(R.string.settings_sign_out), {
             busy = true
             scope.launch {

@@ -6,6 +6,7 @@ pub mod fork;
 pub mod formats;
 pub mod generator;
 pub mod grants;
+pub mod icons;
 pub mod item;
 pub mod itemlog;
 pub mod matching;

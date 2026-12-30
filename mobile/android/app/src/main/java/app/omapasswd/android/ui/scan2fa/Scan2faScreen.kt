@@ -1,18 +1,18 @@
 package app.omapasswd.android.ui.scan2fa
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import app.omapasswd.android.ui.components.SectionTitle
+import app.omapasswd.android.ui.components.SecondaryButton
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -120,22 +120,23 @@ fun Scan2faScreen(vm: Scan2faViewModel, onBack: () -> Unit, onNewLogin: (LoginPr
         }
     }
     val title = listOfNotNull(info.issuer, info.account).joinToString(" · ").ifEmpty { stringResource(R.string.scan2fa_found) }
-    StepScreen(stringResource(R.string.scan2fa_found), onBack = onBack, body = title) {
+    StepScreen(stringResource(R.string.scan2fa_found), onBack = onBack) {
         vm.code?.let {
-            Text(it.code.chunked(3).joinToString(" "), style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace))
-            Text(stringResource(R.string.totp_remaining, it.remainingSecs.toInt()), style = MaterialTheme.typography.bodySmall)
+            LayerCard(spacing = 8.dp) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SecretText(it.code.chunked(3).joinToString(" "), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium))
+                Text(
+                    stringResource(R.string.totp_remaining, it.remainingSecs.toInt()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         vm.suggested.forEach { s -> PrimaryButton(stringResource(R.string.scan2fa_save_in, s.title), { vm.saveIn(s) }) }
-        OutlinedButton(onClick = { onNewLogin(vm.prefill()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.scan2fa_new_login))
-        }
+        SecondaryButton(stringResource(R.string.scan2fa_new_login), { onNewLogin(vm.prefill()) })
         if (vm.others.isNotEmpty()) {
-            Text(stringResource(R.string.scan2fa_other_logins), style = MaterialTheme.typography.titleSmall)
-            vm.others.forEach { s ->
-                OutlinedButton(onClick = { vm.saveIn(s) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.scan2fa_save_in, s.title))
-                }
-            }
+            SectionTitle(stringResource(R.string.scan2fa_other_logins))
+            vm.others.forEach { s -> SecondaryButton(stringResource(R.string.scan2fa_save_in, s.title), { vm.saveIn(s) }) }
         }
         ErrorText(error)
     }

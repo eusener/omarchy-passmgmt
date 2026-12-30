@@ -1,5 +1,7 @@
 package app.omapasswd.android.ui
 
+import app.omapasswd.android.ui.components.EntryWidth
+import app.omapasswd.android.ui.components.readingWidth
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -43,14 +44,15 @@ fun NoticeScreen(
             Modifier
                 .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 48.dp),
+                .padding(horizontal = 24.dp, vertical = 48.dp)
+                .readingWidth(EntryWidth),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(painterResource(icon), contentDescription = null, tint = iconTint, modifier = Modifier.size(48.dp))
-            Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+            Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
             Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (action != null) {
-                Button(onClick = onAction, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 16.dp)) {
+                Button(onClick = onAction, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 56.dp)) {
                     Text(action)
                 }
             }

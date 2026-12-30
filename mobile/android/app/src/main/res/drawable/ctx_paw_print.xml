@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide "paw-print" (ISC), gerado por tools/lucide.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 9 4 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 16 8 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 18 16 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 9 10 a 5 5 0 0 1 5 5 v 3.5 a 3.5 3.5 0 0 1 -6.84 1.045 Q 6.52 17.48 4.46 16.84 A 3.5 3.5 0 0 1 5.5 10 Z" />
+</vector>

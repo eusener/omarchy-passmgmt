@@ -1,5 +1,10 @@
 package app.omapasswd.android.ui
 
+import org.junit.Assert.assertEquals
+import app.omapasswd.android.ui.components.Relief
+import app.omapasswd.android.R
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -56,6 +61,17 @@ class TabletTest {
         compose.onNode(hasText("Portal da prefeitura") and isSelected()).assertExists()
     }
 
+    /** O item ao lado da lista não muda o fundo para o do item sozinho. */
+    @Test
+    fun fundoDaListaComOItemAoLado() {
+        seed()
+        app.onlyTabs = true
+        app.openVault()
+        row("Banco Exemplo").performClickAndWait()
+        compose.onNode(hasContentDescription("Edit")).assertExists()
+        assertEquals(Relief.WIDE, app.relief)
+    }
+
     /**
      * Estreitar a janela (tela dividida) recria a activity, como girar: o app
      * não trata `configChanges`. Ida e volta, o item continua aberto.
@@ -98,6 +114,32 @@ class TabletTest {
         // Voltar leva para a lista.
         app.clickIcon("Back")
         row("E-mail pessoal").assertExists()
+    }
+
+    @Test
+    fun girarDuranteAEdicaoMantemOTexto() {
+        seed()
+        val restore = StateRestorationTester(compose)
+        app.openVault(restore)
+        row("Banco Exemplo").performClickAndWait()
+        app.clickIcon("Edit")
+        app.field("Title").performTextReplacement("Banco Novo")
+
+        app.window = DpSize(800.dp, 1280.dp)
+        restore.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        app.field("Title").assertTextContains("Banco Novo")
+    }
+
+    /** O botão da barra lateral abre a folha a partir de qualquer aba, e existe uma vez só. */
+    @Test
+    fun novoItemPelaBarraLateral() {
+        seed()
+        app.openVault()
+        app.tab(R.string.nav_settings)
+        app.clickIcon("New item")
+        app.click("Login")
+        app.field("Title").assertExists()
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.performClickAndWait() {

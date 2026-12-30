@@ -1,5 +1,7 @@
 package app.omapasswd.android
 
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -48,6 +50,21 @@ class KeyboardTest {
 
     private fun newItem(): SemanticsNode =
         compose.onNode(hasContentDescription(app.getString(R.string.new_item)) and hasClickAction()).fetchSemanticsNode()
+
+    /** O painel da lista pede o foco ao reaparecer; a busca não pode ficar com ele. */
+    @Test
+    fun voltarParaOCofreNaoAbreOTeclado() {
+        val fake = FakeVaultClient(TestClock()).apply { seedAccount() }
+        runBlocking { fake.unlock(fake.server.password) }
+        app.container = testContainer(fake, FakeDeviceSecurity(true))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            for (tab in listOf(R.string.nav_settings, R.string.nav_vault)) {
+                compose.onNode(hasText(app.getString(tab)) and isSelectable()).performClick()
+                compose.waitForIdle()
+            }
+            compose.onNode(hasText(app.getString(R.string.vault_search)) and hasSetTextAction()).assertIsNotFocused()
+        }
+    }
 
     @Test
     fun novoItemEAvisoFicamAcimaDoTeclado() {

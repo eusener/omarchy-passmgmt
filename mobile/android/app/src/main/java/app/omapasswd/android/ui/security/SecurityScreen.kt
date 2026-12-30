@@ -1,5 +1,21 @@
 package app.omapasswd.android.ui.security
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import app.omapasswd.android.ui.components.CardShadow
+import app.omapasswd.android.ui.components.HeroShadow
+import app.omapasswd.android.ui.components.SmallButton
+import app.omapasswd.android.ui.components.LayerCard
+import app.omapasswd.android.ui.components.LockButton
+import app.omapasswd.android.ui.theme.card
+import app.omapasswd.android.ui.components.cardLayer
+import app.omapasswd.android.ui.components.readingWidth
+import app.omapasswd.android.ui.components.ItemAvatar
+import app.omapasswd.android.ui.components.LayerRow
+import app.omapasswd.android.ui.components.LayerGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -133,18 +147,16 @@ fun SecurityScreen(
 ) {
     val report = vm.report
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp).readingWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.nav_security),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            IconButton(onClick = onLock) {
-                Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.action_lock))
-            }
+            LockButton(onLock)
         }
         if (!vm.breachCheck) {
             Text(stringResource(R.string.sec_off), style = MaterialTheme.typography.bodyMedium)
@@ -165,47 +177,77 @@ fun SecurityScreen(
             report?.error?.let { Text(stringResource(R.string.sec_error, it), color = MaterialTheme.colorScheme.error) }
         }
         if (report == null) return@Column
-        val cats = Category.entries.filter { it != Category.Breached || vm.breachCheck }
-        cats.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                row.forEach { c -> CategoryCard(c, vm.count(c), vm.category == c, Modifier.weight(1f)) { vm.pick(c) } }
-                if (row.size == 1) Box(Modifier.weight(1f))
-            }
-        }
+        Categories(vm)
         val c = vm.category
         if (c == null) {
-            Text(stringResource(R.string.sec_pick), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.sec_pick), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
-        Text(stringResource(c.label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Text(stringResource(c.hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(c.hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val list = vm.findings(c)
-        if (list.isEmpty()) Text(stringResource(R.string.sec_nothing))
-        list.forEach { f -> FindingRow(f, onChange, onAdd2fa, vm::ignore) }
+        if (list.isEmpty()) LayerCard { Text(stringResource(R.string.sec_nothing), style = MaterialTheme.typography.bodyMedium) }
+        LayerGroup { list.forEach { f -> row { FindingRow(f, onChange, onAdd2fa, vm::ignore) } } }
+    }
+}
+
+/** "Vazadas" na largura toda; as outras três lado a lado, se couberem, e "Ignorados" embaixo. */
+@Composable
+private fun Categories(vm: SecurityViewModel) {
+    val main = listOf(Category.Reused, Category.Weak, Category.No2fa)
+    BoxWithConstraints {
+        val three = LocalDensity.current.fontScale <= 1.15f && maxWidth >= 340.dp
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (vm.breachCheck) CategoryCard(vm, Category.Breached, Modifier.fillMaxWidth(), 112.dp)
+            for (cards in if (three) listOf(main) else (main + Category.Ignored).chunked(2)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { cards.forEach { CategoryCard(vm, it, Modifier.weight(1f), 96.dp) } }
+            }
+            if (three) IgnoredCard(vm)
+        }
     }
 }
 
 @Composable
-private fun CategoryCard(c: Category, n: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Modifier.category(vm: SecurityViewModel, c: Category, background: Color, border: Color): Modifier {
+    val on = vm.category == c
+    val shape = MaterialTheme.shapes.card
+    return shadow(if (c == Category.Breached) HeroShadow else CardShadow, shape)
+        .background(background, shape)
+        .then(if (on) Modifier.border(2.dp, border, shape) else Modifier)
+        .semantics { selected = on }
+        .clickable(role = Role.Tab) { vm.pick(c) }
+}
+
+@Composable
+private fun CategoryCard(vm: SecurityViewModel, c: Category, modifier: Modifier, height: Dp) {
     val x = LocalExtraColors.current
-    val (bg, fg) = when {
-        n == 0 || c == Category.Ignored -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
-        c == Category.Breached -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        c == Category.No2fa -> x.idContainer to MaterialTheme.colorScheme.onSurface
-        else -> x.warnContainer to x.onWarnContainer
+    val scheme = MaterialTheme.colorScheme
+    val n = vm.count(c)
+    val (bg, fg, edge) = when {
+        n == 0 || c == Category.Ignored -> Triple(scheme.cardLayer, scheme.onSurface, scheme.outline)
+        c == Category.Breached -> Triple(scheme.errorContainer, scheme.onErrorContainer, scheme.error)
+        c == Category.No2fa -> Triple(scheme.tertiaryContainer, scheme.onTertiaryContainer, scheme.tertiary)
+        else -> Triple(x.warnContainer, x.onWarnContainer, x.warn)
     }
+    val big = c == Category.Breached
     Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
-            .semantics { this.selected = selected }
-            .clickable(role = Role.Tab, onClick = onClick)
-            .heightIn(min = 88.dp)
-            .padding(16.dp),
+        modifier.category(vm, c, bg, edge).heightIn(min = height).padding(horizontal = if (big) 16.dp else 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("$n", style = MaterialTheme.typography.headlineMedium, color = fg)
-        Text(stringResource(c.label), style = MaterialTheme.typography.labelLarge, color = fg)
+        Text("$n", style = if (big) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineLarge, color = fg)
+        Text(stringResource(c.label), style = MaterialTheme.typography.bodyMedium, color = fg)
+    }
+}
+
+/** Só existe no app: uma linha discreta, para não competir com as outras. */
+@Composable
+private fun IgnoredCard(vm: SecurityViewModel) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().category(vm, Category.Ignored, scheme.cardLayer, scheme.outline).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.sec_ignored), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text("${vm.count(Category.Ignored)}", style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -219,19 +261,11 @@ private fun FindingRow(f: Finding, onChange: (ItemSummary) -> Unit, onAdd2fa: (I
         Why.No2fa -> stringResource(R.string.sec_why_no2fa)
         Why.Ignored -> f.item.detail
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) { Text(f.item.title.take(1).uppercase()) }
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            Text(f.item.title, style = MaterialTheme.typography.bodyLarge)
-            Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    LayerRow(f.item.title, sub = why, start = 12.dp, leading = { ItemAvatar(f.item.icon) }, actions = {
         when (f.why) {
-            Why.No2fa -> TextButton(onClick = { onAdd2fa(f.item) }) { Text(stringResource(R.string.sec_add)) }
-            Why.Ignored -> TextButton(onClick = { onIgnore(f.item, false) }) { Text(stringResource(R.string.sec_unignore)) }
-            else -> TextButton(onClick = { onChange(f.item) }) { Text(stringResource(R.string.sec_change)) }
+            Why.No2fa -> SmallButton(stringResource(R.string.sec_add), { onAdd2fa(f.item) })
+            Why.Ignored -> SmallButton(stringResource(R.string.sec_unignore), { onIgnore(f.item, false) })
+            else -> SmallButton(stringResource(R.string.sec_change), { onChange(f.item) })
         }
         if (f.why != Why.Ignored) {
             var menu by remember { mutableStateOf(false) }
@@ -247,5 +281,5 @@ private fun FindingRow(f: Finding, onChange: (ItemSummary) -> Unit, onAdd2fa: (I
                 }
             }
         }
-    }
+    })
 }

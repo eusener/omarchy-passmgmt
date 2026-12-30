@@ -102,6 +102,7 @@
     <string name="newkit_body">Sem a Secret Key e a senha mestra, ninguém abre o cofre, nem você. Anote a Secret Key ou imprima o Kit pelo computador e guarde em lugar seguro.</string>
     <string name="newkit_done">Já guardei</string>
     <string name="locked_title">Cofre travado</string>
+    <string name="unlock_password_hint">Digite a senha mestra</string>
     <string name="locked_screen_off">Travou quando a tela apagou.</string>
     <string name="locked_left">Travou quando você saiu do app.</string>
     <string name="locked_inactivity">Travou depois de um tempo sem uso.</string>
@@ -255,8 +256,8 @@
     <string name="gen_phrase">Frase</string>
     <string name="gen_again">Gerar outra</string>
     <string name="gen_copy">Copiar</string>
-    <string name="gen_length">Tamanho: %1$d</string>
-    <string name="gen_words">Palavras: %1$d</string>
+    <string name="gen_length">Tamanho</string>
+    <string name="gen_words">Palavras</string>
     <string name="gen_upper">Letras maiúsculas</string>
     <string name="gen_digits">Números</string>
     <string name="gen_symbols">Símbolos</string>

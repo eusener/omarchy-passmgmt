@@ -1,6 +1,10 @@
 package app.omapasswd.android.ui.share
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.omapasswd.android.AppContainer
@@ -62,13 +65,19 @@ fun InvitesScreen(vm: InvitesViewModel, onBack: () -> Unit) {
         vm.accepted?.let { Note(stringResource(R.string.invites_accepted, it)) }
         ErrorText(vm.error?.let { errorText(it) })
         val list = vm.invites ?: return@StepScreen
-        if (list.isEmpty()) Text(stringResource(R.string.invites_empty))
+        if (list.isEmpty()) LayerCard { Text(stringResource(R.string.invites_empty)) }
         list.forEach { (s, name) ->
-            Column(Modifier.fillMaxWidth()) {
+            LayerCard(hero = true) {
                 Text(stringResource(R.string.invites_from, s.email, name), style = MaterialTheme.typography.bodyLarge)
-                Text(stringResource(R.string.invites_fp, s.fingerprint), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                SecretText(stringResource(R.string.invites_fp, s.fingerprint), style = MaterialTheme.typography.bodySmall)
                 if (s.keyChanged) Alert(stringResource(R.string.invites_key_changed, s.email))
-                PrimaryButton(stringResource(R.string.invites_accept), { vm.accept(s, name) })
+                if (list.size == 1) {
+                    PrimaryButton(stringResource(R.string.invites_accept), { vm.accept(s, name) })
+                } else {
+                    FilledTonalButton(onClick = { vm.accept(s, name) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(R.string.invites_accept))
+                    }
+                }
             }
         }
     }

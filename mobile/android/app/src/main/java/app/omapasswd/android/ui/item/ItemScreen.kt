@@ -1,5 +1,27 @@
 package app.omapasswd.android.ui.item
 
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.graphics.Color
+import app.omapasswd.android.ui.components.line
+import app.omapasswd.android.ui.components.HeroShadow
+import app.omapasswd.android.ui.components.SectionTitle
+import app.omapasswd.android.ui.components.SecondaryButton
+import app.omapasswd.android.ui.components.SmallButton
+import app.omapasswd.android.ui.components.readingWidth
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerRow
+import app.omapasswd.android.ui.components.LayerGroup
+import app.omapasswd.android.ui.components.LargeItemAvatar
+import app.omapasswd.android.ui.theme.card
+import app.omapasswd.ffi.ItemIcon
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,21 +35,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,25 +55,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
 import app.omapasswd.android.platform.rememberFilePicker
 import app.omapasswd.android.ui.components.ErrorText
-import app.omapasswd.android.ui.components.cardLayer
 import app.omapasswd.android.ui.enter.errorText
 import app.omapasswd.android.ui.theme.LocalExtraColors
 import app.omapasswd.android.ui.vault.LocalSnackbar
 import app.omapasswd.android.ui.vault.tell
-import app.omapasswd.android.ui.vault.kindColors
-import app.omapasswd.android.ui.vault.kindIcon
 import app.omapasswd.android.ui.vault.kindLabel
 import app.omapasswd.android.ui.vault.offerUndo
 import app.omapasswd.android.ui.vault.rememberCopy
@@ -97,44 +108,51 @@ fun ItemScreen(
         container.appScope.launch { snack.tell(res.getString(R.string.item_gone, title)) }
         onGone()
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val actions: @Composable () -> Unit = {
+        if (item != null && !vm.readOnly) {
+            val edit = stringResource(R.string.action_edit)
             if (showBack) {
+                IconButton(onClick = onEdit) {
+                    Icon(painterResource(R.drawable.ic_edit), contentDescription = edit, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                SmallButton(edit, onEdit, Modifier.semantics { contentDescription = edit })
+            }
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_delete)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            // O aviso sobrevive à tela: o escopo é o do app.
+                            container.appScope.launch {
+                                runCatching { vm.delete() }.onSuccess {
+                                    onBack()
+                                    snack.offerUndo(res.getString(R.string.item_deleted, item.title), res.getString(R.string.action_undo)) {
+                                        runCatching { vm.undoDelete() }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().then(if (showBack) Modifier.safeDrawingPadding() else Modifier).imePadding()) {
+        // No painel do tablet, as ações ficam ao lado do título.
+        if (showBack) {
+            Row(Modifier.readingWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
                 }
-            } else {
-                Box(Modifier.size(48.dp))
-            }
-            Box(Modifier.weight(1f))
-            if (item != null && !vm.readOnly) {
-                IconButton(onClick = onEdit) {
-                    Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.action_edit))
-                }
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more))
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_delete)) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
-                            onClick = {
-                                menu = false
-                                // O aviso sobrevive à tela: o escopo é o do app.
-                                container.appScope.launch {
-                                    runCatching { vm.delete() }.onSuccess {
-                                        onBack()
-                                        snack.offerUndo(res.getString(R.string.item_deleted, item.title), res.getString(R.string.action_undo)) {
-                                            runCatching { vm.undoDelete() }
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
+                Box(Modifier.weight(1f))
+                actions()
             }
         }
         if (item == null) {
@@ -142,27 +160,31 @@ fun ItemScreen(
             return@Column
         }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (showBack) 16.dp else 32.dp)
+                .padding(top = if (showBack) 0.dp else 24.dp, bottom = 32.dp).readingWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Title(item)
-            if (vm.readOnly) Banner(stringResource(R.string.item_read_only), warn = false)
+            Title(item, vm.icon(item)) { if (!showBack) actions() }
             val totp = vm.totp
-            if (totp?.clockWarning == true) Banner(stringResource(R.string.totp_clock), warn = true)
-            if (vm.warnings.breaches > 0) {
-                Banner(stringResource(R.string.warn_breached, vm.warnings.breaches.toInt()), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)
-            } else if (vm.warnings.reusedIn > 1) {
-                Banner(stringResource(R.string.warn_reused, vm.warnings.reusedIn), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)
-            } else if (vm.warnings.weak) {
-                Banner(stringResource(R.string.warn_weak), warn = true, action = stringResource(R.string.warn_open_security), onAction = onOpenSecurity)
-            }
-            Fields(item, copy)
-            if (totp != null) TotpBlock(vm, copy)
-            if (item.notes.isNotEmpty()) Group { Field(stringResource(R.string.field_notes), item.notes, copy = copy) }
-            item.fields.filter { it.value.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { custom ->
-                Group {
-                    custom.forEach { f -> Field(f.label, f.value, secret = f.kind == FieldKind.HIDDEN, copy = copy) }
+            Fields(vm, item, copy)
+            LayerGroup(inset = 16.dp) {
+                (item.data as? ItemData.Login)?.urls?.filter { it.url.isNotEmpty() }?.forEach {
+                    row { Field(stringResource(R.string.field_website), it.url, link = true, copy = copy) }
                 }
+                if (item.notes.isNotEmpty()) row { Field(stringResource(R.string.field_notes), item.notes, copy = copy) }
+            }
+            LayerGroup(inset = 16.dp) {
+                item.fields.filter { it.value.isNotEmpty() }.forEach { f ->
+                    row { Field(f.label, f.value, secret = f.kind == FieldKind.HIDDEN, copy = copy) }
+                }
+            }
+            if (vm.readOnly) Banner(stringResource(R.string.item_read_only), warn = false)
+            if (totp?.clockWarning == true) Banner(stringResource(R.string.totp_clock))
+            val see = stringResource(R.string.warn_open_security)
+            when {
+                vm.warnings.breaches > 0 -> Banner(stringResource(R.string.warn_breached, vm.warnings.breaches.toInt()), action = see, onAction = onOpenSecurity)
+                vm.warnings.reusedIn > 1 -> Banner(stringResource(R.string.warn_reused, vm.warnings.reusedIn), action = see, onAction = onOpenSecurity)
+                vm.warnings.weak -> Banner(stringResource(R.string.warn_weak), action = see, onAction = onOpenSecurity)
             }
             Attachments(
                 item.attachments,
@@ -188,18 +210,16 @@ fun ItemScreen(
 }
 
 @Composable
-private fun Title(item: ItemRecord) {
+private fun Title(item: ItemRecord, icon: ItemIcon, actions: @Composable () -> Unit) {
     val kind = kindOf(item.data)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-        val (bg, fg) = kindColors(kind)
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(bg), contentAlignment = Alignment.Center) {
-            Icon(painterResource(kindIcon(kind)), contentDescription = null, tint = fg)
-        }
-        Column(Modifier.padding(start = 16.dp)) {
-            Text(item.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        LargeItemAvatar(icon)
+        Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
             val pending = if (item.pending) " · " + stringResource(R.string.item_pending) else ""
             Text(stringResource(kindLabel(kind)) + pending, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        actions()
     }
 }
 
@@ -214,37 +234,43 @@ fun kindOf(data: ItemData): ItemKind = when (data) {
     ItemData.Document -> ItemKind.DOCUMENT
 }
 
+/** Os campos do tipo do item, no cartão de destaque; o código 2FA fecha o do login. */
 @Composable
-private fun Fields(item: ItemRecord, copy: (String, String) -> Unit) {
-    when (val d = item.data) {
-        is ItemData.Login -> Group {
-            Field(stringResource(R.string.field_username), d.username, copy = copy)
-            Field(stringResource(R.string.field_password), d.password, secret = true, copy = copy)
-            d.urls.forEach { Field(stringResource(R.string.field_website), it.url, copy = copy) }
+private fun Fields(vm: ItemViewModel, item: ItemRecord, copy: (String, String) -> Unit) {
+    LayerGroup(elevation = HeroShadow, inset = 16.dp) {
+        fun field(label: Int, value: String, secret: Boolean = false, mono: Boolean = false) {
+            if (value.isNotEmpty()) row { Field(stringResource(label), value, secret, mono, copy = copy) }
         }
-        is ItemData.Card -> Group {
-            Field(stringResource(R.string.field_holder), d.card.holder, copy = copy)
-            Field(stringResource(R.string.field_number), d.card.number, secret = true, copy = copy)
-            Field(stringResource(R.string.field_expiry), d.card.expiry, copy = copy)
-            Field(stringResource(R.string.field_cvv), d.card.cvv, secret = true, copy = copy)
-            Field(stringResource(R.string.field_pin), d.card.pin, secret = true, copy = copy)
-            Field(stringResource(R.string.field_brand), d.card.brand, copy = copy)
+        when (val d = item.data) {
+            is ItemData.Login -> {
+                field(R.string.field_username, d.username)
+                field(R.string.field_password, d.password, secret = true)
+                if (vm.totp != null) row { TotpRow(vm, copy) }
+            }
+            is ItemData.Card -> {
+                field(R.string.field_holder, d.card.holder)
+                field(R.string.field_number, d.card.number, secret = true)
+                field(R.string.field_expiry, d.card.expiry)
+                field(R.string.field_cvv, d.card.cvv, secret = true)
+                field(R.string.field_pin, d.card.pin, secret = true)
+                field(R.string.field_brand, d.card.brand)
+            }
+            is ItemData.Identity -> identityRows(d.identity).forEach { (label, value) -> field(label, value) }
+            is ItemData.WifiNetwork -> {
+                field(R.string.field_ssid, d.ssid)
+                row { Field(stringResource(R.string.field_security), stringResource(wifiLabel(d.security))) }
+                field(R.string.field_password, d.password, secret = true)
+            }
+            is ItemData.SshKey -> {
+                field(R.string.field_public_key, d.publicKey, mono = true)
+                field(R.string.field_fingerprint, d.fingerprint, mono = true)
+            }
+            is ItemData.Passkey -> {
+                field(R.string.field_site, d.rpId)
+                field(R.string.field_username, d.userName)
+            }
+            ItemData.SecureNote, ItemData.Document -> Unit
         }
-        is ItemData.Identity -> Group { identityRows(d.identity).forEach { (label, value) -> Field(stringResource(label), value, copy = copy) } }
-        is ItemData.WifiNetwork -> Group {
-            Field(stringResource(R.string.field_ssid), d.ssid, copy = copy)
-            Field(stringResource(R.string.field_security), stringResource(wifiLabel(d.security)))
-            Field(stringResource(R.string.field_password), d.password, secret = true, copy = copy)
-        }
-        is ItemData.SshKey -> Group {
-            Field(stringResource(R.string.field_public_key), d.publicKey, mono = true, copy = copy)
-            Field(stringResource(R.string.field_fingerprint), d.fingerprint, mono = true, copy = copy)
-        }
-        is ItemData.Passkey -> Group {
-            Field(stringResource(R.string.field_site), d.rpId, copy = copy)
-            Field(stringResource(R.string.field_username), d.userName, copy = copy)
-        }
-        ItemData.SecureNote, ItemData.Document -> Unit
     }
 }
 
@@ -271,25 +297,19 @@ fun wifiLabel(s: WifiSecurity) = when (s) {
     WifiSecurity.SAE -> R.string.wifi_sae
 }
 
-@Composable
-private fun Group(content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.cardLayer),
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(vertical = 8.dp)) { content() } }
-}
-
 /** Um campo com rótulo; segredos ficam mascarados até "mostrar". */
 @Composable
-private fun Field(label: String, value: String, secret: Boolean = false, mono: Boolean = false, copy: ((String, String) -> Unit)? = null) {
-    if (value.isEmpty()) return
+private fun Field(label: String, value: String, secret: Boolean = false, mono: Boolean = false, link: Boolean = false, copy: ((String, String) -> Unit)? = null) {
     var shown by rememberSaveable(label) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val text = if (secret && !shown) "•".repeat(minOf(value.length, 12)) else value
-            Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (mono || (secret && shown)) FontFamily.Monospace else FontFamily.Default))
+            if (mono || secret) {
+                SecretText(text)
+            } else {
+                Text(text, style = MaterialTheme.typography.bodyLarge, color = if (link) MaterialTheme.colorScheme.primary else Color.Unspecified)
+            }
         }
         if (secret) {
             IconButton(onClick = { shown = !shown }) {
@@ -307,7 +327,7 @@ private fun Field(label: String, value: String, secret: Boolean = false, mono: B
     }
 }
 
-/** "Reduzir movimento": sem a barra que anda, só o número. */
+/** "Reduzir movimento": o anel fica parado, só o número muda. */
 @Composable
 private fun reduceMotion(): Boolean {
     val cr = LocalContext.current.contentResolver
@@ -315,7 +335,7 @@ private fun reduceMotion(): Boolean {
 }
 
 @Composable
-private fun TotpBlock(vm: ItemViewModel, copy: (String, String) -> Unit) {
+private fun TotpRow(vm: ItemViewModel, copy: (String, String) -> Unit) {
     val code = vm.totp ?: return
     // A cada segundo: o código troca sozinho ao fim do período.
     LaunchedEffect(vm) {
@@ -326,36 +346,58 @@ private fun TotpBlock(vm: ItemViewModel, copy: (String, String) -> Unit) {
     }
     val label = stringResource(R.string.field_totp)
     val still = reduceMotion()
-    Group {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    code.code.chunked(3).joinToString(" "),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
-                )
-                Text(stringResource(R.string.totp_remaining, code.remainingSecs.toInt()), style = MaterialTheme.typography.bodySmall)
-                if (!still) {
-                    LinearProgressIndicator(
-                        progress = { code.remainingSecs.toFloat() / code.periodSecs.toFloat() },
-                        modifier = Modifier.widthIn(max = 160.dp).padding(top = 4.dp),
-                    )
-                }
-            }
-            IconButton(onClick = { copy(label, code.code) }) {
-                Icon(painterResource(R.drawable.ic_content_copy), contentDescription = stringResource(R.string.action_copy, label.lowercase()))
-            }
+    val secs = code.remainingSecs.toInt()
+    Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SecretText(code.code.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineSmall)
+        }
+        val left = stringResource(R.string.totp_remaining, secs)
+        Box(Modifier.clearAndSetSemantics { contentDescription = left }, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                progress = { if (still) 1f else secs.toFloat() / code.periodSecs.toFloat() },
+                modifier = Modifier.size(40.dp),
+                color = if (secs <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                strokeWidth = 3.dp, // fora da grade: a espessura do anel no mockup
+                trackColor = MaterialTheme.colorScheme.line,
+                gapSize = 0.dp,
+            )
+            Text("$secs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = { copy(label, code.code) }) {
+            Icon(
+                painterResource(R.drawable.ic_content_copy),
+                contentDescription = stringResource(R.string.action_copy, label.lowercase()),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
+/** Um aviso sobre o item. Com [action], ele todo é o botão. */
 @Composable
-private fun Banner(text: String, warn: Boolean, action: String? = null, onAction: () -> Unit = {}) {
+private fun Banner(text: String, warn: Boolean = true, action: String? = null, onAction: () -> Unit = {}) {
     val x = LocalExtraColors.current
-    val (bg, fg) = if (warn) x.warnContainer to x.onWarnContainer else MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).padding(16.dp)) {
-        Text(text, color = fg, style = MaterialTheme.typography.bodyMedium)
-        if (action != null) TextButton(onClick = onAction) { Text(action) }
+    val scheme = MaterialTheme.colorScheme
+    val (bg, fg) = if (warn) x.warnContainer to x.onWarnContainer else scheme.secondaryContainer to scheme.onSecondaryContainer
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.card).background(bg)
+            .then(if (action != null) Modifier.clickable(role = Role.Button, onClick = onAction) else Modifier)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(painterResource(if (warn) R.drawable.ic_warning else R.drawable.ic_visibility), contentDescription = null, tint = fg)
+        Text(
+            buildAnnotatedString {
+                append(text)
+                if (action != null) {
+                    append(" ")
+                    withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(action) }
+                }
+            },
+            color = fg,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -370,33 +412,33 @@ private fun Attachments(
     onRemove: (AttachmentInfo) -> Unit,
 ) {
     if (list.isEmpty() && readOnly) return
-    Text(stringResource(R.string.attachments), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+    SectionTitle(stringResource(R.string.attachments))
     val ctx = LocalContext.current
-    list.forEach { att ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_attach_file), contentDescription = null)
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(att.fileName, style = MaterialTheme.typography.bodyLarge)
-                Text(android.text.format.Formatter.formatShortFileSize(ctx, att.size.toLong()), style = MaterialTheme.typography.bodySmall)
-            }
-            IconButton(onClick = { onOpen(att) }) {
-                Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = stringResource(R.string.attach_open, att.fileName))
-            }
-            IconButton(onClick = { onSave(att) }) {
-                Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(R.string.attach_save, att.fileName))
-            }
-            if (!readOnly) {
-                IconButton(onClick = { onRemove(att) }) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.attach_remove, att.fileName))
-                }
+    LayerGroup {
+        list.forEach { att ->
+            row {
+                LayerRow(
+                    att.fileName,
+                    sub = android.text.format.Formatter.formatShortFileSize(ctx, att.size.toLong()),
+                    leading = { Icon(painterResource(R.drawable.ic_attach_file), contentDescription = null) },
+                    actions = {
+                        IconButton(onClick = { onOpen(att) }) {
+                            Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = stringResource(R.string.attach_open, att.fileName))
+                        }
+                        IconButton(onClick = { onSave(att) }) {
+                            Icon(painterResource(R.drawable.ic_download), contentDescription = stringResource(R.string.attach_save, att.fileName))
+                        }
+                        if (!readOnly) {
+                            IconButton(onClick = { onRemove(att) }) {
+                                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.attach_remove, att.fileName))
+                            }
+                        }
+                    },
+                )
             }
         }
     }
     if (!readOnly) {
-        OutlinedButton(onClick = onAttach, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(painterResource(R.drawable.ic_attach_file), contentDescription = null)
-            Text(stringResource(R.string.attach_file), modifier = Modifier.padding(start = 8.dp))
-        }
+        SecondaryButton(stringResource(R.string.attach_file), onAttach, enabled = !busy, icon = R.drawable.ic_attach_file)
     }
-    Box(Modifier.background(Color.Transparent))
 }

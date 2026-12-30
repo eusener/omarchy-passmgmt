@@ -46,6 +46,7 @@ class TrashTest {
         app.shows("Restore")
         app.click("Restore")
         app.shows("“Banco Exemplo” is back in its vault.")
+        app.clickIcon("Back")
         compose.onNode(hasText("Vault") and isSelectable()).performClick()
         compose.waitForIdle()
         app.listed("Banco Exemplo")

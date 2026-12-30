@@ -28,7 +28,7 @@ fun OmapasswdTheme(
         else -> LightColors
     }
     CompositionLocalProvider(LocalExtraColors provides if (darkTheme) DarkExtra else LightExtra) {
-        MaterialTheme(colorScheme = colors, typography = AppTypography) {
+        MaterialTheme(colorScheme = colors, shapes = AppShapes, typography = AppTypography) {
             // O fundo e a cor do texto de todas as telas: sem isso, um texto sem
             // cor própria fora de um Surface sai preto, invisível no tema escuro.
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)

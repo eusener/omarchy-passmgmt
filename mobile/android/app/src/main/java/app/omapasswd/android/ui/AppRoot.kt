@@ -1,5 +1,8 @@
 package app.omapasswd.android.ui
 
+import androidx.compose.runtime.mutableStateOf
+import app.omapasswd.android.ui.components.Relief
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,8 +47,16 @@ fun AppRoot(container: AppContainer) {
             }
         }
     }
+    // A força do fundo com o cofre aberto: a tela atual decide.
+    var inside by remember { mutableStateOf(Relief.REST) }
     Box(Modifier.fillMaxSize().then(touches)) {
-        Backdrop(relief = if (gate == Gate.Unlocked) 0.4f else 1f)
+        Backdrop(
+            when (gate) {
+                Gate.Unlocked -> inside
+                Gate.Locked -> Relief.LOCKED
+                else -> Relief.ENTRY
+            },
+        )
         when (val g = gate) {
             null -> Unit
             Gate.NoScreenLock -> NoScreenLockScreen(onOpenSettings = {
@@ -61,7 +72,7 @@ fun AppRoot(container: AppContainer) {
             }
             Gate.Unlocked -> GateScope(vm.store(g)) {
                 SecureWindow()
-                MainScaffold(container, onSignedOut = vm::refresh)
+                MainScaffold(container, onSignedOut = vm::refresh, onRelief = { inside = it })
             }
         }
     }

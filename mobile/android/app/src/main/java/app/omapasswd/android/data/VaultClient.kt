@@ -1,5 +1,7 @@
 package app.omapasswd.android.data
 
+import app.omapasswd.ffi.ItemKind
+import app.omapasswd.ffi.ItemIcon
 import app.omapasswd.ffi.Client
 import app.omapasswd.ffi.ClientInterface
 import app.omapasswd.ffi.PassphraseOptions
@@ -27,6 +29,9 @@ interface VaultClient : ClientInterface {
     /** O código atual de um segredo 2FA ainda não salvo. */
     fun totpCode(text: String): TotpCode
 
+    /** O ícone de um item aberto; na lista, ele já vem no resumo. */
+    fun itemIcon(kind: ItemKind, title: String, site: String): ItemIcon
+
     /** Os módulos do QR (o do Emergency Kit), para desenhar. */
     fun qrMatrix(text: String): QrMatrix
 
@@ -48,6 +53,8 @@ class FfiVaultClient private constructor(
     override fun parseTotp(text: String): TotpInfo = app.omapasswd.ffi.parseTotp(text)
 
     override fun totpCode(text: String): TotpCode = app.omapasswd.ffi.totpCode(text)
+
+    override fun itemIcon(kind: ItemKind, title: String, site: String): ItemIcon = app.omapasswd.ffi.itemIcon(kind, title, site)
 
     override fun qrMatrix(text: String): QrMatrix = app.omapasswd.ffi.qrMatrix(text)
 

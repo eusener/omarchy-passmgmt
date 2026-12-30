@@ -10,6 +10,7 @@ precision highp float;
 out vec4 o;
 uniform vec2 res;
 uniform vec2 jitter;
+uniform float fov;
 const float PI = 3.14159265;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -87,7 +88,7 @@ float occlusion(vec3 p, vec3 n) {
 }
 void main() {
     vec2 uv = (gl_FragCoord.xy + jitter - 0.5 * res) / res.y;
-    vec3 ro = vec3(0.0, 0.0, 6.2), rd = normalize(vec3(uv * 0.70, -1.0));
+    vec3 ro = vec3(0.0, 0.0, 6.2), rd = normalize(vec3(uv * fov, -1.0));
     float t = 4.5;
     for (int i = 0; i < 160; i++) { float h = map(ro + rd * t); if (h < 0.0004) break; t += h * 0.85; if (t > 9.0) break; }
     vec3 p = ro + rd * t, n = normal(p);
@@ -109,7 +110,9 @@ void main() {
 }
 </script>
 <script>
-const W = 1920, H = 1200, S = 3;
+// ?w=&h=&fov=: o app Android usa um quadrado com a porta inteira.
+const q = new URLSearchParams(location.search);
+const W = +(q.get("w") || 1920), H = +(q.get("h") || 1200), S = 3;
 const c = document.getElementById("c"); c.width = W; c.height = H;
 const g = document.createElement("canvas"); g.width = W; g.height = H;
 const gl = g.getContext("webgl2", { preserveDrawingBuffer: true });
@@ -119,6 +122,7 @@ gl.attachShader(pr, sh(gl.VERTEX_SHADER, "#version 300 es\nvoid main(){vec2 p=ve
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, document.getElementById("f").textContent));
 gl.linkProgram(pr); gl.useProgram(pr);
 gl.uniform2f(gl.getUniformLocation(pr, "res"), W, H);
+gl.uniform1f(gl.getUniformLocation(pr, "fov"), +(q.get("fov") || 0.70));
 // S×S amostras por pixel, somadas em ponto flutuante.
 const sum = new Float32Array(W * H), buf = new Uint8Array(W * H * 4);
 for (let i = 0; i < S * S; i++) {

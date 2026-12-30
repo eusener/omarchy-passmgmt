@@ -83,15 +83,26 @@ internal val DarkColors = darkColorScheme(
     onBackground = Color(0xFFDDE4E2),
 )
 
-/** Cores que o Material 3 não tem: avisos (âmbar) e o avatar de identidade. */
+/** O fundo e o desenho do ícone de um item. */
+@Immutable
+data class HueColors(val container: Color, val content: Color)
+
+/**
+ * Cores que o Material 3 não tem: avisos (âmbar) e os matizes dos ícones por
+ * contexto. O matiz neutro usa `secondaryContainer`, do tema.
+ */
 @Immutable
 data class ExtraColors(
     val warn: Color,
     val onWarn: Color,
     val warnContainer: Color,
     val onWarnContainer: Color,
-    val idContainer: Color,
-    val onIdContainer: Color,
+    val blue: HueColors,
+    val green: HueColors,
+    val purple: HueColors,
+    val yellow: HueColors,
+    val cyan: HueColors,
+    val red: HueColors,
 )
 
 internal val LightExtra = ExtraColors(
@@ -99,8 +110,12 @@ internal val LightExtra = ExtraColors(
     onWarn = Color(0xFFFFFFFF),
     warnContainer = Color(0xFFFFDCBE),
     onWarnContainer = Color(0xFF2D1600),
-    idContainer = Color(0xFFE2DFFF),
-    onIdContainer = Color(0xFF140F53),
+    blue = HueColors(Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
+    green = HueColors(Color(0xFFDCFCE7), Color(0xFF15803D)),
+    purple = HueColors(Color(0xFFF3E8FF), Color(0xFF7E22CE)),
+    yellow = HueColors(Color(0xFFFEF9C3), Color(0xFFA16207)),
+    cyan = HueColors(Color(0xFFCFFAFE), Color(0xFF0E7490)),
+    red = HueColors(Color(0xFFFFE4E6), Color(0xFFBE123C)),
 )
 
 internal val DarkExtra = ExtraColors(
@@ -108,8 +123,12 @@ internal val DarkExtra = ExtraColors(
     onWarn = Color(0xFF4A2800),
     warnContainer = Color(0xFF6A3C00),
     onWarnContainer = Color(0xFFFFDCBE),
-    idContainer = Color(0xFF413F80),
-    onIdContainer = Color(0xFFE2DFFF),
+    blue = HueColors(Color(0xFF1C2B4A), Color(0xFF93C5FD)),
+    green = HueColors(Color(0xFF183525), Color(0xFF86EFAC)),
+    purple = HueColors(Color(0xFF331F49), Color(0xFFD8B4FE)),
+    yellow = HueColors(Color(0xFF3D2D1A), Color(0xFFFDE047)),
+    cyan = HueColors(Color(0xFF18333B), Color(0xFF67E8F9)),
+    red = HueColors(Color(0xFF461B29), Color(0xFFFDA4AF)),
 )
 
 val LocalExtraColors = staticCompositionLocalOf { LightExtra }
