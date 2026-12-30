@@ -1,0 +1,11 @@
+#!/bin/sh
+# Formatação, lint e testes do app portável. Os de D-Bus rodam num barramento
+# próprio: um omapasswd aberto nunca responde por eles.
+set -eu
+cd "$(dirname -- "$0")/.."
+if [ -z "${OMAPASSWD_TEST_BUS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+    OMAPASSWD_TEST_BUS=1 exec dbus-run-session -- "$0" "$@"
+fi
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace

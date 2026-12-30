@@ -2,8 +2,8 @@
 
 export PATH := env_var('HOME') + "/.cargo/bin:" + env_var('PATH')
 
-# Formatação, lint e todos os testes (Rust, desktop, extensão).
-check: rust desktop extension scripts
+# Formatação, lint e todos os testes (Rust, desktop, app portável, extensão).
+check: rust desktop desktop-next extension scripts
 
 rust:
     cargo fmt --all -- --check
@@ -12,6 +12,9 @@ rust:
 
 desktop:
     desktop/bin/test
+
+desktop-next:
+    desktop-next/bin/test
 
 scripts:
     python3 tests/test_version_bump.py

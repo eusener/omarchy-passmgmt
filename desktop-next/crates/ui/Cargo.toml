@@ -1,0 +1,19 @@
+[package]
+name = "omapasswd-next-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Lista fechada: tests/boundary.rs recusa outra dependência.
+[dependencies]
+async-channel = "2"
+futures-channel = "0.3"
+gpui-kit.workspace = true
+omapasswd-next-platform.workspace = true
+omapasswd-proto.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+futures-executor = "0.3"

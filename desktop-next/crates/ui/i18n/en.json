@@ -1,0 +1,6 @@
+{
+  "fatal.advice": "Run \"omapasswd-next --use-current\" to go back to the current app.",
+  "fatal.graphics": "The graphics card cannot draw the app: {reason}",
+  "fatal.no_session": "There is no graphical session.",
+  "fatal.title": "omapasswd (new) could not open"
+}

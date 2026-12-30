@@ -1,0 +1,32 @@
+# App desktop portável (gpui-kit). Workspace próprio: o servidor, o app Android
+# e o app Qt compilam sem baixar o gpui.
+[workspace]
+resolver = "3"
+members = ["crates/ui", "crates/platform", "crates/app"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.101"
+
+[workspace.dependencies]
+omapasswd-next-ui = { path = "crates/ui" }
+omapasswd-next-platform = { path = "crates/platform" }
+# Versão exata: a biblioteca lança uma por semana.
+gpui-kit = "=1.2.0"
+omapasswd-proto = { path = "../crates/proto" }
+serde_json = "1"
+zeroize = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+opt-level = 1

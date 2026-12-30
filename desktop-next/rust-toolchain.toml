@@ -1,0 +1,6 @@
+# O gpui 0.3.0 usa recursos estabilizados depois do Rust 1.99.1, fixado para o
+# resto do projeto.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
