@@ -61,7 +61,7 @@
 
 ## 7. Verificação final
 
-- [ ] 7.1 Rodar `just check` e os testes de `desktop-next`; verificar tudo verde.
-- [ ] 7.2 Percorrer no Omarchy, com o daemon real e uma conta de teste, o fluxo destravar, buscar, ver, copiar, criar, editar, favoritar, apagar, desfazer, corrigir na Watchtower e mudar cada configuração; verificar com o resultado de cada passo em `desktop-next/docs/telas.md`.
+- [x] 7.1 Rodar `just check` e os testes de `desktop-next`; verificar tudo verde.
+- [x] 7.2 Percorrer no Omarchy, com o daemon real e uma conta de teste, o fluxo destravar, buscar, ver, copiar, criar, editar, favoritar, apagar, desfazer, corrigir na Watchtower e mudar cada configuração; verificar com o resultado de cada passo em `desktop-next/docs/telas.md`.
 - [ ] 7.3 **(usuário, com o agente)** Comparar cada tela com `mockups/`, em claro e escuro e nos dois idiomas; verificar com cada tela marcada como "confere" ou com a diferença aceita em `desktop-next/docs/telas.md`.
 - [ ] 7.4 **(usuário)** Usar o app novo por uma semana, também no segundo plano, com os problemas anotados em `desktop-next/docs/telas.md`; um que perca dados ou deixe um pedido sem resposta é corrigido e a semana recomeça. Verificar: uma semana sem nenhum desses.

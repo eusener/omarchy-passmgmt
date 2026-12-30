@@ -157,8 +157,8 @@ impl FakeVault {
         Self {
             status: json!({ "locked": false, "accounts": 1, "background_app": "current", "last_sync_at": 4102444800000i64 }),
             vaults: json!([
-                { "vault_id": "p", "name": "Pessoal", "permission": "admin", "shared": false },
                 { "vault_id": "f", "name": "Família", "permission": "write", "shared": true },
+                { "vault_id": "p", "name": "Pessoal", "permission": "admin", "shared": false },
                 { "vault_id": "r", "name": "Trabalho", "permission": "read", "shared": true },
             ]),
             items: items.into_iter().map(|(v, i)| (v.to_owned(), i)).collect(),

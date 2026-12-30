@@ -72,13 +72,23 @@ impl MainWindow {
         }
         self.dialog = Some(dialog);
         self.dialog_focus.focus(window, cx);
-        // O primeiro controle, que só existe depois de desenhado.
-        after_frame(window, cx, |this, window, cx| {
-            if this.dialog.is_some() && this.dialog_focus.is_focused(window) {
-                this.step_in_dialog(true, window, cx);
+        self.focus_first(5, window, cx);
+        cx.notify();
+    }
+
+    /// O primeiro controle do diálogo, que só existe depois de desenhado. Um quadro
+    /// já marcado antes de abrir passa sem ele, por isso as tentativas.
+    fn focus_first(&self, tries: u8, window: &mut Window, cx: &mut Context<Self>) {
+        after_frame(window, cx, move |this, window, cx| {
+            if this.dialog.is_none() || !this.dialog_focus.is_focused(window) {
+                return;
+            }
+            this.step_in_dialog(true, window, cx);
+            if tries > 1 && this.dialog_focus.is_focused(window) {
+                this.focus_first(tries - 1, window, cx);
+                cx.notify();
             }
         });
-        cx.notify();
     }
 
     /// O controle seguinte (ou o anterior) do diálogo, dando a volta.

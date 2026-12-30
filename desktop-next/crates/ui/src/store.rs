@@ -593,6 +593,9 @@ impl Store {
                             shared: v["shared"].as_bool().unwrap_or(false),
                         })
                         .collect();
+                // O serviço os manda pelo identificador, que é aleatório. Os só seus
+                // vêm antes: um item novo não pode cair num compartilhado por acaso.
+                self.vaults.sort_by_cached_key(|v| (v.shared, v.name.to_lowercase()));
                 if let Filter::Vault(id) = &self.filter
                     && self.vaults.iter().all(|v| &v.id != id)
                 {

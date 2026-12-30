@@ -129,7 +129,8 @@ impl Store {
         }
     }
 
-    /// O cofre de um item novo: o filtrado ou, sem ele, o primeiro com escrita.
+    /// O cofre de um item novo: o filtrado ou, sem ele, o primeiro com escrita, e um
+    /// compartilhado só se não houver outro.
     fn vault_for_new(&self) -> Option<String> {
         let filtered = match &self.filter {
             super::Filter::Vault(id) if self.can_write(id) => Some(id.clone()),

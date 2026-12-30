@@ -135,7 +135,7 @@ Ao salvar, chama `get` de novo:
 
 Um erro do `item.save` mantém a edição aberta com a mensagem do daemon. Restam milissegundos entre `get` e `item.save`, aceitos: o histórico do item guarda a versão anterior.
 
-Desfazer a exclusão usa `trash.restore`. Itens novos vão para o cofre filtrado ou, em "Todos os itens", para o primeiro com permissão de escrita.
+Desfazer a exclusão usa `trash.restore`. Itens novos vão para o cofre filtrado ou, em "Todos os itens", para o primeiro com permissão de escrita, com os não compartilhados na frente.
 
 ### D11. Segredos na memória
 
