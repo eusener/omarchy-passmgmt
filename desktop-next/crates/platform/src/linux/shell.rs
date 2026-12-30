@@ -72,6 +72,15 @@ impl Shell for LinuxShell {
         output(&mut hyprctl, HYPRCTL_WAIT).is_none_or(|json| parse_animations(&json))
     }
 
+    fn start_service(&self) {
+        let started =
+            Command::new("systemctl").args(["--user", "start", "omapasswd.socket"]).stdin(Stdio::null()).spawn();
+        match started {
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(e) => eprintln!("omapasswd-next: não consegui iniciar o serviço local: {e}"),
+        }
+    }
+
     fn open_current_app(&self) -> Result<(), String> {
         detached("omapasswd-gui", &[])
     }

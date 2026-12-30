@@ -6,15 +6,18 @@ use gpui_kit::{App, AppContext, Context, Entity};
 use omapasswd_next_platform::Transport;
 
 use crate::ipc::Client;
-use crate::store::{Call, Store};
+use crate::store::{Call, Scope, Store};
 
 pub struct AppState {
     pub store: Store,
-    client: Client,
+    /// `None` nos testes de tela, que respondem às chamadas à mão.
+    client: Option<Client>,
+    #[cfg(test)]
+    pub sent: Vec<Call>,
 }
 
 impl AppState {
-    pub fn start(transport: Arc<dyn Transport>, cx: &mut App) -> Entity<Self> {
+    pub fn start(scope: Scope, transport: Arc<dyn Transport>, cx: &mut App) -> Entity<Self> {
         let (client, events) = Client::start(transport);
         cx.new(|cx| {
             cx.spawn(async move |this, cx| {
@@ -26,8 +29,17 @@ impl AppState {
                 }
             })
             .detach();
-            Self { store: Store::default(), client }
+            Self::new(scope, Some(client))
         })
+    }
+
+    pub(crate) fn new(scope: Scope, client: Option<Client>) -> Self {
+        Self {
+            store: Store::new(scope),
+            client,
+            #[cfg(test)]
+            sent: Vec::new(),
+        }
     }
 
     /// Muda o estado e faz as chamadas que a mudança pede.
@@ -38,9 +50,14 @@ impl AppState {
     }
 
     fn send(&mut self, calls: Vec<Call>, cx: &mut Context<Self>) {
-        for call in calls {
+        let Some(client) = &self.client else {
+            #[cfg(test)]
+            self.sent.extend(calls);
+            return;
+        };
+        for mut call in calls {
             let ticket = call.ticket();
-            let reply = self.client.call(call.method, call.params);
+            let reply = client.call(call.method, std::mem::take(&mut call.params.0));
             cx.spawn(async move |this, cx| {
                 let reply = reply.await;
                 let _ = this.update(cx, |this: &mut Self, cx| {

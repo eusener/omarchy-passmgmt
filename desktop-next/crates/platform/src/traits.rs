@@ -26,6 +26,8 @@ pub trait Shell: Send + Sync {
     fn surface(&self) -> Surface;
     /// As animações do sistema estão ligadas?
     fn animations(&self) -> bool;
+    /// Põe o serviço local para rodar, se ele está parado.
+    fn start_service(&self);
     /// Abre a janela do app atual.
     fn open_current_app(&self) -> Result<(), String>;
     /// Devolve o ícone da bandeja ao app do segundo plano.

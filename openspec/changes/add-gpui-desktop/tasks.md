@@ -30,12 +30,12 @@
 
 ## 4. Painéis
 
-- [ ] 4.1 Implementar o painel de destravar com os métodos disponíveis; verificar com testes de tela dos cenários de "Campos do painel de desbloqueio".
-- [ ] 4.2 Implementar as aprovações de terminal e SSH, com os botões inativos por 500 ms; verificar com testes de digitação, clique duplo, Tab com Enter e Esc.
-- [ ] 4.3 Implementar o acesso rápido, inclusive com o cofre travado; verificar com testes de busca, cópia, Esc, perda de foco e o mesmo ícone da lista.
-- [ ] 4.4 Implementar o modal para X11 e compositores sem painel; verificar numa sessão X11 aninhada e com `OMAPASSWD_NO_PANEL=1`.
-- [ ] 4.5 Buscar o pedido só depois do primeiro quadro (D6); verificar que um pedido real, sem Vulkan e também com o binário trocado por um que aborta, abre no app atual e pode ser aprovado.
-- [ ] 4.6 Rodar no Hyprland os cenários dos dez requisitos citados em "Painéis do app portável" contra o daemon real; verificar com o resultado de cada um em `desktop-next/docs/paineis.md`.
+- [x] 4.1 Implementar o painel de destravar com os métodos disponíveis; verificar com testes de tela dos cenários de "Campos do painel de desbloqueio".
+- [x] 4.2 Implementar as aprovações de terminal e SSH, com os botões inativos por 500 ms; verificar com testes de digitação, clique duplo, Tab com Enter e Esc.
+- [x] 4.3 Implementar o acesso rápido, inclusive com o cofre travado; verificar com testes de busca, cópia, Esc, perda de foco e o mesmo ícone da lista.
+- [x] 4.4 Implementar o modal para X11 e compositores sem painel; verificar numa sessão X11 aninhada e com `OMAPASSWD_NO_PANEL=1`.
+- [x] 4.5 Buscar o pedido só depois do primeiro quadro (D6); verificar que um pedido real, sem Vulkan e também com o binário trocado por um que aborta, abre no app atual e pode ser aprovado.
+- [x] 4.6 Rodar no Hyprland os cenários dos dez requisitos citados em "Painéis do app portável" contra o daemon real; verificar com o resultado de cada um em `desktop-next/docs/paineis.md`.
 
 ## 5. Janela principal
 

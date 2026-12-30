@@ -23,7 +23,7 @@ pub fn set_language(code: &str) {
     PORTUGUESE.store(code == "pt-BR", Ordering::Relaxed);
 }
 
-fn portuguese() -> bool {
+pub(crate) fn portuguese() -> bool {
     PORTUGUESE.load(Ordering::Relaxed)
 }
 

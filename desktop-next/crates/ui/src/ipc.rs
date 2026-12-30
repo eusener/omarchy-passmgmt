@@ -13,6 +13,8 @@ use omapasswd_proto::ipc::{Request, RpcError};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+use crate::secret::wipe;
+
 /// O daemon não está ao alcance. Código só deste app.
 pub const DISCONNECTED: i64 = -1;
 
@@ -82,7 +84,10 @@ impl Client {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
         if let Some(live) = &mut *self.shared.live() {
             live.pending.insert(id, tx);
-            if send(&mut live.writer, &Request::new(id, method, params)).is_err() {
+            let mut request = Request::new(id, method, params);
+            let sent = send(&mut live.writer, &request);
+            wipe(&mut request.params);
+            if sent.is_err() {
                 live.pending.remove(&id);
                 (live.close)();
             }

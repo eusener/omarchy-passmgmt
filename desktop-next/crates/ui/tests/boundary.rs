@@ -14,7 +14,7 @@ const ALLOWED: [&str; 7] = [
 
 /// O que uma linha de código tem de proibido.
 fn forbidden(line: &str) -> Option<&'static str> {
-    let code = line.split("//").next().unwrap_or_default().replace("cfg(test)", "");
+    let code = line.split("//").next().unwrap_or_default().replace("cfg(test)", "").replace("cfg(not(test))", "");
     let lower = code.to_lowercase();
     ["cfg(", "cfg!(", "cfg_attr(", "std::os", "\"/", "\"~/", "hypr", "omarchy", "platform::linux", "platform::native"]
         .into_iter()

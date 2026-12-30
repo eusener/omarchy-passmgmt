@@ -21,6 +21,6 @@ pub use locale::OmarchyLocale;
 pub use notifier::DbusNotifier;
 pub use prefs::FilePrefs;
 pub use shell::LinuxShell;
-pub use surface::{has_display, modal_options, panel_options, refocus_signal, take};
+pub use surface::{has_display, keep_above, modal_options, panel_options};
 pub use transport::UnixTransport;
 pub use tray::SniTray;

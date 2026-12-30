@@ -87,9 +87,9 @@ impl Screen {
     }
 
     fn act(&mut self, change: impl FnOnce(&mut Store) -> Vec<Call>) {
-        for call in change(&mut self.store) {
+        for mut call in change(&mut self.store) {
             let (ticket, tx) = (call.ticket(), self.answered.clone());
-            let reply = self.client.call(call.method, call.params);
+            let reply = self.client.call(call.method, std::mem::take(&mut call.params.0));
             std::thread::spawn(move || {
                 let _ = tx.send((ticket, block_on(reply)));
             });

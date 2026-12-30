@@ -1,175 +1,253 @@
-//! O cartão de um pedido. No protótipo, só o de destravar, sem daemon.
+//! O painel de um pedido: destravar o cofre, aprovar um terminal ou uma
+//! assinatura SSH.
 
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt, App, Context, Entity, EventEmitter, KeyDownEvent, Pixels, Subscription, Window, div, px,
-    size,
+    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Pixels, SharedString, Size, Subscription, Window, div, px,
 };
+use serde_json::Value;
 
-use crate::theme::PANEL_RADIUS;
+use crate::i18n::{t, tf};
+use crate::panel::{self, Chrome, Look, PanelEvent};
+use crate::state::AppState;
+use crate::store::Prompt;
+use crate::unlock::{Draft, UnlockEvent, UnlockForm};
 
-const MARGIN: Pixels = px(8.);
-/// Largura do cartão; a superfície tem a margem dos dois lados.
-const WIDTH: Pixels = px(460.);
-pub const SURFACE: gpui_kit::Size<Pixels> = gpui_kit::Size { width: px(476.), height: px(262.) };
-
-pub enum PromptEvent {
-    Drawn,
-    Active(bool),
-    Typed(String),
-    Submitted(String),
-    Denied,
+pub const WIDTH: Pixels = px(460.);
+/// Antes de saber o pedido; depois, a altura acompanha o cartão.
+pub fn surface() -> Size<Pixels> {
+    panel::surface(WIDTH, px(180.))
 }
 
-/// Como o cartão aparece na superfície que o sistema deu.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Look {
-    /// Desce da borda de cima, que é a da barra.
-    Drop,
-    /// Já no lugar: animações desligadas, ou a janela recriada para ter o foco.
-    Still,
-    /// Janela comum, que o compositor pode esticar: o cartão fica no centro.
-    Modal,
-}
+/// O painel surge onde o ponteiro pode estar, e com o teclado: aprovar só vale
+/// depois deste tempo à vista. Negar vale desde o início.
+pub const ARM_AFTER: Duration = Duration::from_millis(500);
 
 pub struct PromptPanel {
-    password: Entity<InputState>,
-    look: Look,
+    state: Entity<AppState>,
+    chrome: Chrome,
+    focus: FocusHandle,
+    form: Option<Entity<UnlockForm>>,
+    /// Texto da janela anterior, até o formulário existir.
+    draft: Option<Draft>,
+    /// Os botões que aprovam já valem. `None` antes de o pedido aparecer.
+    armed: Option<bool>,
     drawn: bool,
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<PromptEvent> for PromptPanel {}
+impl EventEmitter<PanelEvent> for PromptPanel {}
 
-impl PromptPanel {
-    /// `typed` mantém o texto quando a janela é recriada para recuperar o foco.
-    pub fn new(typed: String, look: Look, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let password = cx.new(|cx| InputState::new(window, cx).masked(true));
-        password.update(cx, |state, cx| {
-            // `insert`, e não `default_value`, que deixa o cursor no começo.
-            state.insert(typed, window, cx);
-            state.focus(window, cx);
-        });
-        let subscriptions = vec![
-            cx.subscribe(&password, |_, state, event: &InputEvent, cx| {
-                let text = state.read(cx).value().to_string();
-                match event {
-                    InputEvent::Change => cx.emit(PromptEvent::Typed(text)),
-                    InputEvent::PressEnter { .. } => cx.emit(PromptEvent::Submitted(text)),
-                    _ => {}
-                }
-            }),
-            cx.observe_window_activation(window, |_, window, cx| {
-                cx.emit(PromptEvent::Active(window.is_window_active()));
-            }),
-        ];
-        Self { password, look, drawn: false, _subscriptions: subscriptions }
-    }
+fn text<'a>(details: &'a Value, key: &str) -> &'a str {
+    details[key].as_str().unwrap_or_default()
+}
 
-    fn submit(&mut self, cx: &mut Context<Self>) {
-        let text = self.password.read(cx).value().to_string();
-        cx.emit(PromptEvent::Submitted(text));
+/// Ícone, título e explicação de um pedido.
+fn describe(prompt: &Prompt, no_account: bool) -> (&'static str, SharedString, Option<SharedString>) {
+    let d = &prompt.details;
+    let or = |key, fallback| if text(d, key).is_empty() { t(fallback) } else { text(d, key).to_owned().into() };
+    match prompt.kind.as_str() {
+        "unlock" if no_account => ("user", t("prompt.no_account"), Some(t("prompt.no_account_body"))),
+        "unlock" => {
+            let title = match text(d, "requested_by") {
+                "gui" => return ("lock", t("unlock.locked"), None),
+                "native-host" => t("prompt.unlock_extension"),
+                "cli" => t("prompt.unlock_terminal"),
+                "ssh" => t("prompt.unlock_ssh"),
+                _ => t("prompt.unlock_program"),
+            };
+            ("lock", title, Some(t("prompt.unlock_body")))
+        }
+        "cli.approve" => {
+            let title = tf("prompt.terminal", &[("terminal", text(d, "terminal"))]);
+            ("terminal", title, Some(t("prompt.terminal_body")))
+        }
+        "ssh.sign" => {
+            let host = or("host", "prompt.unknown_host");
+            let process = or("process", "prompt.local_program");
+            let body = if d["forwarded"] == true {
+                let via = or("via", "prompt.another_machine");
+                tf("prompt.ssh_forwarded", &[("via", &via), ("host", &host)])
+            } else if text(d, "namespace") == "git" {
+                tf("prompt.ssh_git", &[("process", &process)])
+            } else if !text(d, "namespace").is_empty() {
+                tf("prompt.ssh_data", &[("namespace", text(d, "namespace")), ("process", &process)])
+            } else {
+                let pid = d["pid"].as_i64().map_or_else(|| "?".to_owned(), |pid| pid.to_string());
+                tf("prompt.ssh_host", &[("host", &host), ("process", &process), ("pid", &pid)])
+            };
+            ("key-round", tf("prompt.ssh", &[("key", text(d, "key"))]), Some(body))
+        }
+        _ => ("shield", t("prompt.unknown"), None),
     }
 }
 
-fn card(cx: &App) -> gpui_kit::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .w_full()
-        .max_w(WIDTH)
-        .p_5()
-        .rounded(PANEL_RADIUS)
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
-        .text_color(cx.theme().foreground)
+impl PromptPanel {
+    pub fn new(state: Entity<AppState>, look: Look, draft: Draft, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        // Sem botão escolhido: o foco fica no painel, que só entende Esc e Tab.
+        focus.focus(window, cx);
+        let subscriptions = vec![cx.observe_in(&state, window, |this, _, window, cx| this.on_state(window, cx))];
+        let mut this = Self {
+            state,
+            chrome: Chrome::new(look, surface().width),
+            focus,
+            form: None,
+            draft: Some(draft),
+            armed: None,
+            drawn: false,
+            _subscriptions: subscriptions,
+        };
+        this.on_state(window, cx);
+        this
+    }
+
+    /// O que foi digitado, para a janela que vai substituir esta.
+    pub fn draft(&self, cx: &gpui_kit::App) -> Draft {
+        self.form.as_ref().map(|form| form.read(cx).draft(cx)).unwrap_or_default()
+    }
+
+    fn on_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = &self.state.read(cx).store;
+        if store.finished {
+            self.leave(cx);
+        } else if let Some(prompt) = &store.prompt {
+            let wants_form = prompt.kind == "unlock" && !store.no_account();
+            let own = text(&prompt.details, "requested_by") == "gui";
+            if !wants_form {
+                // O campo que sai leva o foco junto, e sem ele o Esc não chega aqui.
+                if self.form.take().is_some() {
+                    self.focus.focus(window, cx);
+                }
+            } else if self.form.is_none() {
+                let deny = t(if own { "prompt.cancel" } else { "prompt.deny" });
+                let (state, draft) = (self.state.clone(), self.draft.take().unwrap_or_default());
+                let form = cx.new(|cx| UnlockForm::new(state, Some(deny), draft, window, cx));
+                let denied = cx.subscribe(&form, |this, _, _: &UnlockEvent, cx| this.answer(false, false, cx));
+                self._subscriptions.push(denied);
+                self.form = Some(form);
+            }
+        }
+        cx.notify();
+    }
+
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.chrome.leaving, true) {
+            return;
+        }
+        let exit = if self.state.read(cx).store.prompt.is_some() { self.chrome.exit_time() } else { Duration::ZERO };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(exit).await;
+            let _ = this.update(cx, |_, cx| cx.emit(PanelEvent::Closed));
+        })
+        .detach();
+    }
+
+    fn answer(&mut self, approved: bool, remember: bool, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| state.act(cx, |store| store.answer(approved, remember)));
+    }
+
+    /// Conta o tempo à vista a partir do primeiro quadro com o pedido.
+    fn arm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.armed.is_some() {
+            return;
+        }
+        self.armed = Some(false);
+        panel::after_frame(window, cx, |_, _, cx| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(ARM_AFTER).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.armed = Some(true);
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
+    }
+
+    fn approval_buttons(&self, prompt: &Prompt, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let ssh = prompt.kind == "ssh.sign";
+        let waiting = self.armed != Some(true);
+        div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap_2()
+            .child(
+                Button::new("prompt-deny")
+                    .ghost()
+                    .label(t("prompt.deny"))
+                    .on_click(cx.listener(|this, _, _, cx| this.answer(false, false, cx))),
+            )
+            .when(ssh && prompt.details["can_remember"] == true, |row| {
+                row.child(
+                    Button::new("prompt-remember")
+                        .outline()
+                        .label(t("prompt.allow_until_lock"))
+                        .disabled(waiting)
+                        .on_click(cx.listener(|this, _, _, cx| this.answer(true, true, cx))),
+                )
+            })
+            .child(
+                Button::new("prompt-allow")
+                    .primary()
+                    .label(t(if ssh { "prompt.allow_once" } else { "prompt.allow" }))
+                    .disabled(waiting)
+                    .on_click(cx.listener(|this, _, _, cx| this.answer(true, false, cx))),
+            )
+    }
+
+    fn no_account_buttons(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        div()
+            .flex()
+            .justify_end()
+            .gap_2()
+            .child(
+                Button::new("prompt-deny")
+                    .ghost()
+                    .label(t("prompt.cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| this.answer(false, false, cx))),
+            )
+            .child(Button::new("prompt-open-app").primary().label(t("app.open_current")).on_click(cx.listener(
+                |this, _, _, cx| {
+                    cx.emit(PanelEvent::OpenCurrentApp);
+                    this.answer(false, false, cx);
+                },
+            )))
+    }
 }
 
 impl Render for PromptPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.drawn {
-            self.drawn = true;
-            cx.on_next_frame(window, |_, window, cx| {
-                cx.emit(PromptEvent::Drawn);
-                cx.emit(PromptEvent::Active(window.is_window_active()));
-            });
+        if !std::mem::replace(&mut self.drawn, true) {
+            panel::after_frame(window, cx, |_, _, cx| cx.emit(PanelEvent::Drawn));
         }
-        let card = card(cx)
-            .child(
-                div()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .child("A extensão do navegador pediu para destravar o cofre"),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Destrave abaixo para continuar ou negue o pedido."),
-            )
-            .child(div().text_sm().child("Senha mestra"))
-            .child(Input::new(&self.password).aria_label("Senha mestra"))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("deny")
-                            .ghost()
-                            .label("Negar")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PromptEvent::Denied))),
-                    )
-                    .child(
-                        Button::new("unlock")
-                            .primary()
-                            .label("Destravar")
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-                    ),
-            );
-        let body = div()
-            .size_full()
-            .p(MARGIN)
-            .font_family(cx.theme().font_family.clone())
-            .text_size(cx.theme().font_size)
-            .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
-                "escape" => cx.emit(PromptEvent::Denied),
-                "tab" => {
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
-                    }
-                    cx.stop_propagation();
+        let body =
+            div().track_focus(&self.focus).capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    this.answer(false, false, cx);
                 }
-                _ => {}
+                panel::cycle_focus(event, window, cx);
             }));
-        // O painel acompanha a altura do cartão.
-        let body = body.when(self.look != Look::Modal, |body| {
-            body.on_children_prepainted(|bounds, window, _| {
-                if let Some(card) = bounds.first() {
-                    let height = card.size.height.ceil() + MARGIN * 2.;
-                    if window.viewport_size().height != height {
-                        window.resize(size(window.viewport_size().width, height));
-                    }
-                }
-            })
-        });
-        match self.look {
-            Look::Drop => body
-                .overflow_hidden()
-                .child(card.with_animation("drop", Animation::new(Duration::from_millis(180)), |card, t| {
-                    card.mt(-SURFACE.height * (1. - t))
-                }))
-                .into_any_element(),
-            Look::Still => body.child(card).into_any_element(),
-            Look::Modal => body.flex().items_center().justify_center().child(card).into_any_element(),
-        }
+        let store = &self.state.read(cx).store;
+        let no_account = store.no_account();
+        // Sem o pedido, nada aparece: ele pode já ter sido retirado.
+        let Some(prompt) = store.prompt.clone() else { return body.size_full().into_any_element() };
+        self.arm(window, cx);
+        let (icon, title, text) = describe(&prompt, no_account);
+        let card = panel::card("prompt-card", title.clone(), cx)
+            .p_5()
+            .gap_3p5()
+            .child(panel::header(icon, title, text, cx))
+            .map(|card| match &self.form {
+                Some(form) => card.child(form.clone()),
+                None if prompt.kind == "unlock" => card.child(self.no_account_buttons(cx)),
+                None => card.child(self.approval_buttons(&prompt, cx)),
+            });
+        self.chrome.place(body, card, cx)
     }
 }

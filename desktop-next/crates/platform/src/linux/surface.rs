@@ -1,8 +1,11 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-use gpui_kit::{Pixels, Size, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px};
+use gpui_kit::{
+    App, Pixels, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+    px,
+};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
 use crate::Surface;
 
@@ -22,12 +25,12 @@ pub fn choose(no_panel: Option<&str>, wayland: bool, hyprland: bool) -> Surface 
 
 /// O painel que desce da barra: preso só ao topo, o compositor o centra e o põe
 /// abaixo da zona exclusiva da barra, no monitor em foco.
-pub fn panel_options(size: Size<Pixels>) -> WindowOptions {
+pub fn panel_options(app_id: &str, size: Size<Pixels>) -> WindowOptions {
     WindowOptions {
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds { origin: Default::default(), size })),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("omapasswd-next".into()),
+        app_id: Some(app_id.into()),
         kind: WindowKind::LayerShell(LayerShellOptions {
             namespace: "omapasswd-next".into(),
             layer: Layer::Overlay,
@@ -41,31 +44,44 @@ pub fn panel_options(size: Size<Pixels>) -> WindowOptions {
 }
 
 /// O modal, onde não há layer-shell.
-pub fn modal_options(size: Size<Pixels>) -> WindowOptions {
+pub fn modal_options(app_id: &str, size: Size<Pixels>, cx: &App) -> WindowOptions {
     WindowOptions {
         titlebar: None,
-        window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds { origin: Default::default(), size })),
+        window_bounds: Some(WindowBounds::centered(None, size, cx)),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("omapasswd-next".into()),
-        // Tamanho fixo: é por ele que os compositores lado a lado fazem a janela flutuar.
-        kind: WindowKind::PopUp,
+        // Sem a barra de título do gerenciador: o cartão já tem título e botões.
+        window_decorations: Some(WindowDecorations::Client),
+        app_id: Some(app_id.into()),
+        // `PopUp`, no X11, foge do gerenciador de janelas e não recebe o teclado.
+        kind: WindowKind::Dialog,
         is_resizable: false,
-        window_min_size: Some(size),
+        // A altura acompanha o conteúdo, para mais ou para menos.
+        window_min_size: Some(Size { width: size.width, height: px(120.) }),
         ..Default::default()
     }
 }
 
-/// Protótipo: SIGUSR1 faz o papel do `prompt_focus` do daemon.
-pub fn refocus_signal() -> Arc<AtomicBool> {
-    let flag = Arc::new(AtomicBool::new(false));
-    if let Err(e) = signal_hook::flag::register(signal_hook::consts::SIGUSR1, flag.clone()) {
-        eprintln!("omapasswd-next: SIGUSR1 indisponível: {e}");
+/// Pede para o modal ficar acima das outras janelas. Só o X11 tem esse pedido.
+pub fn keep_above(window: &Window) {
+    let id = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xcb(handle)) => handle.window.get(),
+        _ => return,
+    };
+    if let Err(e) = ask_above(id) {
+        eprintln!("omapasswd-next: não consegui pôr o painel acima das outras janelas: {e}");
     }
-    flag
 }
 
-pub fn take(flag: &AtomicBool) -> bool {
-    flag.swap(false, Ordering::Relaxed)
+fn ask_above(window: u32) -> Result<(), Box<dyn std::error::Error>> {
+    const ADD: u32 = 1;
+    const FROM_APP: u32 = 1;
+    let (x, screen) = x11rb::connect(None)?;
+    let state = x.intern_atom(false, b"_NET_WM_STATE")?.reply()?.atom;
+    let above = x.intern_atom(false, b"_NET_WM_STATE_ABOVE")?.reply()?.atom;
+    let event = ClientMessageEvent::new(32, window, state, [ADD, above, 0, FROM_APP, 0]);
+    let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+    x.send_event(false, x.setup().roots[screen].root, mask, event)?.check()?;
+    Ok(())
 }
 
 /// Sem sessão gráfica, o gpui abre janelas que ninguém vê e o processo fica
