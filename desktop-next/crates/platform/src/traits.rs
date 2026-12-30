@@ -30,6 +30,8 @@ pub trait Shell: Send + Sync {
     fn start_service(&self);
     /// Abre a janela do app atual.
     fn open_current_app(&self) -> Result<(), String>;
+    /// Abre o acesso rápido do app do segundo plano, no processo dele.
+    fn open_quick(&self) -> Result<(), String>;
     /// Devolve o ícone da bandeja ao app do segundo plano.
     fn start_background_app(&self) -> Result<(), String>;
 }
@@ -115,8 +117,9 @@ pub enum TrayAction {
 
 pub trait TrayHandle: Send {
     fn update(&self, state: TrayState);
-    /// O ícone é deste app? Falso enquanto o outro ainda tem o dele.
-    fn owned(&self) -> bool;
+    /// O ícone está à vista? Falso enquanto o outro app ainda tem o dele, e sem
+    /// uma barra que mostre ícones.
+    fn active(&self) -> bool;
 }
 
 /// Descartar o `TrayHandle` tira o ícone.

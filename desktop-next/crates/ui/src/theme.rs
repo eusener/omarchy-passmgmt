@@ -94,8 +94,13 @@ pub const DARK: Palette = Palette {
 
 /// Uma vez por processo, antes da primeira janela.
 pub fn init(preference: ThemePreference, system_dark: bool, cx: &mut App) {
-    let font = include_bytes!("../fonts/JetBrainsMono.ttf");
-    if let Err(e) = cx.text_system().add_fonts(vec![Cow::Borrowed(font.as_slice())]) {
+    // Um arquivo por peso: de uma fonte variável, o gpui só desenha o normal.
+    let fonts: [&[u8]; 3] = [
+        include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
+        include_bytes!("../fonts/JetBrainsMono-Medium.ttf"),
+        include_bytes!("../fonts/JetBrainsMono-SemiBold.ttf"),
+    ];
+    if let Err(e) = cx.text_system().add_fonts(fonts.map(Cow::Borrowed).to_vec()) {
         eprintln!("omapasswd-next: fonte embutida recusada: {e}");
     }
     apply(preference, system_dark, cx);

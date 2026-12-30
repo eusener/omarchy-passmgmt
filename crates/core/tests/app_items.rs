@@ -144,3 +144,32 @@ async fn chave_ssh_com_senha() {
     assert!(matches!(import_ssh_key(ENCRYPTED.into(), Some("errada".into())).await, Err(Error::WrongPassphrase(_))));
     assert!(import_ssh_key(ENCRYPTED.into(), Some("segredo".into())).await.is_ok());
 }
+
+/// Cada campo de texto tem o próprio botão de copiar nas telas.
+#[tokio::test]
+async fn every_text_field_has_a_name_to_copy() {
+    let s = support::start().await;
+    let (_dir, mut acc, vault) = open(&s, "campos@exemplo.com").await;
+    let mut item = login("GitHub", "s3nha");
+    item.notes = "uma nota".into();
+    if let ItemData::Login(l) = &mut item.data {
+        for url in ["github.com", "gist.github.com"] {
+            l.urls.push(serde_json::from_value(serde_json::json!({ "url": url })).unwrap());
+        }
+    }
+    let id = acc.save_item(&vault, item).unwrap().id.clone();
+    let copy = |acc: &OpenAccount, id: &str, field: &str| acc.field(&vault, id, field).ok();
+    assert_eq!(copy(&acc, &id, "url").as_deref(), Some("github.com"));
+    assert_eq!(copy(&acc, &id, "url.1").as_deref(), Some("gist.github.com"));
+    assert_eq!(copy(&acc, &id, "notes").as_deref(), Some("uma nota"));
+    for missing in ["url.2", "url.x", "pin", "nada"] {
+        assert_eq!(copy(&acc, &id, missing), None, "{missing}");
+    }
+    let identity = serde_json::json!({ "type": "identity", "full_name": "Ana", "city": "Recife", "phone": "" });
+    let mut item = Item::new(String::new(), "Ana".into(), serde_json::from_value(identity).unwrap(), 0);
+    item.notes = String::new();
+    let id = acc.save_item(&vault, item).unwrap().id.clone();
+    assert_eq!(copy(&acc, &id, "city").as_deref(), Some("Recife"));
+    assert_eq!(copy(&acc, &id, "phone"), None, "vazio é o mesmo que ausente");
+    assert_eq!(copy(&acc, &id, "notes"), None);
+}

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use omapasswd_next_ui::ipc::{Client, DISCONNECTED, Event, Reply};
-use omapasswd_next_ui::store::{Call, ItemKey, Link, Store, SyncState, Ticket};
+use omapasswd_next_ui::store::{Call, Intent, ItemKey, Link, Store, SyncState, Ticket};
 use serde_json::{Value, json};
 use support::FakeDaemon;
 
@@ -140,7 +140,7 @@ fn key() -> ItemKey {
 fn editing(daemon: &FakeDaemon) -> Screen {
     let mut screen = Screen::new(daemon);
     screen.until(SECOND * 3, "a lista chega", |s| !s.items.is_empty() && !s.vaults.is_empty());
-    screen.act(|s| s.select(key()));
+    screen.act(|s| s.request(Intent::Select(key())));
     screen.until(SECOND, "o detalhe chega", |s| s.detail.is_some());
     screen.act(|s| s.start_edit());
     screen.until(SECOND, "a edição começa", |s| s.edit.is_some());

@@ -12,10 +12,15 @@ const ALLOWED: [&str; 7] = [
     "zeroize",
 ];
 
+/// As raízes dos caminhos dentro de um item e das respostas do daemon.
+const JSON: [&str; 6] = ["data/", "fields/", "favorite", "item/", "notes\"", "title\""];
+
 /// O que uma linha de código tem de proibido.
 fn forbidden(line: &str) -> Option<&'static str> {
     let code = line.split("//").next().unwrap_or_default().replace("cfg(test)", "").replace("cfg(not(test))", "");
     let lower = code.to_lowercase();
+    // Um caminho dentro do JSON do item ("/data/password") não é um arquivo.
+    let lower = JSON.iter().fold(lower, |line, root| line.replace(&format!("\"/{root}"), "\""));
     ["cfg(", "cfg!(", "cfg_attr(", "std::os", "\"/", "\"~/", "hypr", "omarchy", "platform::linux", "platform::native"]
         .into_iter()
         .find(|bad| lower.contains(bad))

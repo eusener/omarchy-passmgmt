@@ -12,7 +12,11 @@ type Catalog = BTreeMap<String, Value>;
 
 static EN: LazyLock<Catalog> = LazyLock::new(|| parse(include_str!("../i18n/en.json")));
 static PT_BR: LazyLock<Catalog> = LazyLock::new(|| parse(include_str!("../i18n/pt-BR.json")));
+#[cfg(not(test))]
 static PORTUGUESE: AtomicBool = AtomicBool::new(false);
+// Os testes rodam juntos, cada um no idioma dele.
+#[cfg(test)]
+thread_local!(static PORTUGUESE: AtomicBool = const { AtomicBool::new(false) });
 
 fn parse(json: &str) -> Catalog {
     serde_json::from_str(json).expect("catálogo embutido válido")
@@ -20,11 +24,21 @@ fn parse(json: &str) -> Catalog {
 
 /// Um idioma sem catálogo usa o inglês.
 pub fn set_language(code: &str) {
-    PORTUGUESE.store(code == "pt-BR", Ordering::Relaxed);
+    with(|p| p.store(code == "pt-BR", Ordering::Relaxed));
 }
 
 pub(crate) fn portuguese() -> bool {
-    PORTUGUESE.load(Ordering::Relaxed)
+    with(|p| p.load(Ordering::Relaxed))
+}
+
+#[cfg(not(test))]
+fn with<R>(f: impl FnOnce(&AtomicBool) -> R) -> R {
+    f(&PORTUGUESE)
+}
+
+#[cfg(test)]
+fn with<R>(f: impl FnOnce(&AtomicBool) -> R) -> R {
+    PORTUGUESE.with(f)
 }
 
 fn look_up(key: &str, count: Option<i64>, portuguese: bool) -> &str {

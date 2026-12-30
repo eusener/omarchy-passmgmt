@@ -96,6 +96,35 @@ impl Client {
     }
 }
 
+/// Devolve o segundo plano ao app atual, sem janela: serve para quando este não
+/// consegue desenhar.
+pub fn use_current_app(transport: &dyn Transport) -> Result<(), String> {
+    let Connection { reader, mut writer, close } = transport.connect().map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(reader);
+    let mut ask = |id: u64, method: &str, params: Value| -> Result<Value, String> {
+        send(&mut writer, &Request::new(id, method, params)).map_err(|e| e.to_string())?;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+                return Err(disconnected().message);
+            }
+            let Some(mut message) = parse(&line).filter(|m| m["id"] == id) else { continue };
+            return match message["error"]["message"].as_str() {
+                Some(reason) => Err(reason.to_owned()),
+                None => Ok(message["result"].take()),
+            };
+        }
+    };
+    let done = ask(0, "hello", json!({ "role": "gui", "client": "omapasswd-next" }))
+        .and_then(|_| ask(1, "settings", Value::Null))
+        .and_then(|mut settings| {
+            settings["background_app"] = json!("current");
+            ask(2, "settings.set", settings)
+        });
+    close();
+    done.map(drop)
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
         self.shared.stopped.store(true, Ordering::SeqCst);

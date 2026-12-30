@@ -85,6 +85,10 @@ impl Shell for LinuxShell {
         detached("omapasswd-gui", &[])
     }
 
+    fn open_quick(&self) -> Result<(), String> {
+        detached("omapasswd", &["quick"])
+    }
+
     fn start_background_app(&self) -> Result<(), String> {
         detached("omapasswd", &["tray"])
     }

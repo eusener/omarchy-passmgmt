@@ -41,23 +41,27 @@ pub struct QuickPanel {
 
 impl EventEmitter<PanelEvent> for QuickPanel {}
 
-/// O ícone de um item, igual na lista, no detalhe e aqui.
+/// O ícone de um item, igual na lista, na Watchtower e aqui.
 pub fn item_tile(item: &Item, cx: &App) -> gpui_kit::Div {
-    let icon = icons::for_item(&item.kind, &item.title, &item.site);
+    tile(&item.kind, &item.title, &item.site, px(34.), cx)
+}
+
+pub fn tile(kind: &str, title: &str, site: &str, size: Pixels, cx: &App) -> gpui_kit::Div {
+    let icon = icons::for_item(kind, title, site);
     let (color, background) = if cx.theme().mode.is_dark() { icon.hue.dark } else { icon.hue.light };
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(34.))
+        .size(size)
         .rounded(cx.theme().radius)
         .bg(gpui_kit::rgba(background))
-        .child(svg().path(icons::path(icon.name)).size(px(18.)).text_color(gpui_kit::rgba(color)))
+        .child(svg().path(icons::path(icon.name)).size((size * 0.53).round()).text_color(gpui_kit::rgba(color)))
 }
 
 /// Uma tecla, desenhada como tecla.
-fn key(name: &'static str, cx: &App) -> gpui_kit::Div {
+pub(crate) fn key(name: &'static str, cx: &App) -> gpui_kit::Div {
     div()
         .px_1p5()
         .border_1()

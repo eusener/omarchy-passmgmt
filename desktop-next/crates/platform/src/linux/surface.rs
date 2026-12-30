@@ -1,7 +1,7 @@
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui_kit::{
-    App, Pixels, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
-    px,
+    App, Pixels, Size, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowKind, WindowOptions, px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x11rb::connection::Connection;
@@ -39,6 +39,19 @@ pub fn panel_options(app_id: &str, size: Size<Pixels>) -> WindowOptions {
             keyboard_interactivity: KeyboardInteractivity::OnDemand,
             ..Default::default()
         }),
+        ..Default::default()
+    }
+}
+
+/// A janela principal. A barra de título é do compositor; onde ele não desenha
+/// uma, é da própria janela.
+pub fn main_options(title: gpui_kit::SharedString, size: Size<Pixels>, min: Size<Pixels>, cx: &App) -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions { title: Some(title), appears_transparent: true, ..Default::default() }),
+        window_bounds: Some(WindowBounds::centered(None, size, cx)),
+        window_decorations: Some(WindowDecorations::Server),
+        app_id: Some("omapasswd-next".into()),
+        window_min_size: Some(min),
         ..Default::default()
     }
 }

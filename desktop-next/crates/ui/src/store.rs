@@ -1,11 +1,26 @@
 //! O estado do app, sem janelas nem rede: recebe avisos e respostas do daemon e
 //! devolve as chamadas a fazer. As janelas só desenham o que está aqui.
 
+mod edit;
+mod settings;
+mod watch;
+
+use std::collections::{BTreeSet, VecDeque};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use omapasswd_proto::ipc::{RpcError, codes};
 use serde_json::{Value, json};
 
+pub use edit::{Edit, Problem};
+pub use watch::{Group, Watchtower};
+
+use crate::fields;
+use crate::icons::fold;
 use crate::ipc::{DISCONNECTED, Event, Reply};
-use crate::secret::{Secret, wipe};
+use crate::secret::Secret;
+
+/// Um sync mais velho que isto não garante que o servidor ainda responde.
+const FRESH_SYNC: Duration = Duration::from_secs(5 * 60);
 
 /// A conexão com o daemon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -120,18 +135,102 @@ pub struct ItemKey {
     pub id: String,
 }
 
-/// Uma edição em andamento: o item como estava e só os campos que mudaram.
+/// O que a janela mostra ao lado da barra lateral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Items,
+    Watchtower,
+    Settings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Favorites,
+    Vault(String),
+    Kind(&'static str),
+}
+
+impl Filter {
+    fn admits(&self, item: &Item) -> bool {
+        match self {
+            Self::All => true,
+            Self::Favorites => item.favorite,
+            Self::Vault(id) => &item.key.vault == id,
+            Self::Kind(kind) => item.kind == *kind,
+        }
+    }
+}
+
+/// O que sai de uma edição, e por isso pode precisar de confirmação.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    Select(ItemKey),
+    /// Abre o item já em edição.
+    Edit(ItemKey),
+    New(&'static str),
+    /// Cancela a edição.
+    Close,
+    Quit,
+}
+
+/// Um aviso passageiro.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// O rótulo do campo e em quantos segundos a cópia é apagada.
+    Copied(String, i64),
+    /// O item não tem o campo (título, rótulo).
+    NothingToCopy(String, String),
+    CopyFailed,
+    Trashed(String),
+    Ignored,
+    Checked,
+    CheckIncomplete,
+    NoVault,
+    Failed(RpcError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Undo {
+    Trash(ItemKey),
+    Ignore(ItemKey),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    /// Cada aviso tem o seu, para o prazo de um não fechar o seguinte.
+    pub id: u64,
+    pub notice: Notice,
+    pub undo: Option<Undo>,
+}
+
+/// O código 2FA do item à vista.
 #[derive(Debug)]
-pub struct Edit {
-    pub key: ItemKey,
-    pub original: Secret,
-    pub changed: Secret,
+pub struct Totp {
+    pub code: Secret,
+    pub period: i64,
+    /// Segundos desde a época Unix.
+    pub expires_at: i64,
+}
+
+impl Totp {
+    pub fn remaining(&self, now: i64) -> i64 {
+        (self.expires_at - now).clamp(0, self.period)
+    }
+}
+
+/// Segundos desde a época Unix.
+pub fn unix_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SyncState {
     #[default]
     Idle,
+    Syncing,
     Offline,
     Error,
 }
@@ -140,6 +239,7 @@ pub enum SyncState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
     Status,
+    Accounts,
     Vaults,
     Items,
     Detail(ItemKey),
@@ -151,12 +251,50 @@ pub enum Tag {
     Prompt,
     Answer,
     Copy(String, CopyField),
+    /// Um campo do item à vista: o título dele e o rótulo do campo.
+    CopyValue(String, String),
+    /// O item com os segredos, para mostrar este campo.
+    Reveal(ItemKey, String),
+    Totp(ItemKey),
+    /// O item como está agora, antes de gravar a edição.
+    SaveCheck(ItemKey),
+    Save,
+    FavoriteSource(ItemKey),
+    Favorite(ItemKey),
+    /// Com o título, para o aviso.
+    Trash(ItemKey, String),
+    Restore(ItemKey),
+    Watchtower,
+    Check,
+    Ignore(ItemKey, bool),
+    Generate,
+    Settings,
+    SettingSource,
+    SettingSaved,
+    Sync,
+    Lock,
+    ShowUnlock,
 }
 
 impl Tag {
     /// O que veio do cofre não vale depois de travar; o resto, sim.
     fn is_vault_data(&self) -> bool {
-        matches!(self, Tag::Vaults | Tag::Items | Tag::Detail(_) | Tag::EditSource(_) | Tag::Search(_))
+        use Tag::*;
+        !matches!(
+            self,
+            Status
+                | Accounts
+                | Unlock(_)
+                | Prompt
+                | Answer
+                | Copy(..)
+                | Settings
+                | SettingSource
+                | SettingSaved
+                | Sync
+                | Lock
+                | ShowUnlock
+        )
     }
 }
 
@@ -186,11 +324,49 @@ pub struct Store {
     pub link: Link,
     pub status: Option<Status>,
     pub sync: SyncState,
+    /// E-mail e servidor de cada conta deste dispositivo.
+    pub accounts: Vec<(String, String)>,
     pub vaults: Vec<Vault>,
+    /// Todos os itens; no acesso rápido, só os da busca.
     pub items: Vec<Item>,
+    /// Já se sabe o que há no cofre: antes disso, uma lista vazia não diz nada.
+    pub loaded: bool,
+    /// O resultado da última busca, na janela.
+    found: Vec<Item>,
+    /// O que a lista da janela mostra: a busca dentro do filtro.
+    pub listed: Vec<Item>,
+    /// A lista mudou de assunto: a posição volta ao começo.
+    from_the_top: bool,
+    pub page: Page,
+    pub filter: Filter,
     pub selected: Option<ItemKey>,
     pub detail: Option<Secret>,
+    /// O item com os segredos, só enquanto algum está à vista.
+    revealed: Option<Secret>,
+    /// Os caminhos dos segredos à vista.
+    visible: BTreeSet<String>,
+    pub totp: Option<Totp>,
+    asking_totp: bool,
     pub edit: Option<Edit>,
+    /// Quantas edições já começaram: cada uma tem o próprio formulário.
+    pub edits: u32,
+    /// O que espera a confirmação de descartar a edição.
+    pub pending: Option<Intent>,
+    /// A saída foi pedida e confirmada.
+    pub quitting: bool,
+    pub toast: Option<Toast>,
+    toasts: u64,
+    pub watchtower: Option<Watchtower>,
+    pub checking: bool,
+    /// A última senha do gerador, enquanto ele está aberto.
+    pub generated: Option<Secret>,
+    pub settings: Option<Value>,
+    setting_changes: VecDeque<(&'static str, Value)>,
+    /// Quantas vezes o segundo plano foi devolvido ao app atual por este.
+    pub handed_over: u32,
+    /// Quantas vezes o desbloqueio pedido na bandeja precisou da janela.
+    pub window_requests: u32,
+    showing_unlock: bool,
     pub scope: Scope,
     /// O pedido deste painel, depois de o daemon o entregar.
     pub prompt: Option<Prompt>,
@@ -203,7 +379,7 @@ pub struct Store {
     pub unlock_error: Option<(Method, RpcError)>,
     /// O texto buscado; `items` traz o resultado dele.
     pub query: String,
-    /// A posição escolhida em `items`.
+    /// A posição escolhida na lista.
     pub cursor: usize,
     pub copy_failure: Option<CopyFailure>,
     /// A janela já desenhou: só então o pedido pode ser buscado.
@@ -217,7 +393,7 @@ fn text(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or_default().to_owned()
 }
 
-fn parse_item(v: &Value) -> Item {
+pub(crate) fn parse_item(v: &Value) -> Item {
     let username = text(v, "username");
     Item {
         key: ItemKey { vault: text(v, "vault_id"), id: text(v, "id") },
@@ -255,7 +431,14 @@ impl Store {
             Scope::Quick => return vec![self.ask_search()],
             Scope::Prompt(_) => return Vec::new(),
         }
-        let mut calls = vec![self.ask(Tag::Vaults, "vaults", json!({})), self.ask(Tag::Items, "list", json!({}))];
+        let mut calls = vec![
+            self.ask(Tag::Vaults, "vaults", json!({})),
+            self.ask(Tag::Items, "list", json!({})),
+            self.ask_watchtower(),
+        ];
+        if !self.query.is_empty() {
+            calls.push(self.ask_search());
+        }
         calls.extend(self.selected.as_ref().map(|key| self.ask_detail(key)));
         calls
     }
@@ -283,11 +466,48 @@ impl Store {
         self.epoch += 1;
         self.vaults.clear();
         self.items.clear();
-        self.selected = None;
-        self.detail = None;
+        self.loaded = false;
+        self.found.clear();
+        self.listed.clear();
+        self.clear_detail();
         self.edit = None;
+        self.pending = None;
+        self.toast = None;
+        self.watchtower = None;
+        self.checking = false;
+        self.generated = None;
         self.cursor = 0;
         self.copy_failure = None;
+        if self.scope == Scope::Window {
+            self.query.clear();
+        }
+    }
+
+    fn clear_detail(&mut self) {
+        self.selected = None;
+        self.detail = None;
+        self.totp = None;
+        self.asking_totp = false;
+        self.hide_secrets();
+    }
+
+    fn hide_secrets(&mut self) {
+        self.revealed = None;
+        self.visible.clear();
+    }
+
+    fn say(&mut self, notice: Notice, undo: Option<Undo>) {
+        self.toasts += 1;
+        self.toast = Some(Toast { id: self.toasts, notice, undo });
+    }
+
+    /// Recalcula a lista da janela, com a escolha no mesmo item.
+    fn refresh(&mut self) {
+        let at = self.listed.get(self.cursor).map(|i| i.key.clone());
+        let source = if self.query.is_empty() { &self.items } else { &self.found };
+        self.listed = source.iter().filter(|i| self.filter.admits(i)).cloned().collect();
+        let at = at.filter(|_| !std::mem::take(&mut self.from_the_top));
+        self.cursor = at.and_then(|key| self.listed.iter().position(|i| i.key == key)).unwrap_or(0);
     }
 
     pub fn on_event(&mut self, event: Event) -> Vec<Call> {
@@ -296,12 +516,16 @@ impl Store {
                 self.link = Link::Up;
                 return match self.scope {
                     Scope::Prompt(_) => self.ask_prompt(),
-                    _ => vec![self.ask_status()],
+                    Scope::Quick => vec![self.ask_status()],
+                    Scope::Window => {
+                        vec![self.ask_status(), self.ask_settings(), self.ask(Tag::Accounts, "accounts", Value::Null)]
+                    }
                 };
             }
             Event::Disconnected => {
                 self.link = Link::Down;
                 self.status = None;
+                self.sync = SyncState::Idle;
                 self.forget();
                 // O daemon já recusou o pedido de um painel que perdeu a conexão.
                 self.finished |= self.prompt.is_some();
@@ -334,7 +558,9 @@ impl Store {
                 self.forget();
                 vec![self.ask_status()]
             }
+            "settings_changed" if self.scope == Scope::Window => vec![self.ask_status(), self.ask_settings()],
             "unlocked" | "settings_changed" => vec![self.ask_status()],
+            "watchtower_changed" if self.open() && self.scope == Scope::Window => vec![self.ask_watchtower()],
             "vaults_changed" if self.open() => self.ask_contents(),
             "synced" => {
                 self.sync = sync_state(&params);
@@ -351,6 +577,10 @@ impl Store {
         }
         match (ticket.tag, &mut reply) {
             (Tag::Status, Ok(s)) => return self.on_status(&s.0),
+            (Tag::Accounts, Ok(v)) => {
+                let accounts = v.0.as_array().into_iter().flatten();
+                self.accounts = accounts.map(|a| (text(a, "email"), text(a, "server_url"))).collect();
+            }
             (Tag::Vaults, Ok(v)) => {
                 self.vaults =
                     v.0.as_array()
@@ -363,21 +593,67 @@ impl Store {
                             shared: v["shared"].as_bool().unwrap_or(false),
                         })
                         .collect();
+                if let Filter::Vault(id) = &self.filter
+                    && self.vaults.iter().all(|v| &v.id != id)
+                {
+                    self.filter = Filter::All;
+                    self.refresh();
+                }
             }
             (Tag::Items, Ok(v)) => {
+                self.loaded = true;
                 self.items = v.0.as_array().into_iter().flatten().map(parse_item).collect();
+                self.items.sort_by_cached_key(|i| fold(&i.title));
+                self.refresh();
             }
             (Tag::Detail(key), reply) if self.selected.as_ref() == Some(&key) => match reply {
-                Ok(v) => self.detail = Some(std::mem::take(v)),
-                Err(e) if e.code == codes::NOT_FOUND => {
-                    self.selected = None;
-                    self.detail = None;
-                }
+                Ok(v) => return self.on_detail(key, std::mem::take(v)),
+                Err(e) if e.code == codes::NOT_FOUND => self.clear_detail(),
                 Err(_) => {}
             },
-            (Tag::EditSource(key), Ok(v)) if self.selected.as_ref() == Some(&key) && self.edit.is_none() => {
-                let original = Secret(v.0["item"].take());
-                self.edit = Some(Edit { key, original, changed: Secret(json!({})) });
+            (Tag::EditSource(key), reply) => self.on_edit_source(key, reply),
+            (Tag::SaveCheck(key), reply) => return self.on_save_check(key, reply),
+            (Tag::Save, reply) => return self.on_saved(reply),
+            (Tag::FavoriteSource(key), reply) => return self.on_favorite_source(key, reply),
+            (Tag::Trash(key, title), reply) => self.on_trashed(key, title, reply),
+            (Tag::Restore(key), Ok(_)) => return self.request(Intent::Select(key)),
+            (Tag::Reveal(key, path), Ok(v)) if self.selected.as_ref() == Some(&key) => {
+                self.revealed = Some(Secret(v.0["item"].take()));
+                self.visible.insert(path);
+            }
+            (Tag::Totp(key), reply) if self.selected.as_ref() == Some(&key) => {
+                self.asking_totp = false;
+                self.totp = reply.as_mut().ok().map(|v| Totp {
+                    code: Secret(v.0["code"].take()),
+                    period: v.0["period"].as_i64().unwrap_or(30),
+                    expires_at: unix_now() + v.0["remaining"].as_i64().unwrap_or(0),
+                });
+            }
+            (Tag::Watchtower, Ok(v)) => self.watchtower = Some(Watchtower::parse(&v.0)),
+            (Tag::Check, reply) => self.on_checked(reply),
+            (Tag::Ignore(key, ignored), reply) => return self.on_ignored(key, ignored, reply),
+            (Tag::Generate, Ok(v)) => self.generated = Some(std::mem::take(v)),
+            (Tag::Settings, Ok(v)) => self.settings = Some(v.0.take()),
+            (Tag::SettingSource, reply) => return self.on_setting_source(reply),
+            (Tag::SettingSaved, reply) => return self.on_setting_saved(reply),
+            (Tag::Sync, reply) => {
+                self.sync = reply.as_ref().map_or(SyncState::Error, |v| sync_state(&v.0));
+            }
+            (Tag::ShowUnlock, reply) => {
+                if std::mem::take(&mut self.showing_unlock) && reply.is_err() {
+                    self.window_requests += 1;
+                }
+            }
+            (Tag::CopyValue(_, label), Ok(v)) => {
+                self.say(Notice::Copied(label, v.0["clear_after_secs"].as_i64().unwrap_or(0)), None);
+            }
+            (Tag::CopyValue(title, label), Err(e)) => {
+                let missing = e.code == codes::NOT_FOUND;
+                self.say(if missing { Notice::NothingToCopy(title, label) } else { Notice::CopyFailed }, None);
+            }
+            (Tag::Search(query), Ok(v)) if query == self.query && self.scope == Scope::Window => {
+                self.found = v.0.as_array().into_iter().flatten().map(parse_item).collect();
+                self.refresh();
             }
             (Tag::Search(query), Ok(v)) if query == self.query => {
                 self.items = v.0.as_array().into_iter().flatten().map(parse_item).collect();
@@ -403,9 +679,38 @@ impl Store {
             (Tag::Copy(title, field), Err(e)) => {
                 self.copy_failure = Some(CopyFailure { title, field, missing: e.code == codes::NOT_FOUND });
             }
+            (Tag::Favorite(_) | Tag::Restore(_) | Tag::Reveal(..) | Tag::Lock, Err(e)) => {
+                self.say(Notice::Failed(e.clone()), None);
+            }
             _ => {}
         }
         Vec::new()
+    }
+
+    fn on_detail(&mut self, key: ItemKey, detail: Secret) -> Vec<Call> {
+        let has_totp = !detail.0.pointer("/item/data/totp").unwrap_or(&Value::Null).is_null();
+        if self.detail.as_ref().map(|d| &d.0["item"]) != Some(&detail.0["item"]) {
+            // Os segredos à vista podem não ser mais os do item.
+            self.hide_secrets();
+            self.totp = None;
+        }
+        self.detail = Some(detail);
+        if has_totp && self.totp.is_none() && !self.asking_totp { vec![self.ask_totp(key)] } else { Vec::new() }
+    }
+
+    fn ask_totp(&mut self, key: ItemKey) -> Call {
+        self.asking_totp = true;
+        let params = json!({ "vault": key.vault, "item": key.id });
+        self.ask(Tag::Totp(key), "totp", params)
+    }
+
+    /// Passou um segundo: um código vencido é trocado.
+    pub fn tick(&mut self, now: i64) -> Vec<Call> {
+        let expired = self.totp.as_ref().is_some_and(|t| now >= t.expires_at);
+        match self.selected.clone() {
+            Some(key) if expired && !self.asking_totp => vec![self.ask_totp(key)],
+            _ => Vec::new(),
+        }
     }
 
     fn on_status(&mut self, s: &Value) -> Vec<Call> {
@@ -428,7 +733,14 @@ impl Store {
                 self.forget();
                 Vec::new()
             }
-            (_, true) if !was_open || self.items.is_empty() => self.ask_contents(),
+            (_, true) if !was_open || self.items.is_empty() => {
+                let mut calls = self.ask_contents();
+                let age = unix_now() - s["last_sync_at"].as_i64().unwrap_or(0) / 1000;
+                if !was_open && self.scope == Scope::Window && age > FRESH_SYNC.as_secs() as i64 {
+                    calls.extend(self.sync_now());
+                }
+                calls
+            }
             _ => Vec::new(),
         }
     }
@@ -489,13 +801,19 @@ impl Store {
         }
         self.query = query.to_owned();
         self.cursor = 0;
+        self.from_the_top = true;
+        if self.scope == Scope::Window && query.is_empty() {
+            self.refresh();
+            return Vec::new();
+        }
         if self.open() { vec![self.ask_search()] } else { Vec::new() }
     }
 
     /// Move a escolha na lista, sem dar a volta.
     pub fn step(&mut self, by: isize) {
         self.copy_failure = None;
-        self.cursor = self.cursor.saturating_add_signed(by).min(self.items.len().saturating_sub(1));
+        let count = if self.scope == Scope::Window { self.listed.len() } else { self.items.len() };
+        self.cursor = self.cursor.saturating_add_signed(by).min(count.saturating_sub(1));
     }
 
     /// Copia um campo do item escolhido. O segredo não passa por este processo.
@@ -506,39 +824,115 @@ impl Store {
         vec![self.ask(Tag::Copy(item.title.clone(), field), "copy", params)]
     }
 
+    /// Copia um campo do item à vista.
+    pub fn copy_value(&mut self, field: &str, label: String) -> Vec<Call> {
+        let Some(key) = self.selected.clone() else { return Vec::new() };
+        let title =
+            self.detail.as_ref().map(|d| fields::text(&d.0["item"], fields::TITLE).to_owned()).unwrap_or_default();
+        let params = json!({ "vault_id": key.vault, "item_id": key.id, "field": field });
+        vec![self.ask(Tag::CopyValue(title, label), "copy", params)]
+    }
+
+    pub fn show_filter(&mut self, filter: Filter) {
+        self.page = Page::Items;
+        if self.filter != filter {
+            self.filter = filter;
+            self.from_the_top = true;
+            self.refresh();
+        }
+    }
+
+    pub fn count(&self, filter: &Filter) -> usize {
+        self.items.iter().filter(|i| filter.admits(i)).count()
+    }
+
+    pub fn can_write(&self, vault: &str) -> bool {
+        self.vaults.iter().any(|v| v.id == vault && v.writable)
+    }
+
+    pub fn vault_name(&self, id: &str) -> &str {
+        self.vaults.iter().find(|v| v.id == id).map_or("", |v| &v.name)
+    }
+
     /// Mostra um item, com os segredos ocultos.
-    pub fn select(&mut self, key: ItemKey) -> Vec<Call> {
-        self.edit = None;
-        self.detail = None;
+    fn select(&mut self, key: ItemKey) -> Vec<Call> {
+        self.clear_detail();
+        if let Some(at) = self.listed.iter().position(|i| i.key == key) {
+            self.cursor = at;
+        }
         let call = self.ask_detail(&key);
         self.selected = Some(key);
         vec![call]
     }
 
-    /// Pede o item com os segredos: sem eles, salvar gravaria os pontinhos.
-    pub fn start_edit(&mut self) -> Vec<Call> {
-        let Some(key) = self.selected.clone().filter(|_| self.edit.is_none()) else { return Vec::new() };
+    /// Mostra ou oculta um segredo do item à vista.
+    pub fn toggle_secret(&mut self, path: &str) -> Vec<Call> {
+        if self.visible.remove(path) {
+            if self.visible.is_empty() {
+                self.revealed = None;
+            }
+            return Vec::new();
+        }
+        if self.revealed.is_some() {
+            self.visible.insert(path.to_owned());
+            return Vec::new();
+        }
+        let Some(key) = self.selected.clone() else { return Vec::new() };
         let params = json!({ "vault": key.vault, "item": key.id, "reveal": true });
-        vec![self.ask(Tag::EditSource(key), "get", params)]
+        vec![self.ask(Tag::Reveal(key, path.to_owned()), "get", params)]
     }
 
-    /// Registra um campo mudado na edição, pelo caminho dele (`/data/password`).
-    pub fn change(&mut self, field: &str, mut value: Value) {
-        let Some(edit) = &mut self.edit else { return wipe(&mut value) };
-        let Some(changed) = edit.changed.0.as_object_mut() else { return };
-        if edit.original.0.pointer(field) == Some(&value) {
-            // Voltou ao que era.
-            if let Some(mut old) = changed.remove(field) {
-                wipe(&mut old);
+    /// O segredo em `path`, se está à vista.
+    pub fn secret(&self, path: &str) -> Option<&Value> {
+        self.revealed.as_ref().filter(|_| self.visible.contains(path)).and_then(|item| item.0.pointer(path))
+    }
+
+    pub fn undo(&mut self) -> Vec<Call> {
+        match self.toast.take().and_then(|t| t.undo) {
+            Some(Undo::Trash(key)) => {
+                let params = json!({ "vault": key.vault, "item": key.id });
+                vec![self.ask(Tag::Restore(key), "trash.restore", params)]
             }
-            wipe(&mut value);
-        } else if let Some(mut old) = changed.insert(field.to_owned(), value) {
-            wipe(&mut old);
+            Some(Undo::Ignore(key)) => self.ignore(key, false),
+            None => Vec::new(),
         }
     }
 
-    pub fn has_changes(&self) -> bool {
-        self.edit.as_ref().is_some_and(|e| e.changed.0.as_object().is_some_and(|c| !c.is_empty()))
+    pub fn dismiss_toast(&mut self, id: u64) {
+        if self.toast.as_ref().is_some_and(|t| t.id == id) {
+            self.toast = None;
+        }
+    }
+
+    pub fn generate(&mut self, options: Value) -> Vec<Call> {
+        vec![self.ask(Tag::Generate, "generate", options)]
+    }
+
+    pub fn sync_now(&mut self) -> Vec<Call> {
+        self.sync = SyncState::Syncing;
+        vec![self.ask(Tag::Sync, "sync", Value::Null)]
+    }
+
+    pub fn lock(&mut self) -> Vec<Call> {
+        vec![self.ask(Tag::Lock, "lock", Value::Null)]
+    }
+
+    /// Pede ao daemon o painel de desbloqueio. Sem ninguém para abri-lo, ou sem
+    /// conta para destravar, a janela é que mostra o que fazer.
+    pub fn show_unlock(&mut self) -> Vec<Call> {
+        if self.link != Link::Up || self.no_account() {
+            self.window_requests += 1;
+            return Vec::new();
+        }
+        self.showing_unlock = true;
+        vec![self.ask(Tag::ShowUnlock, "unlock.show", Value::Null)]
+    }
+
+    /// O daemon não confirmou o painel a tempo.
+    pub fn unlock_not_shown(&mut self) {
+        if std::mem::take(&mut self.showing_unlock) {
+            self.window_requests += 1;
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use ksni::blocking::{Handle, TrayMethods};
 use zbus::blocking::{Connection, fdo::DBusProxy};
@@ -9,6 +10,11 @@ use crate::{Tray, TrayAction, TrayHandle, TrayState};
 
 /// Só quem tem este nome mostra ícone: os dois apps desktop o disputam.
 const NAME: &str = "dev.omapasswd.Tray";
+/// A barra que mostra os ícones.
+const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+
+/// Quanto a barra tem para tirar o ícone.
+const BAR_WAIT: Duration = Duration::from_secs(1);
 
 type OnAction = Arc<dyn Fn(TrayAction) + Send + Sync>;
 
@@ -54,12 +60,21 @@ impl ksni::Tray for Icon {
             let action = *action;
             ksni::menu::StandardItem {
                 label: label.clone(),
+                // Travado, não há o que sincronizar.
+                enabled: action != TrayAction::Sync || !self.state.locked,
                 activate: Box::new(move |icon: &mut Self| (icon.on_action)(action)),
                 ..Default::default()
             }
             .into()
         };
-        self.state.items.iter().map(entry).collect()
+        let mut menu = Vec::new();
+        for item in &self.state.items {
+            if item.0 == TrayAction::Quit {
+                menu.push(ksni::MenuItem::Separator);
+            }
+            menu.push(entry(item));
+        }
+        menu
     }
 }
 
@@ -67,6 +82,7 @@ struct Shown {
     handle: Arc<std::sync::Mutex<Option<Handle<Icon>>>>,
     state: Arc<std::sync::Mutex<TrayState>>,
     owned: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
     bus: Connection,
     name: String,
 }
@@ -84,13 +100,14 @@ impl Tray for SniTray {
             handle: Arc::default(),
             state: state.clone(),
             owned: owned.clone(),
+            closed: Arc::default(),
             bus: bus.clone(),
             name: self.name.clone(),
         };
-        let handle = shown.handle.clone();
+        let (handle, closed) = (shown.handle.clone(), shown.closed.clone());
         let start = move || {
             let mut handle = handle.lock().unwrap_or_else(|e| e.into_inner());
-            if handle.is_none() {
+            if handle.is_none() && !closed.load(Ordering::SeqCst) {
                 let state = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let icon = Icon { state, on_action: on_action.clone() };
                 // Sem barra agora, o ícone aparece quando ela subir.
@@ -129,15 +146,28 @@ impl TrayHandle for Shown {
         }
     }
 
-    fn owned(&self) -> bool {
-        self.owned.load(Ordering::SeqCst)
+    fn active(&self) -> bool {
+        let bar = || DBusProxy::new(&self.bus)?.name_has_owner(WATCHER.try_into()?).map_err(zbus::Error::from);
+        self.owned.load(Ordering::SeqCst) && bar().unwrap_or(false)
     }
 }
 
 impl Drop for Shown {
     fn drop(&mut self) {
-        if let Some(handle) = self.handle.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            handle.shutdown().wait();
+        let icon = {
+            let mut handle = self.handle.lock().unwrap_or_else(|e| e.into_inner());
+            // Quem ainda espera a vez não mostra mais nada.
+            self.closed.store(true, Ordering::SeqCst);
+            handle.take()
+        };
+        if let Some(icon) = icon {
+            // Uma barra travada não prende o app.
+            let (done, wait) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                icon.shutdown().wait();
+                let _ = done.send(());
+            });
+            let _ = wait.recv_timeout(BAR_WAIT);
         }
         // O ícone sai antes do nome: nunca há dois.
         let _ = self.bus.release_name(self.name.as_str());
@@ -147,7 +177,7 @@ impl Drop for Shown {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
 
@@ -156,6 +186,21 @@ mod tests {
         while !ok() {
             assert!(start.elapsed() < Duration::from_secs(3), "{what}");
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Uma barra que só anota os ícones que se registram.
+    #[derive(Default)]
+    struct Bar(Arc<std::sync::Mutex<Vec<String>>>);
+
+    #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
+    impl Bar {
+        fn register_status_notifier_item(&self, service: String) {
+            self.0.lock().unwrap().push(service);
+        }
+        #[zbus(property)]
+        fn is_status_notifier_host_registered(&self) -> bool {
+            true
         }
     }
 
@@ -169,11 +214,17 @@ mod tests {
         let state =
             TrayState { locked: true, title: "omapasswd".into(), items: vec![(TrayAction::Quit, "Sair".into())] };
         let first = tray.show(state.clone(), Arc::new(|_| {})).unwrap();
-        assert!(first.owned());
+        assert!(!first.active(), "sem barra, ninguém vê o ícone");
+        let icons = Bar::default();
+        let registered = icons.0.clone();
+        let bar = Connection::session().unwrap();
+        bar.object_server().at("/StatusNotifierWatcher", icons).unwrap();
+        bar.request_name(WATCHER).unwrap();
+        wait("a barra que chega depois mostra o ícone", || first.active() && registered.lock().unwrap().len() == 1);
         let second = tray.show(state.clone(), Arc::new(|_| {})).unwrap();
-        assert!(!second.owned(), "um ícone só");
+        assert!(!second.active(), "um ícone só");
         second.update(TrayState { locked: false, ..state });
         drop(first);
-        wait("o segundo assume", || second.owned());
+        wait("o segundo assume", || second.active() && registered.lock().unwrap().len() == 2);
     }
 }

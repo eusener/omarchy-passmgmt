@@ -173,10 +173,34 @@ impl OpenAccount {
                 .fields
                 .iter()
                 .find(|f| f.label.eq_ignore_ascii_case(field) || f.id == field)
-                .map(|f| f.value.clone()),
+                .map(|f| f.value.clone())
+                .or_else(|| plain_field(&item, field)),
         };
         value.ok_or_else(|| Error::NotFound(format!("o item não tem o campo {field}")))
     }
+}
+
+/// Os demais campos de texto do item, pelo nome que têm no esquema.
+fn plain_field(item: &Item, field: &str) -> Option<String> {
+    let value = match (field, &item.data) {
+        ("notes", _) => item.notes.clone(),
+        ("url", ItemData::Login(l)) => l.urls.first()?.url.clone(),
+        // Os outros sites do login: `url.1`, `url.2`…
+        (f, ItemData::Login(l)) if f.starts_with("url.") => l.urls.get(f[4..].parse::<usize>().ok()?)?.url.clone(),
+        (_, ItemData::Card(c)) => match field {
+            "pin" => c.pin.clone(),
+            "holder" => c.holder.clone(),
+            "expiry" => c.expiry.clone(),
+            "issuer" => c.issuer.clone(),
+            _ => return None,
+        },
+        ("ssid", ItemData::WifiNetwork(w)) => w.ssid.clone(),
+        ("rp_id", ItemData::Passkey(p)) => p.rp_id.clone(),
+        ("user_name", ItemData::Passkey(p)) => p.user_name.clone(),
+        (_, ItemData::Identity(i)) => serde_json::to_value(i).ok()?.get(field)?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    Some(value).filter(|v| !v.is_empty())
 }
 
 /// Endereço e chave fixada do servidor: o bastante para conectar sem a conta.

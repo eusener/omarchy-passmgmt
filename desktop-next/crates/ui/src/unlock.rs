@@ -34,6 +34,8 @@ pub struct UnlockForm {
     key_open: bool,
     /// O botão que recusa o pedido, ao lado do Destravar.
     deny: Option<SharedString>,
+    /// Na janela: botões de largura inteira e os outros métodos lado a lado.
+    wide: bool,
     was_unlocking: Option<Method>,
     _subscriptions: Vec<Subscription>,
 }
@@ -65,10 +67,23 @@ impl UnlockForm {
             cx.observe_in(&state, window, Self::on_state),
         ];
         let was_unlocking = state.read(cx).store.unlocking;
-        let form =
-            Self { state, password, pin, key_open: draft.key_open, deny, was_unlocking, _subscriptions: subscriptions };
+        let form = Self {
+            state,
+            password,
+            pin,
+            key_open: draft.key_open,
+            deny,
+            wide: false,
+            was_unlocking,
+            _subscriptions: subscriptions,
+        };
         form.focus(window, cx);
         form
+    }
+
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -148,7 +163,8 @@ impl UnlockForm {
                 Button::new("unlock-show-key")
                     .outline()
                     .icon(Icon::empty().path(icons::path("key-round")))
-                    .label(t("unlock.use_key"))
+                    .label(t(if self.wide { "unlock.short_key" } else { "unlock.use_key" }))
+                    .accessibility_label(t("unlock.use_key"))
                     .disabled(busy.is_some() || !key.library)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.key_open = true;
@@ -199,6 +215,7 @@ impl Render for UnlockForm {
         let empty = self.password.read(cx).value().is_empty();
         let key = status.as_ref().and_then(|s| s.security_key);
         let quick = status.as_ref().is_some_and(|s| s.quick_unlock);
+        let wide = self.wide;
         let fingerprint = status.as_ref().is_some_and(|s| s.fingerprint);
         // A digital está pronta, mas a senha mestra ainda não foi usada nesta sessão.
         let hint = status
@@ -206,6 +223,7 @@ impl Render for UnlockForm {
             .filter(|s| s.fingerprint && !s.quick_unlock)
             .map(|s| t(if s.quick_unlock_enabled { "unlock.fingerprint_after" } else { "unlock.fingerprint_off" }));
 
+        let others = key.is_some() || quick || hint.is_some();
         div()
             .flex()
             .flex_col()
@@ -238,25 +256,46 @@ impl Render for UnlockForm {
                     .child(
                         Button::new("unlock-submit")
                             .primary()
+                            .when(wide, |button| button.flex_1())
                             .label(t(if busy == Some(Method::Password) { "unlock.unlocking" } else { "unlock.unlock" }))
                             .disabled(busy.is_some() || empty)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(Method::Password, window, cx))),
                     ),
             )
-            .when(key.is_some() || quick || hint.is_some(), |form| {
-                form.child(div().h(px(1.)).w_full().bg(cx.theme().border))
+            .when(others, |form| {
+                let line = || div().h(px(1.)).flex_1().bg(cx.theme().border);
+                let or = wide
+                    .then(|| div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(t("unlock.or")));
+                let divider = div().flex().items_center().gap_3().child(line());
+                form.child(match or {
+                    Some(or) => divider.child(or).child(line()),
+                    None => divider,
+                })
             })
-            .children(key.map(|key| self.key_section(key, busy, cx)))
+            .children((quick || key.is_some()).then(|| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .map(|methods| if wide && !self.key_open { methods.items_end() } else { methods.flex_col() })
+                    .when(quick, |methods| {
+                        let (short, long) = if fingerprint {
+                            ("unlock.short_fingerprint", "unlock.with_fingerprint")
+                        } else {
+                            ("unlock.short_system", "unlock.with_system")
+                        };
+                        methods.child(
+                            Button::new("unlock-quick")
+                                .outline()
+                                .when(wide && !self.key_open, |button| button.flex_1())
+                                .icon(Icon::empty().path(icons::path("fingerprint")))
+                                .label(t(if wide { short } else { long }))
+                                .accessibility_label(t(long))
+                                .disabled(busy.is_some())
+                                .on_click(cx.listener(|this, _, window, cx| this.submit(Method::Quick, window, cx))),
+                        )
+                    })
+                    .children(key.map(|key| self.key_section(key, busy, cx).when(wide, |section| section.flex_1())))
+            }))
             .children(hint.map(|text| div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(text)))
-            .when(quick, |form| {
-                form.child(
-                    Button::new("unlock-quick")
-                        .outline()
-                        .icon(Icon::empty().path(icons::path("fingerprint")))
-                        .label(t(if fingerprint { "unlock.with_fingerprint" } else { "unlock.with_system" }))
-                        .disabled(busy.is_some())
-                        .on_click(cx.listener(|this, _, window, cx| this.submit(Method::Quick, window, cx))),
-                )
-            })
     }
 }

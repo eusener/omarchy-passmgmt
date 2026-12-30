@@ -124,12 +124,16 @@ fn plain(c: char) -> char {
     }
 }
 
-/// As palavras inteiras do texto, sem acentos nem maiúsculas. Inteiras, para
-/// "golfe" não virar a companhia aérea.
-fn words(text: &str) -> Vec<String> {
+/// Sem acentos nem maiúsculas, para comparar e ordenar.
+pub fn fold(text: &str) -> String {
     // Um acento separado da letra (U+0300 a U+036F) some.
-    let text: String =
-        text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(plain).collect();
+    text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(plain).collect()
+}
+
+/// As palavras inteiras do texto. Inteiras, para "golfe" não virar a companhia
+/// aérea.
+fn words(text: &str) -> Vec<String> {
+    let text = fold(text);
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).map(Into::into).collect()
 }
 
@@ -184,6 +188,7 @@ const SVGS: &[(&str, &[u8])] = &[
     ("copy", include_bytes!("../icons/copy.svg")),
     ("credit-card", include_bytes!("../icons/credit-card.svg")),
     ("database", include_bytes!("../icons/database.svg")),
+    ("dices", include_bytes!("../icons/dices.svg")),
     ("dumbbell", include_bytes!("../icons/dumbbell.svg")),
     ("external-link", include_bytes!("../icons/external-link.svg")),
     ("eye", include_bytes!("../icons/eye.svg")),
@@ -223,6 +228,7 @@ const SVGS: &[(&str, &[u8])] = &[
     ("smartphone", include_bytes!("../icons/smartphone.svg")),
     ("sparkles", include_bytes!("../icons/sparkles.svg")),
     ("star", include_bytes!("../icons/star.svg")),
+    ("star-filled", include_bytes!("../icons/star-filled.svg")),
     ("terminal", include_bytes!("../icons/terminal.svg")),
     ("ticket", include_bytes!("../icons/ticket.svg")),
     ("trash", include_bytes!("../icons/trash.svg")),

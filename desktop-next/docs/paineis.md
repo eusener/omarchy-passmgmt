@@ -13,7 +13,7 @@ Feita em 2026-12-30 com os binários deste branch (release no app novo), num Hyp
 | | Abaixo da barra, sem cobri-la | real, no painel de destravar, com barra de 26 px |
 | | Janela principal aberta | real, com a janela do app atual |
 | | App fechado; responder encerra o processo | real |
-| | App na bandeja | falta: depende da bandeja do app novo (grupo 5) |
+| | App na bandeja | real, com destravar e com uma assinatura SSH aprovada e outra negada; a janela continua escondida |
 | Campos do painel | Digitar sem clicar, senha errada, Esc | real |
 | | Sem conta no dispositivo | real |
 | | Autenticação do sistema por cima | teste; falta com o polkit de verdade |

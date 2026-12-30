@@ -39,18 +39,18 @@
 
 ## 5. Janela principal
 
-- [ ] 5.1 Implementar a janela única, o desbloqueio e os estados sem conta, serviço parado, reconexão e servidor inacessível; verificar com testes de senha errada, métodos indisponíveis, segunda abertura e cada estado, e a imagem ao lado de `mockups/travado-claro.png`.
-- [ ] 5.2 Implementar a barra lateral e a lista com busca, contagens e teclado; verificar com testes de filtro, busca dentro do filtro e categoria vazia, e com 2.000 itens criando só as linhas visíveis, com busca respondida em até 100 ms.
-- [ ] 5.3 Implementar o detalhe, com copiar, revelar, força, 2FA e alerta; verificar com testes de cada cenário de "Detalhe do item".
-- [ ] 5.4 Implementar criação, edição e favoritos sem perda de dados (D10); verificar com testes que mudam só o título de um item com segredos, anexos, tags e campos extras e comparam o resto do JSON, e com teste de cofre só de leitura.
-- [ ] 5.5 Implementar o aviso de item mudado ou apagado, a falha ao salvar, a confirmação ao descartar e o desfazer da exclusão; verificar com testes de cada cenário.
-- [ ] 5.6 Implementar o gerador; verificar com testes de tamanho, símbolos e frase-senha, usando `generate` do daemon.
-- [ ] 5.7 Implementar a Watchtower, com ignorar e desfazer; verificar com testes de contagem, de correção e do mesmo ícone da lista.
-- [ ] 5.8 Implementar as Configurações, com as listas dos mockups (`source/Main.dc.html`); verificar com testes de valor fora da lista e de mudanças alternadas nos dois apps.
-- [ ] 5.9 Implementar as ações que levam ao app atual; verificar que cada função listada em "Funções que ficam no app atual" tem a ação, que ela mostra a janela do atual (também com ele na bandeja) e que a ausência do binário é explicada.
-- [ ] 5.10 Implementar os atalhos e a sobreposição de `?`, e nomear todos os controles; verificar com testes de tela que nenhum controle fica sem nome e que os segredos ocultos não aparecem na árvore de acessibilidade.
+- [x] 5.1 Implementar a janela única, o desbloqueio e os estados sem conta, serviço parado, reconexão e servidor inacessível; verificar com testes de senha errada, métodos indisponíveis, segunda abertura e cada estado, e a imagem ao lado de `mockups/travado-claro.png`.
+- [x] 5.2 Implementar a barra lateral e a lista com busca, contagens e teclado; verificar com testes de filtro, busca dentro do filtro e categoria vazia, e com 2.000 itens criando só as linhas visíveis, com busca respondida em até 100 ms.
+- [x] 5.3 Implementar o detalhe, com copiar, revelar, força, 2FA e alerta; verificar com testes de cada cenário de "Detalhe do item".
+- [x] 5.4 Implementar criação, edição e favoritos sem perda de dados (D10); verificar com testes que mudam só o título de um item com segredos, anexos, tags e campos extras e comparam o resto do JSON, e com teste de cofre só de leitura.
+- [x] 5.5 Implementar o aviso de item mudado ou apagado, a falha ao salvar, a confirmação ao descartar e o desfazer da exclusão; verificar com testes de cada cenário.
+- [x] 5.6 Implementar o gerador; verificar com testes de tamanho, símbolos e frase-senha, usando `generate` do daemon.
+- [x] 5.7 Implementar a Watchtower, com ignorar e desfazer; verificar com testes de contagem, de correção e do mesmo ícone da lista.
+- [x] 5.8 Implementar as Configurações, com as listas dos mockups (`source/Main.dc.html`); verificar com testes de valor fora da lista e de mudanças alternadas nos dois apps.
+- [x] 5.9 Implementar as ações que levam ao app atual; verificar que cada função listada em "Funções que ficam no app atual" tem a ação, que ela mostra a janela do atual (também com ele na bandeja) e que a ausência do binário é explicada.
+- [x] 5.10 Implementar os atalhos e a sobreposição de `?`, e nomear todos os controles; verificar com testes de tela que nenhum controle fica sem nome e que os segredos ocultos não aparecem na árvore de acessibilidade.
 
-- [ ] 5.11 Implementar o ícone na bandeja, o menu, o início com a sessão a troca do app do segundo plano e `--use-current` (D6); verificar os cenários de bandeja e de "Escolha do app do segundo plano" com um StatusNotifierWatcher de teste, contando um ícone só em cada passo, e uma vez na barra do Omarchy.
+- [x] 5.11 Implementar o ícone na bandeja, o menu, o início com a sessão a troca do app do segundo plano e `--use-current` (D6); verificar os cenários de bandeja e de "Escolha do app do segundo plano" com um StatusNotifierWatcher de teste, contando um ícone só em cada passo, e uma vez na barra do Omarchy.
 
 ## 6. Pacote e CI
 
