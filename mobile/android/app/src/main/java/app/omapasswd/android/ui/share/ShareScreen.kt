@@ -212,7 +212,7 @@ private fun MemberRow(vm: ShareViewModel, m: Member, canManage: Boolean) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Text(m.email.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             val title = when {
                 m.you -> stringResource(R.string.share_you, m.email)
                 m.email in vm.invited -> stringResource(R.string.share_invited, m.email)

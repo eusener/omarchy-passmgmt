@@ -51,6 +51,7 @@ import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
 import app.omapasswd.android.platform.rememberFilePicker
 import app.omapasswd.android.ui.components.ErrorText
+import app.omapasswd.android.ui.components.cardLayer
 import app.omapasswd.android.ui.enter.errorText
 import app.omapasswd.android.ui.theme.LocalExtraColors
 import app.omapasswd.android.ui.vault.LocalSnackbar
@@ -142,7 +143,7 @@ fun ItemScreen(
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Title(item)
             if (vm.readOnly) Banner(stringResource(R.string.item_read_only), warn = false)
@@ -195,7 +196,7 @@ private fun Title(item: ItemRecord) {
             Icon(painterResource(kindIcon(kind)), contentDescription = null, tint = fg)
         }
         Column(Modifier.padding(start = 16.dp)) {
-            Text(item.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(item.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
             val pending = if (item.pending) " · " + stringResource(R.string.item_pending) else ""
             Text(stringResource(kindLabel(kind)) + pending, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -273,10 +274,10 @@ fun wifiLabel(s: WifiSecurity) = when (s) {
 @Composable
 private fun Group(content: @Composable () -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.cardLayer),
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(vertical = 4.dp)) { content() } }
+    ) { Column(Modifier.padding(vertical = 8.dp)) { content() } }
 }
 
 /** Um campo com rótulo; segredos ficam mascarados até "mostrar". */
@@ -374,7 +375,7 @@ private fun Attachments(
     list.forEach { att ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_attach_file), contentDescription = null)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 Text(att.fileName, style = MaterialTheme.typography.bodyLarge)
                 Text(android.text.format.Formatter.formatShortFileSize(ctx, att.size.toLong()), style = MaterialTheme.typography.bodySmall)
             }

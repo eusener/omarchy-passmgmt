@@ -76,7 +76,7 @@ fun StepScreen(
 fun PrimaryButton(text: String, onClick: () -> Unit, busy: Boolean = false, enabled: Boolean = true) {
     Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         // Do tamanho do texto e na cor dele: cabe no botão e aparece em qualquer tema.
-        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
         Text(text)
     }
 }

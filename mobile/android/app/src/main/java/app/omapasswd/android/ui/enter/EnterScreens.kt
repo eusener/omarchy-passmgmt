@@ -179,7 +179,7 @@ private fun Welcome(vm: EnterViewModel, error: String?) {
 @Composable
 private fun Facts(rows: List<Pair<Int, String>>, mono: String? = null, monoLabel: Int? = null) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             rows.forEach { (label, value) ->
                 Column {
                     Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

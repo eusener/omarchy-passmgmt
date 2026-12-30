@@ -1,10 +1,8 @@
 package app.omapasswd.android.ui
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -19,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omapasswd.android.AppContainer
+import app.omapasswd.android.ui.components.Backdrop
 import app.omapasswd.android.ui.enter.EnterFlow
 import app.omapasswd.android.ui.enter.EnterViewModel
 import app.omapasswd.android.ui.settings.RevokedScreen
@@ -45,7 +44,8 @@ fun AppRoot(container: AppContainer) {
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(touches)) {
+    Box(Modifier.fillMaxSize().then(touches)) {
+        Backdrop(relief = if (gate == Gate.Unlocked) 0.4f else 1f)
         when (val g = gate) {
             null -> Unit
             Gate.NoScreenLock -> NoScreenLockScreen(onOpenSettings = {

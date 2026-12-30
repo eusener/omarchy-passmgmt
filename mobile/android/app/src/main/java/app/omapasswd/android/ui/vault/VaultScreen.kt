@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
 import app.omapasswd.android.ui.components.aboveKeyboard
+import app.omapasswd.android.ui.components.cardLayer
 import app.omapasswd.ffi.ItemKind
 import app.omapasswd.ffi.ItemSummary
 import app.omapasswd.ffi.SyncState
@@ -129,24 +130,24 @@ fun VaultScreen(
                 val n = vm.items.size
                 val shape = when {
                     n == 1 -> RoundedCornerShape(24.dp)
-                    i == 0 -> RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp)
-                    i == n - 1 -> RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp)
-                    else -> RoundedCornerShape(6.dp)
+                    i == 0 -> RoundedCornerShape(24.dp, 24.dp, 8.dp, 8.dp)
+                    i == n - 1 -> RoundedCornerShape(8.dp, 8.dp, 24.dp, 24.dp)
+                    else -> RoundedCornerShape(8.dp)
                 }
                 val what = s.mainField?.let { stringResource(mainFieldLabel(it)) }
                 val isSelected = s.selected()
                 Row(
                     Modifier.fillMaxWidth().clip(shape)
-                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.cardLayer)
                         .semantics { this.selected = isSelected }
-                        .clickable { onOpen(s) }.padding(start = 12.dp, end = 4.dp),
+                        .clickable { onOpen(s) }.padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val (bg, fg) = kindColors(s.kind)
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(kindIcon(s.kind)), contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(bg), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(kindIcon(s.kind)), contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val detail = listOfNotNull(s.detail.ifEmpty { null }, if (s.hasTotp) "2FA" else null).joinToString(" · ")
                         if (detail.isNotEmpty()) {
@@ -203,7 +204,7 @@ private fun Header(
         Column(Modifier.weight(1f)) {
             Box {
                 Row(
-                    Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.vault_switch)) { open = true }
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.vault_switch)) { open = true }
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -284,12 +285,12 @@ private fun SyncLine(vm: VaultViewModel, sync: SyncState, container: AppContaine
     }
     val dot = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         Text(
             listOf(countText, state).filter { it.isNotEmpty() }.joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium,
             color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
@@ -302,7 +303,7 @@ private fun Search(vm: VaultViewModel) {
         placeholder = { Text(stringResource(R.string.vault_search)) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = TextFieldDefaults.colors(
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
@@ -322,7 +323,7 @@ private fun Filters(vm: VaultViewModel) {
                 onClick = { vm.kind = kind },
                 label = { Text(stringResource(label)) },
                 leadingIcon = if (vm.kind == kind) {
-                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp)) }
                 } else {
                     null
                 },
@@ -350,7 +351,7 @@ private fun NewItemSheet(onDismiss: () -> Unit, onPick: (NewKind) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(bg), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(bg), contentAlignment = Alignment.Center) {
                         Icon(painterResource(k.icon), contentDescription = null, tint = fg)
                     }
                     Text(stringResource(k.label), style = MaterialTheme.typography.labelMedium, maxLines = 2)

@@ -71,7 +71,7 @@ fun EditScreen(vm: EditViewModel, onClose: () -> Unit) {
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ErrorText(vm.error?.let { errorText(it) })
             if (vm.isNew && vm.vaults.size > 1) VaultChooser(vm)

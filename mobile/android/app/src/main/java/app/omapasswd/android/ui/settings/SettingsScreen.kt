@@ -124,7 +124,7 @@ private fun AccountCard(container: AppContainer, vm: SettingsViewModel) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Text(acc.email.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(acc.email, style = MaterialTheme.typography.titleMedium)
             val at = sync.lastSyncAt?.let { timeOf(it, container.clock) }
             val state = when (sync.status) {

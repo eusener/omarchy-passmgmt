@@ -85,13 +85,13 @@ fun QrScanner(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(
-            Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF191C1C)),
+            Modifier.fillMaxWidth().height(344.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF191C1C)),
             contentAlignment = Alignment.Center,
         ) {
             when {
                 permission.granted -> {
                     camera { accept(it, false) }
-                    Box(Modifier.size(220.dp).border(3.dp, Color(0xFF82D5CB), RoundedCornerShape(32.dp)))
+                    Box(Modifier.size(224.dp).border(3.dp, Color(0xFF82D5CB), RoundedCornerShape(32.dp)))
                     Text(
                         if (wrongKind) wrongKindText ?: stringResource(R.string.qr_wrong_kind) else stringResource(R.string.qr_searching),
                         color = Color(0xFFECF2EF),
@@ -127,7 +127,7 @@ fun QrScanner(
 @Composable
 private fun CameraDenied() {
     val context = LocalContext.current
-    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(painterResource(R.drawable.ic_no_photography), contentDescription = null, tint = Color(0xFFECF2EF), modifier = Modifier.size(40.dp))
         Text(stringResource(R.string.qr_camera_denied), color = Color(0xFFECF2EF), style = MaterialTheme.typography.bodyMedium)
         Button(onClick = {

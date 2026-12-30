@@ -134,7 +134,7 @@ fun SecurityScreen(
     val report = vm.report
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -167,7 +167,7 @@ fun SecurityScreen(
         if (report == null) return@Column
         val cats = Category.entries.filter { it != Category.Breached || vm.breachCheck }
         cats.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 row.forEach { c -> CategoryCard(c, vm.count(c), vm.category == c, Modifier.weight(1f)) { vm.pick(c) } }
                 if (row.size == 1) Box(Modifier.weight(1f))
             }
@@ -196,9 +196,9 @@ private fun CategoryCard(c: Category, n: Int, selected: Boolean, modifier: Modif
     }
     Column(
         modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)) else Modifier)
+            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
             .heightIn(min = 88.dp)
@@ -221,10 +221,10 @@ private fun FindingRow(f: Finding, onChange: (ItemSummary) -> Unit, onAdd2fa: (I
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) { Text(f.item.title.take(1).uppercase()) }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(f.item.title, style = MaterialTheme.typography.bodyLarge)
             Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

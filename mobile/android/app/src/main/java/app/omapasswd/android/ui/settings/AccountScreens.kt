@@ -222,7 +222,7 @@ private fun Field(label: String, value: String, mono: Boolean = false) {
 fun QrCode(m: QrMatrix, description: String) {
     val n = m.size.toInt()
     Canvas(
-        Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color.White)
+        Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color.White)
             .semantics { contentDescription = description },
     ) {
         val quiet = 4
@@ -254,8 +254,8 @@ fun IntegrityScreen(container: AppContainer, vm: IntegrityViewModel, onBack: () 
         if (info.singleDevice) Note(stringResource(R.string.integrity_single))
         info.vaults.forEach { v ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(v.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Text(v.code, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))

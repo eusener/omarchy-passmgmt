@@ -59,11 +59,11 @@ fun TrashScreen(container: AppContainer, vm: TrashViewModel, onBack: () -> Unit)
     StepScreen(stringResource(R.string.trash_title), onBack = onBack, body = stringResource(R.string.trash_body)) {
         val list = vm.items ?: return@StepScreen
         if (list.isEmpty()) Text(stringResource(R.string.trash_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { t ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(kindIcon(t.item.kind)), contentDescription = null)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         Text(t.item.title, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             stringResource(R.string.trash_deleted_at, t.item.detail, dateOf(t.deletedAt, container.clock)).trimStart(' ', '·'),
