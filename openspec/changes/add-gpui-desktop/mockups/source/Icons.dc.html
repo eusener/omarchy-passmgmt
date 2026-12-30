@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Biblioteca de ícones</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+:root{--bg:light-dark(#fff,#0a0a0a);--fg:light-dark(#0a0a0a,#fafafa);--mu:light-dark(#686868,#a3a3a3);--mb:light-dark(#f5f5f5,#262626);--bd:light-dark(#e5e5e5,#262626);--ib:light-dark(#e5e5e5,#2f2f2f);--sb:light-dark(#fafafa,#0a0a0a);--sa:light-dark(#e5e5e5,#262626);--pr:light-dark(#171717,#fafafa);--pf:light-dark(#fafafa,#171717);--ph:light-dark(#262626,#f5f5f5);--se:light-dark(#e5e5e5,#262626);--sh:light-dark(#d4d4d4,#333);--hv:light-dark(#f5f5f5,#171717);--la:light-dark(#bfdbfe33,#1e40af33);--lb:light-dark(#60a5fa,#1d4ed8);--rg:light-dark(#a3a3a3,#737373);--rd:light-dark(#dc2626,#f87171);--gn:light-dark(#15803d,#4ade80);--ye:light-dark(#a16207,#facc15);--bl:light-dark(#2563eb,#60a5fa);--sw:light-dark(#d4d4d4,#404040);--tb:light-dark(#f8f8f8,#171717);--ov:light-dark(#0000004d,#00000099)}
+.a button,.a input,.a select,.a textarea{font:inherit;color:inherit}
+.a :focus-visible{outline:2px solid var(--rg);outline-offset:1px}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border:1px solid transparent;border-radius:var(--c);background:var(--se);font-weight:500;white-space:nowrap;flex:none}.b:hover{background:var(--sh)}
+.b.p{background:var(--pr);color:var(--pf)}.b.p:hover{background:var(--ph)}
+.b.o{background:var(--bg);border-color:var(--ib)}.b.o:hover,.b.g:hover{background:var(--mb)}.b.g{background:transparent}
+.b.i{width:32px;padding:0}.b:disabled{opacity:.5}
+.in{width:100%;height:32px;box-sizing:border-box;padding:0 10px;border:1px solid var(--ib);border-radius:var(--c);background:var(--bg)}
+.nv{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:var(--c);background:transparent;text-align:left}.nv:hover,.nv[aria-pressed=true]{background:var(--sa)}.nv[aria-pressed=true]{font-weight:500}
+.li{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:var(--c);background:transparent;text-align:left}.li:hover{background:var(--hv)}.li[aria-pressed=true]{background:var(--la);border-color:var(--lb)}
+.k{font:12px 'JetBrains Mono',monospace;color:var(--mu);border:1px solid var(--bd);border-radius:4px;padding:1px 6px;background:var(--bg);white-space:nowrap}
+.sw{width:36px;height:20px;padding:2px;border:0;border-radius:10px;background:var(--sw);flex:none}.sw::before{content:'';display:block;width:16px;height:16px;border-radius:8px;background:var(--bg)}.sw[aria-checked=true]{background:var(--pr)}.sw[aria-checked=true]::before{margin-left:16px}
+.cd{border:1px solid var(--bd);border-radius:var(--d);background:var(--bg)}
+.rw{display:flex;align-items:center;gap:12px;padding:12px 16px}.rw+.rw{border-top:1px solid var(--bd)}
+.sg{display:flex;padding:3px;border-radius:var(--c);background:var(--mb)}.sg button{height:26px;padding:0 12px;border:0;border-radius:calc(var(--c) - 3px);background:transparent}.sg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 2px #0002}
+.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r6{--c:6px;--d:8px;--w:6px}.r10{--c:6px;--d:8px;--w:10px}.r20{--c:10px;--d:14px;--w:20px}.r26{--c:12px;--d:18px;--w:26px}
+</style>
+</helmet>
+<div class="a {{round}}" style="color-scheme: {{scheme}}; min-height: 860px; box-sizing: border-box; padding: 32px; display: flex; flex-direction: column; gap: 24px; background: var(--bg); color: var(--fg); font: 14px/1.4 'JetBrains Mono', ui-monospace, monospace">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px"><div style="flex: 1 1 420px"><h1 style="margin: 0 0 4px; font-size: 22px; font-weight: 600">Ícones das credenciais</h1><div style="color: var(--mu)">O título ou o site do item escolhe o ícone. Sem correspondência, vale o ícone do tipo.</div></div>
+<label style="flex: 0 1 380px; display: flex; flex-direction: column; gap: 6px; font-weight: 500">Testar com um nome ou site<span style="display: flex; align-items: center; gap: 12px"><span style="width: 40px; height: 40px; flex: none; border-radius: var(--c); display: grid; place-items: center; color: {{t.fg}}; background: {{t.bg}}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{t.d}}"></path></svg></span><input class="in" value="{{q}}" onChange="{{setQ}}"><span role="status" style="width: 130px; flex: none; font-size: 13px; font-weight: 400; color: var(--mu)">{{hit}}</span></span></label></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px"><sc-for list="{{lib}}" as="l" hint-placeholder-count="31"><div class="cd" style="display: flex; align-items: center; gap: 12px; padding: 12px; border-color: {{l.line}}"><span style="width: 40px; height: 40px; flex: none; border-radius: var(--c); display: grid; place-items: center; color: {{l.fg}}; background: {{l.bg}}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{l.d}}"></path></svg></span><div style="min-width: 0"><div style="font-weight: 500">{{l.name}}</div><div style="font-size: 12px; color: var(--mu)">{{l.words}}</div></div></div></sc-for></div>
+<div><h2 style="margin: 0 0 12px; font-size: 14px; font-weight: 600">Sem correspondência: ícone do tipo</h2><div style="display: flex; flex-wrap: wrap; gap: 24px"><sc-for list="{{kinds}}" as="l" hint-placeholder-count="6"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 34px; height: 34px; border-radius: var(--c); display: grid; place-items: center; color: {{l.fg}}; background: {{l.bg}}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{l.d}}"></path></svg></span>{{l.name}}</div></sc-for></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["light", "dark"], "default": "light"}, "rounding": {"editor": "enum", "options": ["6", "10", "20", "26"], "default": "20"}, "$preview": {"width": 1280, "height": 880}}'>
+// Biblioteca de ícones: [id, nome, ícone, cor, palavras do título ou do site]. A primeira palavra do texto que casar decide.
+const LIB = [
+  ['wallet', 'Cripto', 'bitcoin', 3, 'bitcoin cripto crypto binance coinbase ethereum mercadobitcoin'],
+  ['bank', 'Banco e finanças', 'landmark', 1, 'banco bank nubank itau bradesco santander caixa inter paypal picpay wise invest corretora'],
+  ['gov', 'Governo e documentos', 'scale', 0, 'gov receita detran cartorio inss tribunal justica'],
+  ['code', 'Desenvolvimento', 'code', 2, 'github gitlab bitbucket docker npm crates stackoverflow jira vercel dev'],
+  ['server', 'Servidores', 'server', 4, 'servidor server homelab vps ssh nas proxmox hetzner digitalocean'],
+  ['data', 'Bancos de dados', 'database', 4, 'postgres mysql mongodb redis database supabase'],
+  ['router', 'Rede e roteador', 'router', 4, 'roteador router modem mikrotik unifi firewall'],
+  ['ai', 'Inteligência artificial', 'sparkles', 2, 'claude anthropic openai chatgpt gemini huggingface'],
+  ['work', 'Trabalho', 'briefcase', 0, 'linkedin trabalho vaga gupy indeed slack notion trello escritorio'],
+  ['mail', 'E-mail', 'mail', 5, 'gmail email e-mail outlook proton mail correio'],
+  ['chat', 'Conversas e redes', 'message-circle', 0, 'whatsapp telegram discord instagram facebook twitter reddit mastodon tiktok'],
+  ['stream', 'Vídeo e streaming', 'play', 5, 'streaming netflix youtube disney hbo globoplay prime twitch tv'],
+  ['music', 'Música', 'music', 1, 'spotify deezer musica music soundcloud'],
+  ['games', 'Jogos', 'gamepad-2', 2, 'jogo jogos game games steam playstation xbox nintendo epic'],
+  ['photo', 'Fotografia', 'camera', 4, 'foto fotos fotografia photo camera flickr'],
+  ['design', 'Design', 'palette', 5, 'figma canva adobe design dribbble'],
+  ['cloud', 'Nuvem e arquivos', 'cloud', 0, 'nuvem cloud drive dropbox icloud onedrive nextcloud aws azure'],
+  ['food', 'Comida', 'utensils', 3, 'ifood restaurante comida rappi pizza supermercado'],
+  ['shop', 'Compras', 'shopping-bag', 3, 'loja shop amazon mercadolivre shopee magalu aliexpress ebay compras'],
+  ['ship', 'Entregas', 'package', 3, 'correios entrega fedex dhl transportadora'],
+  ['travel', 'Viagem', 'plane', 4, 'viagem latam gol azul airbnb booking hotel decolar passagem'],
+  ['car', 'Carro e transporte', 'car', 6, 'uber carro 99 estacionamento seguro pedagio'],
+  ['health', 'Saúde', 'heart-pulse', 5, 'saude hospital plano unimed farmacia clinica medico'],
+  ['gym', 'Academia', 'dumbbell', 3, 'academia gym treino smartfit strava'],
+  ['pet', 'Pets', 'paw-print', 3, 'pet veterinario cachorro gato petz'],
+  ['study', 'Estudos', 'graduation-cap', 0, 'escola faculdade universidade curso udemy coursera alura'],
+  ['read', 'Leitura e notícias', 'newspaper', 6, 'jornal noticia noticias folha estadao medium kindle livro'],
+  ['ticket', 'Eventos', 'ticket', 2, 'ingresso ingressos cinema show evento sympla'],
+  ['power', 'Contas da casa', 'zap', 3, 'energia luz agua gas enel sabesp condominio'],
+  ['phone', 'Telefonia', 'smartphone', 2, 'vivo claro tim operadora celular telefone'],
+  ['alarm', 'Alarme e segurança', 'bell-ring', 5, 'alarme alarm portao camera-ip cofre'],
+];
+const KIND_ICON = { login: ['key-round', 6], card: ['credit-card', 1], note: ['file-text', 6], identity: ['id-card', 0], wifi: ['wifi', 4], ssh: ['terminal', 6] };
+const VAULT_ICON = [['user', 'pessoal personal meu'], ['users', 'familia family'], ['briefcase', 'trabalho work empresa'], ['house', 'casa home']];
+const HUES = [['#1d4ed8','#93c5fd','#dbeafe','#1e3a8a66'],['#15803d','#86efac','#dcfce7','#14532d66'],['#7e22ce','#d8b4fe','#f3e8ff','#581c8766'],['#a16207','#fde047','#fef9c3','#713f1266'],['#0e7490','#67e8f9','#cffafe','#164e6366'],['#be123c','#fda4af','#ffe4e6','#88133766'],['#404040','#d4d4d4','#f0f0f0','#262626']];
+const P = {"bell-ring": "M10.268 21a2 2 0 0 0 3.464 0M22 8c0-2.3-.8-4.3-2-6M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326M4 2C2.8 3.7 2 5.7 2 8", "bitcoin": "M11.767 19.089c4.924.868 6.14-6.025 1.216-6.894m-1.216 6.894L5.86 18.047m5.908 1.042-.347 1.97m1.563-8.864c4.924.869 6.14-6.025 1.215-6.893m-1.215 6.893-3.94-.694m5.155-6.2L8.29 4.26m5.908 1.042.348-1.97M7.48 20.364l3.126-17.727", "briefcase": "M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z", "camera": "M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4zM9 13a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "car": "M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M9 17h6M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "cloud": "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z", "code": "M0 0m16 18 6-6-6-6M0 0m8 6-6 6 6 6", "credit-card": "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM2 10L22 10M6 14h2", "database": "M3 5a9 3 0 1 0 18 0a9 3 0 1 0 -18 0M3 5V19A9 3 0 0 0 21 19V5M3 12A9 3 0 0 0 21 12", "dumbbell": "M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829zM0 0m2.5 21.5 1.4-1.4M0 0m20.1 3.9 1.4-1.4M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829zM0 0m9.6 14.4 4.8-4.8", "file-text": "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8", "gamepad-2": "M6 11L10 11M8 9L8 13M15 12L15.01 12M18 10L18.01 10M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z", "graduation-cap": "M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0zM22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5", "heart-pulse": "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27", "house": "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "id-card": "M16 10h2M16 14h2M6.17 15a3 3 0 0 1 5.66 0M7 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z", "key-round": "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0", "landmark": "M10 18v-7M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949zM14 18v-7M18 18v-7M3 22h18M6 18v-7", "mail": "M0 0m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z", "message-circle": "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719", "music": "M9 18V5l12-2v13M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "newspaper": "M15 18h-5M18 14h-8M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2M11 6h6a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1z", "package": "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zM12 22V12M3.29 7 12 12 20.71 7M0 0m7.5 4.27 9 5.15", "palette": "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8zM13 6.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0M17 10.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0M6 12.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0M8 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0", "paw-print": "M9 4a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M16 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M18 16a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z", "plane": "M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z", "play": "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z", "router": "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2zM6.01 18H6M10.01 18H10M15 10v4M17.84 7.17a4 4 0 0 0-5.66 0M20.66 4.34a8 8 0 0 0-11.31 0", "scale": "M0 0m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM0 0m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2", "server": "M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2zM4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2zM6 6L6.01 6M6 18L6.01 18", "shopping-bag": "M16 10a4 4 0 0 1-8 0M3.103 6.034h17.794M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z", "smartphone": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-16a2 2 0 0 1 2 -2zM12 18h.01", "sparkles": "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594zM20 2v4M22 4h-4M2 20a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "terminal": "M12 19h8M0 0m4 17 6-6-6-6", "ticket": "M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM13 5v2M13 17v2M13 11v2", "user": "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0", "users": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0", "utensils": "M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7", "wifi": "M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.859a10 10 0 0 1 14 0M8.5 16.429a5 5 0 0 1 7 0", "zap": "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"};
+const terms = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9-]+/).filter(Boolean);
+const rule = (t) => { for (const w of terms(t)) { const l = LIB.find((r) => r[4].split(' ').includes(w)); if (l) return l; } };
+const paint = (icon, hue) => { const h = HUES[hue]; return { d: P[icon], fg: `light-dark(${h[0]},${h[1]})`, bg: `light-dark(${h[2]},${h[3]})` }; };
+// O título decide primeiro, depois o site; cartão, identidade e Wi-Fi usam sempre o ícone do tipo.
+const itemIcon = (kind, title, site) => { const l = ['login', 'note', 'ssh'].includes(kind) && (rule(title || '') || rule(site || '')); return l ? paint(l[2], l[3]) : paint(...KIND_ICON[kind]); };
+const vaultIcon = (name) => P[(VAULT_ICON.find((v) => terms(name).some((w) => v[1].split(' ').includes(w))) || ['key-round'])[0]];
+class Component extends DCLogic {
+  state = { q: 'netflix.com' };
+  renderVals() {
+    const { q } = this.state, m = rule(q);
+    return { round: 'r' + (this.props.rounding ?? '20'), scheme: this.props.theme ?? 'light', q, setQ: (e) => this.setState({ q: e.target.value }), t: itemIcon('login', q), hit: m ? m[1] : 'Ícone do tipo',
+      lib: LIB.map((l) => ({ ...paint(l[2], l[3]), name: l[1], words: l[4].split(' ').slice(0, 3).join(', '), line: m === l ? 'var(--lb)' : 'var(--bd)' })),
+      kinds: Object.entries({ login: 'Login', card: 'Cartão', note: 'Nota segura', identity: 'Identidade', wifi: 'Rede Wi-Fi', ssh: 'Chave SSH' }).map(([k, name]) => ({ ...paint(...KIND_ICON[k]), name })) };
+  }
+}
+</script>
+</body>
+</html>
