@@ -1,0 +1,53 @@
+# Maintainer: eusener <eusener@gmail.com>
+#
+# App desktop portável do omapasswd (gpui-kit), em paralelo ao app atual: só a
+# interface. O daemon, a CLI, o ícone e os arquivos de sessão são do pacote
+# omapasswd. Compila com o bin/install-next, que faz os dois do mesmo código.
+#
+# O Rust vem do rustup, na versão do desktop-next/rust-toolchain.toml, e fica
+# fora de makedepends, como no pacote omapasswd. O namcap não vê o uso do
+# wayland, do vulkan-icd-loader e da libglvnd: o app os carrega ao abrir.
+
+pkgname=omapasswd-desktop-next
+pkgver=0.9.0
+pkgrel=1
+pkgdesc="App desktop novo do omapasswd, em paralelo ao atual"
+arch=('x86_64')
+url="https://github.com/eusener/omarchy-passmgmt"
+license=('MIT' 'OFL-1.1' 'ISC')
+# A primeira versão com a escolha do app do segundo plano. Não é a mesma versão
+# deste pacote: atualizar um não pode travar o outro.
+depends=('omapasswd>=0.10.0' 'glibc' 'libgcc' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'wayland' 'vulkan-icd-loader' 'libglvnd')
+optdepends=('vulkan-driver: desenho pela placa de vídeo; sem ele, o app usa OpenGL')
+options=('!lto' '!debug')
+
+_root="$(realpath "$startdir/../..")"
+
+# Quem sobe a versão é o pacote omapasswd (bin/version-bump).
+pkgver() {
+    cat "$_root/VERSION"
+}
+
+prepare() {
+    export PATH="$HOME/.cargo/bin:$PATH"
+    command -v cargo >/dev/null || { echo "cargo não encontrado: instale o Rust pelo rustup"; return 1; }
+}
+
+build() {
+    export PATH="$HOME/.cargo/bin:$PATH"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    # Nesta pasta, o rustup usa o Rust do desktop-next.
+    cd "$_root/desktop-next"
+    cargo build --release --locked -p omapasswd-next
+}
+
+package() {
+    cd "$_root"
+    install -Dm755 "$srcdir/target/release/omapasswd-next" "$pkgdir/usr/bin/omapasswd-next"
+    install -Dm644 pkgbuild/desktop-next/omapasswd-next.desktop "$pkgdir/usr/share/applications/omapasswd-next.desktop"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Fonte e ícones embutidos no binário.
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/third-party" \
+        desktop-next/third-party/README.md \
+        desktop/src/third-party/JetBrainsMono-OFL.txt desktop/src/third-party/Lucide-LICENSE.txt
+}

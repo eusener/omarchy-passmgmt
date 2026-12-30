@@ -1,0 +1,39 @@
+#!/bin/sh
+# Compila e instala o omapasswd e o app desktop novo, os dois deste código, e
+# reinicia o serviço. O app atual continua instalado e no segundo plano, até
+# você escolher o novo nas Configurações dele.
+#
+# Uso: bin/install-next [--yes]
+#   --yes   não pergunta antes de começar
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+echo "Isto troca o omapasswd instalado pela versão deste código e reinicia o"
+echo "serviço: o cofre trava, e você digita a senha mestra de novo."
+if [ "${1:-}" != "--yes" ]; then
+    printf "Continuar? [s/N] "
+    read -r answer || answer=""
+    case "$answer" in
+        s|S|sim|y|Y) ;;
+        *) echo "Nada mudou."; exit 1 ;;
+    esac
+fi
+
+# Compila os dois antes de instalar: se um falhar, nada muda no sistema.
+cd "$ROOT/pkgbuild"
+makepkg -fs
+package="$(makepkg --packagelist)"
+# Sem conferir dependências: a versão do omapasswd que ele pede é a de cima.
+# O pacman confere tudo na instalação.
+cd "$ROOT/pkgbuild/desktop-next"
+makepkg -fd
+next="$(makepkg --packagelist)"
+sudo pacman -U "$package" "$next"
+
+systemctl --user daemon-reload
+systemctl --user enable --now omapasswd.socket
+systemctl --user try-restart omapasswd.service
+omapasswd status
+echo ":: Se o omapasswd já estava aberto ou na bandeja, saia dele e abra de novo."
+echo ":: O app novo está no lançador como \"Omapasswd (novo)\"."

@@ -15,11 +15,16 @@ FILES = {
     "crates/core/Cargo.toml": '[package]\nname = "omapasswd-core"\nversion.workspace = true\n\n[dependencies]\n'
                               'omapasswd-proto = { version = "0.1.0", path = "../proto" }\nshake = "0.1.0"\n',
     "Cargo.lock": '[[package]]\nname = "omapasswd-core"\nversion = "0.1.0"\n\n[[package]]\nname = "shake"\nversion = "0.1.0"\n',
+    "desktop-next/Cargo.toml": '[workspace]\nmembers = ["crates/ui"]\n\n[workspace.package]\nversion = "0.1.0"\n\n'
+                               '[workspace.dependencies]\ngpui-kit = "=0.1.0"\n',
+    "desktop-next/Cargo.lock": '[[package]]\nname = "gpui-kit"\nversion = "0.1.0"\n\n[[package]]\nname = "omapasswd-next-ui"\nversion = "0.1.0"\n\n'
+                               '[[package]]\nname = "omapasswd-proto"\nversion = "0.1.0"\n',
     "extension/package.json": '{\n  "name": "omapasswd-extension",\n  "version": "0.1.0",\n  "dependencies": {}\n}\n',
     "extension/package-lock.json": '{\n  "name": "x",\n  "version": "0.1.0",\n  "packages": {\n    "": {\n      "version": "0.1.0"\n'
                                    '    },\n    "node_modules/a": {\n      "version": "0.1.0"\n    }\n  }\n}\n',
     "deploy/compose.dokploy.yaml": "services:\n  server:\n    image: ghcr.io/eusener/omapasswd-server:${OMAPASSWD_VERSION:-0.1.0}\n",
     "pkgbuild/PKGBUILD": "pkgname=omapasswd\npkgver=0.1.0\npkgrel=3\n",
+    "pkgbuild/desktop-next/PKGBUILD": "pkgname=omapasswd-desktop-next\npkgver=0.1.0\npkgrel=2\ndepends=('omapasswd>=0.1.0')\n",
 }
 
 
@@ -76,6 +81,20 @@ class VersionBump(unittest.TestCase):
         self.assertIn("pkgver=0.1.1\npkgrel=1", self.read("pkgbuild/PKGBUILD"))
         self.assertEqual(self.git("log", "-1", "--format=%s").strip(), "chore(release): 0.1.1")
         self.assertEqual(self.git("describe", "--tags").strip(), "v0.1.1")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_the_portable_app_follows_the_version(self):
+        self.commit("feat: algo no app")
+        self.bump()
+        manifest = self.read("desktop-next/Cargo.toml")
+        self.assertIn('[workspace.package]\nversion = "0.2.0"', manifest)
+        self.assertIn('gpui-kit = "=0.1.0"', manifest)
+        lock = self.read("desktop-next/Cargo.lock")
+        self.assertIn('name = "omapasswd-next-ui"\nversion = "0.2.0"', lock)
+        self.assertIn('name = "omapasswd-proto"\nversion = "0.2.0"', lock)
+        self.assertIn('name = "gpui-kit"\nversion = "0.1.0"', lock)
+        # A versão mínima do omapasswd não acompanha a do pacote.
+        self.assertIn("pkgver=0.2.0\npkgrel=1\ndepends=('omapasswd>=0.1.0')", self.read("pkgbuild/desktop-next/PKGBUILD"))
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_dokploy_image_follows_the_version_in_the_release_commit(self):

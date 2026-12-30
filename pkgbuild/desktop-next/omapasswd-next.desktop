@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Omapasswd (new)
+Name[pt_BR]=Omapasswd (novo)
+GenericName=Password Manager
+GenericName[pt_BR]=Gerenciador de senhas
+Comment=The new omapasswd app, with the same vault as the current one
+Comment[pt_BR]=O app novo do omapasswd, com o mesmo cofre do atual
+Exec=omapasswd-next
+Icon=omapasswd
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;passkey;2fa;totp;ssh;vault;
+Keywords[pt_BR]=senha;passkey;2fa;totp;ssh;cofre;
+StartupWMClass=omapasswd-next

@@ -54,10 +54,10 @@
 
 ## 6. Pacote e CI
 
-- [ ] 6.1 Criar o PKGBUILD, o `.desktop` e o `bin/install-next` (D12); verificar instalando, abrindo os dois apps, atualizando só o omapasswd, removendo o app novo com ele escolhido e abrindo o atual.
-- [ ] 6.2 Incluir o workspace novo em `bin/version-bump`; verificar com `tests/test_version_bump.py` e um build com `--locked`.
+- [x] 6.1 Criar o PKGBUILD, o `.desktop` e o `bin/install-next` (D12); verificar instalando, abrindo os dois apps, atualizando só o omapasswd, removendo o app novo com ele escolhido e abrindo o atual.
+- [x] 6.2 Incluir o workspace novo em `bin/version-bump`; verificar com `tests/test_version_bump.py` e um build com `--locked`.
 - [ ] 6.3 Criar o workflow com `fmt`, `clippy`, testes e fronteira do workspace novo; verificar rodando os mesmos comandos localmente e, quando o usuário autorizar o push, com o workflow verde e o `android.yml` sem baixar o gpui.
-- [ ] 6.4 Documentar instalação, limites e telas que ficam no app atual em `desktop-next/README.md`; verificar seguindo os passos do zero.
+- [x] 6.4 Documentar instalação, limites e telas que ficam no app atual em `desktop-next/README.md`; verificar seguindo os passos do zero.
 
 ## 7. Verificação final
 

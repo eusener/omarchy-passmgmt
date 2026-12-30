@@ -17,6 +17,8 @@ Makefile
 # Packaging
 /pkgbuild/src/
 /pkgbuild/pkg/
+/pkgbuild/desktop-next/src/
+/pkgbuild/desktop-next/pkg/
 *.pkg.tar.zst
 # Android
 /mobile/android/.gradle/

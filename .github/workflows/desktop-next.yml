@@ -1,0 +1,51 @@
+# App desktop portável (desktop-next, change add-gpui-desktop): formatação, lint,
+# testes de tela com o serviço de mentira e a fronteira do crate de interface.
+# Tem workspace e Rust próprios, por isso não entra no android.yml: o
+# "cargo test --workspace" de lá não baixa o gpui.
+
+name: desktop-next
+
+on:
+  push:
+    paths:
+      - "desktop-next/**"
+      - "crates/proto/**"
+      - "Cargo.toml"
+      - ".github/workflows/desktop-next.yml"
+  pull_request:
+    paths:
+      - "desktop-next/**"
+      - "crates/proto/**"
+      - "Cargo.toml"
+      - ".github/workflows/desktop-next.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-next-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bibliotecas do sistema
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dbus pkg-config libfontconfig-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Rust (lê o desktop-next/rust-toolchain.toml)
+        working-directory: desktop-next
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-next
+      - name: Cargo.lock em dia
+        working-directory: desktop-next
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - run: desktop-next/bin/test
