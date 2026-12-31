@@ -12,6 +12,7 @@ import app.omapasswd.android.lock.LockReason
 import app.omapasswd.android.platform.BiometricBlock
 import app.omapasswd.android.platform.BiometricCancelledException
 import app.omapasswd.android.platform.BiometricInvalidatedException
+import app.omapasswd.android.platform.PROMPT_HAS_CLOSE
 import app.omapasswd.android.ui.enter.UiError
 import app.omapasswd.android.ui.enter.biometricTexts
 import app.omapasswd.ffi.FfiException
@@ -103,7 +104,8 @@ class LockedViewModel(private val container: AppContainer, private val onUnlocke
         viewModelScope.launch {
             var unlocked = false
             try {
-                val kek = container.biometric.unlock(activity, biometricTexts(activity))
+                val hint = if (PROMPT_HAS_CLOSE) R.string.biometric_close_hint else null
+                val kek = container.biometric.unlock(activity, biometricTexts(activity, hint))
                 opening = true
                 try {
                     client.unlockWithKek(kek)

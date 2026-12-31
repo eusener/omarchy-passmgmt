@@ -119,7 +119,8 @@
     <string name="unlock_biometric_note">Every 14 days, and after the phone restarts, the master password is asked again.</string>
     <string name="biometric_prompt_title">Unlock omapasswd</string>
     <string name="biometric_prompt_subtitle">Use your fingerprint or face</string>
-    <string name="biometric_use_password">Use master password</string>
+    <string name="biometric_close_hint">or tap X to use the password</string>
+    <string name="biometric_use_password">Use password</string>
     <string name="biometric_restarted">The phone restarted: type the master password.</string>
     <string name="biometric_expired">14 days without the master password: type it to use fingerprint unlock again.</string>
     <string name="biometric_invalidated">A new fingerprint or face was added to this phone. Type the master password and turn fingerprint unlock on again in Settings.</string>

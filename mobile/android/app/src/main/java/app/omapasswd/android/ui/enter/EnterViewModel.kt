@@ -276,8 +276,9 @@ class EnterViewModel(private val container: AppContainer, private val onEntered:
     }
 }
 
-fun biometricTexts(activity: Activity) = BiometricTexts(
+fun biometricTexts(activity: Activity, @StringRes description: Int? = null) = BiometricTexts(
     activity.getString(R.string.biometric_prompt_title),
     activity.getString(R.string.biometric_prompt_subtitle),
     activity.getString(R.string.biometric_use_password),
+    description?.let(activity::getString),
 )

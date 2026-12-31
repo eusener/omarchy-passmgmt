@@ -114,7 +114,8 @@
     <string name="unlock_biometric_note">A cada 14 dias, e depois de o aparelho reiniciar, a senha mestra é pedida de novo.</string>
     <string name="biometric_prompt_title">Destravar o omapasswd</string>
     <string name="biometric_prompt_subtitle">Use sua digital ou rosto</string>
-    <string name="biometric_use_password">Usar senha mestra</string>
+    <string name="biometric_close_hint">ou toque no X para usar a senha</string>
+    <string name="biometric_use_password">Usar senha</string>
     <string name="biometric_restarted">O aparelho reiniciou: digite a senha mestra.</string>
     <string name="biometric_expired">Faz 14 dias sem a senha mestra: digite-a para voltar a usar a digital.</string>
     <string name="biometric_invalidated">Uma biometria nova foi cadastrada no aparelho. Digite a senha mestra e reative a digital em Ajustes.</string>

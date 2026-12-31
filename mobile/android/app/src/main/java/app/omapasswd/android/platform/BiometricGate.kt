@@ -4,11 +4,13 @@ import android.app.Activity
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.accessibility.AccessibilityManager
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -35,7 +37,7 @@ class BiometricInvalidatedException : Exception("biometria invalidada")
 class BiometricCancelledException : Exception("biometria cancelada")
 
 /** Prompt e textos do diálogo do sistema. */
-data class BiometricTexts(val title: String, val subtitle: String, val usePassword: String)
+data class BiometricTexts(val title: String, val subtitle: String, val usePassword: String, val description: String? = null)
 
 /**
  * Guarda a KEK da conta cifrada por uma chave do Keystore que só abre com
@@ -56,6 +58,9 @@ interface BiometricGate {
     /** Apaga a chave do Keystore e a KEK cifrada. */
     fun clear()
 }
+
+/** O painel do sistema tem um X para fechar: conferido no Android 17 (Galaxy S20 FE). */
+val PROMPT_HAS_CLOSE = Build.VERSION.SDK_INT >= 37
 
 class KeystoreBiometricGate(
     private val prefs: Prefs,
@@ -117,11 +122,20 @@ class KeystoreBiometricGate(
         suspendCancellableCoroutine { cont ->
             val cancel = CancellationSignal()
             cont.invokeOnCancellation { cancel.cancel() }
+            val screenReader = activity.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
             val prompt = BiometricPrompt.Builder(activity)
                 .setTitle(texts.title)
                 .setSubtitle(texts.subtitle)
+                .apply { texts.description?.let(::setDescription) }
                 .setAllowedAuthenticators(BIOMETRIC_STRONG)
-                .setNegativeButton(texts.usePassword, activity.mainExecutor) { _, _ ->
+                // O Android exige este botão e fixa o lugar dele, no canto, onde o aviso do sensor sob a
+                // tela o cobre. Onde o painel tem o X, ele fica invisível, e a descrição aponta o X; com o
+                // leitor de tela ligado, o nome volta, para o botão ser anunciado. Nos outros, as linhas
+                // vazias fazem o botão crescer para cima, e o texto sai de baixo do aviso.
+                .setNegativeButton(
+                    if (!PROMPT_HAS_CLOSE) texts.usePassword + "\n\n" else if (screenReader) texts.usePassword else INVISIBLE,
+                    activity.mainExecutor,
+                ) { _, _ ->
                     if (cont.isActive) cont.resumeWithException(BiometricCancelledException())
                 }
                 .build()
@@ -147,5 +161,8 @@ class KeystoreBiometricGate(
         private const val SEALED = "biometric.sealed_kek"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV = 12
+
+        /** Espaço de largura zero: com um texto em branco, o Android escreveria "Cancelar". */
+        private const val INVISIBLE = "\u200B"
     }
 }
