@@ -31,3 +31,13 @@ diferenças que já conheço estão em "Notas".
 Fora desta tabela, outras capturas dos testes (fonte em 200%, telas de erro,
 celular sem bloqueio de tela) ficam em `app/src/test/screenshots/`.
 
+## Uso no aparelho
+
+Tarefa 7.5 da change `polish-android-visual`. Em 2026-12-30, o usuário usou o
+app num Galaxy S20 FE (Android 17), com as cores do aparelho, e respondeu que
+funcionou, com um ajuste: no painel da digital, o aviso do sensor sob a tela
+cobria o botão "Usar senha mestra". O botão ficou invisível, e uma linha
+centralizada diz para tocar no X. O usuário aprovou o painel novo.
+
+Não testado em aparelho: o painel com o leitor de tela ligado e no Android 14
+a 16, onde o botão continua visível.

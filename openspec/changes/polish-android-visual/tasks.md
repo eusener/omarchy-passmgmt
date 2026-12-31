@@ -52,7 +52,8 @@ Tudo na branch `feat/visual-em-camadas`. Os comandos do Gradle rodam em `mobile/
   Medido em 2026-12-30 (mediana de 6 rodadas): 85 ms contra 73 na `main`, 16% a mais. O teste é o `ScrollFramesTest`.
 - [x] 7.4 **(usuário, com o agente)** Comparar as capturas com o mockup em `docs/mockups.md`. Verificar: toda linha tem "confere" ou a diferença aceita.
   Em 2026-12-30 o usuário confirmou que a aprovação vale para todas as telas, com as diferenças anotadas.
-- [ ] 7.5 **(usuário)** Usar o APK novo no Galaxy S20 FE, com as cores do aparelho. Verificar: resultado anotado em `docs/mockups.md`: leitura no claro e no escuro, rolagem e ícones.
+- [x] 7.5 **(usuário)** Usar o APK novo no Galaxy S20 FE, com as cores do aparelho. Verificar: resultado anotado em `docs/mockups.md`: leitura no claro e no escuro, rolagem e ícones.
+  Feito em 2026-12-30, com uma versão de teste instalada ao lado do app. Resultado e ajuste do painel da digital em `docs/mockups.md`.
 
 ## Workflow follow-up
 

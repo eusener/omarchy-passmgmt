@@ -97,6 +97,8 @@ Onde o mockup muda comportamento ou texto, vale o app: o cadeado no lugar do ava
 
 O cartão escolhido em Segurança tem borda de 2 dp e é anunciado como selecionado.
 
+O painel da digital é do Android, e o app só controla os textos. Com o sensor sob a tela, o aviso dele cobre o botão obrigatório do canto. No Android 17 ou mais novo, que tem um X no painel, o botão recebe um caractere invisível e a descrição diz "ou toque no X para usar a senha"; com o leitor de tela ligado, ele mantém o nome. Nos anteriores, continua visível, com linhas vazias que o levam para cima do aviso.
+
 ### D6. Telas largas e fonte grande
 
 - `Modifier.readingWidth()` limita a 640 dp e centraliza, em qualquer janela, nas telas de `telas.md`, menos a lista do cofre e a folha "Novo item", que tem a largura do Material. A câmera do QR entra no limite. Os passos de entrada e os avisos de tela cheia ficam em 560.
