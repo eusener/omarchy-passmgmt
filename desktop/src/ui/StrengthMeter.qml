@@ -19,11 +19,11 @@ RowLayout {
     Accessible.name: label
 
     Row {
-        spacing: 3
+        spacing: 4
         Repeater {
             model: 4
             StatusDot {
-                width: 22
+                width: 24
                 height: 4
                 radius: 2
                 glow: index < root.filled

@@ -72,6 +72,26 @@ TestCase {
         verify(Tokens.contrast(t.muted, Tokens.mix("#000000", t.tint, t.glassAlpha)) >= 4.5)
     }
 
+    // O fundo de ponta a ponta vai de backdropLow a backdropHigh: nas duas
+    // pontas, com ou sem cartão por cima, o texto secundário continua legível.
+    function test_backdropKeepsTheTextReadable() {
+        const themes = [
+            [null, true],
+            [{ accent: "#ffd60a", background: "#0e0e10", dark_background: "#0a0a0c", darker_background: "#000000",
+               lighter_background: "#18181c", foreground: "#d0d0d0", dark_foreground: "#8a8a92", bright_foreground: "#ffffff" }, true],
+            [{ accent: "#1e66f5", background: "#eff1f5", dark_background: "#e3e4e8", darker_background: "#d7d8dc",
+               lighter_background: "#dce0e8", foreground: "#4c4f69", dark_foreground: "#9ca0b0", bright_foreground: "#4c4f69" }, false],
+            [{ accent: "#000000", background: "#ffffff", dark_background: "#f0f0f0", darker_background: "#e5e5e5",
+               lighter_background: "#fafafa", foreground: "#1a1a1a", dark_foreground: "#c0c0c0", bright_foreground: "#000000" }, false]]
+        for (const [palette, dark] of themes) {
+            const t = Tokens.compute(palette, dark, -1)
+            for (const bg of [t.backdropLow, t.backdropHigh]) {
+                verify(Tokens.contrast(t.muted, bg) >= 4.5, "muted " + t.muted + " sobre " + bg)
+                verify(Tokens.contrast(t.faint, bg) >= 3.0, "faint " + t.faint + " sobre " + bg)
+            }
+        }
+    }
+
     function test_contrastHelpers() {
         fuzzyCompare(Tokens.contrast("#ffffff", "#000000"), 21, 0.01)
         fuzzyCompare(Tokens.luminance(Tokens.grayOf(0.5)), 0.5, 0.01)
@@ -97,8 +117,8 @@ TestCase {
     function test_styleWithoutThemeUsesTheDefaults() {
         compare(String(Style.accent), "#a4a7ff")
         verify(!Style.glass)
-        compare(Style.size.body, 13)
-        compare(Style.radius.card, 14)
+        compare(Style.size.body, 14)
+        compare(Style.radius.card, 16)
         compare(Style.sans, "Outfit")
     }
 }

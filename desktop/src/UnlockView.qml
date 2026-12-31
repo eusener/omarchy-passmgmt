@@ -30,30 +30,23 @@ Item {
     function takeFocus() { password.forceActiveFocus() }
     function host(url) { return String(url || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "") }
 
-    // No recuo opaco, o fundo é a camada mais escura do tema.
-    Rectangle {
-        anchors.fill: parent
-        visible: !Style.glass && !root.embedded
-        color: Style.side
-    }
-
     ColumnLayout {
         anchors.centerIn: root.embedded ? undefined : parent
         anchors.top: root.embedded ? parent.top : undefined
         anchors.horizontalCenter: root.embedded ? parent.horizontalCenter : undefined
-        width: root.embedded ? parent.width : Math.min(parent.width - 32, 380)
-        spacing: 22
+        width: root.embedded ? parent.width : Math.min(parent.width - 32, 384)
+        spacing: 24
 
         Item {
             Layout.fillWidth: true
-            implicitHeight: card.implicitHeight + (root.embedded ? 0 : root.compact ? 44 : 64)
+            implicitHeight: card.implicitHeight + (root.embedded ? 0 : root.compact ? 48 : 64)
 
             // Sombra do cartão (0 24 60, preto 35%).
             RectangularShadow {
                 anchors.fill: parent
-                visible: Style.glass && !root.embedded
+                visible: !root.embedded
                 radius: Style.radius.dialog
-                blur: 60
+                blur: 64
                 offset.y: 24
                 color: Qt.rgba(0, 0, 0, 0.35)
             }
@@ -65,7 +58,7 @@ Item {
                 bottomColor: Style.veil(0.04)
                 lineColor: Style.veil(0.12)
                 highlight: 0.22
-                opaqueColor: Style.list
+                opaqueColor: Style.dark ? Style.list : Style.raised
             }
 
             ColumnLayout {
@@ -75,11 +68,11 @@ Item {
                 anchors.top: parent.top
                 anchors.leftMargin: root.embedded ? 20 : 32
                 anchors.rightMargin: root.embedded ? 20 : 32
-                anchors.topMargin: root.embedded ? (root.showTitle ? 22 : 0) : root.compact ? 24 : 36
-                spacing: root.compact ? 14 : 22
+                anchors.topMargin: root.embedded ? (root.showTitle ? 24 : 0) : root.compact ? 24 : 32
+                spacing: root.compact ? 16 : 24
 
                 ColumnLayout {
-                    spacing: 6
+                    spacing: 8
                     Layout.fillWidth: true
                     Text {
                         visible: root.showTitle
@@ -105,7 +98,7 @@ Item {
                     objectName: "unlockAccount"
                     visible: root.account.email !== undefined && !root.compact
                     Layout.fillWidth: true
-                    implicitHeight: accountRow.implicitHeight + 20
+                    implicitHeight: accountRow.implicitHeight + 16
                     radius: Style.radius.card
                     color: Style.veil(0.05)
                     border.width: 1
@@ -113,7 +106,7 @@ Item {
                     RowLayout {
                         id: accountRow
                         anchors.fill: parent
-                        anchors.margins: 10
+                        anchors.margins: 8
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
                         spacing: 12
@@ -294,7 +287,7 @@ Item {
                     // senha mestra; antes disso o botão só daria erro.
                     visible: backend.quickUnlockAvailable
                     Layout.fillWidth: true
-                    Layout.bottomMargin: -6
+                    Layout.bottomMargin: -8
                     enabled: !backend.busy
                     onClicked: backend.unlockQuick()
                 }

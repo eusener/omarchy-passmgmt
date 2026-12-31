@@ -1,5 +1,7 @@
 package app.omapasswd.android.ui
 
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,7 +38,7 @@ class GeneratorTest {
         app.fake.random = java.util.Random(7)
         openGenerator()
         app.click("Passphrase")
-        app.shows("Words: 5")
+        compose.onNode(hasContentDescription("Words") and hasStateDescription("5")).assertExists()
         app.click("Copy")
         val first = app.clip.text!!
         app.click("Generate another")
@@ -61,6 +63,7 @@ class GeneratorTest {
         val login = app.fake.allItems().single().data as ItemData.Login
         assertEquals(20, login.password.length)
         // A mesma senha que o Gerador mostrava.
+        app.clickIcon("Back")
         compose.onNode(hasText("Generator") and isSelectable()).performClick()
         compose.waitForIdle()
         app.shows(login.password)

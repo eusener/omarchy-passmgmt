@@ -11,7 +11,7 @@ Item {
     default property alias content: valueColumn.data
     property alias actions: actionRow.data
     property alias extras: extraRow.data
-    property int verticalPadding: 13
+    property int verticalPadding: 12
     property int horizontalPadding: 16
 
     Layout.fillWidth: true
@@ -28,7 +28,7 @@ Item {
         spacing: 12
 
         ColumnLayout {
-            spacing: 3
+            spacing: 4
             Layout.fillWidth: true
             Text {
                 objectName: "fieldLabel"
@@ -41,7 +41,7 @@ Item {
             }
             ColumnLayout {
                 id: valueColumn
-                spacing: 6
+                spacing: 8
                 Layout.fillWidth: true
             }
         }

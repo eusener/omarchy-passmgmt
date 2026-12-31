@@ -7,9 +7,9 @@ use std::os::fd::IntoRawFd;
 
 use common::{Phone, enter_kit};
 use omapasswd_ffi::{
-    CardData, CustomFieldRecord, FfiError, FieldKind, IdentityData, ItemData, ItemKind, ItemRecord, LoginUrlRecord,
-    PassphraseOptions, PasswordOptions, WifiSecurity, generate_passphrase, generate_password, parse_totp,
-    password_strength, totp_code,
+    CardData, CustomFieldRecord, FfiError, FieldKind, IconSymbol, IdentityData, ItemData, ItemKind, ItemRecord,
+    LoginUrlRecord, PassphraseOptions, PasswordOptions, WifiSecurity, generate_passphrase, generate_password,
+    item_icon, parse_totp, password_strength, totp_code,
 };
 use omapasswd_test_support as support;
 
@@ -322,4 +322,39 @@ async fn falha_ao_decifrar_nao_parece_item_apagado() {
     cache.put_item(&stored, 1, false).unwrap();
     let e = p.client.get_item(vault, item.id).await.unwrap_err();
     assert!(!matches!(e, FfiError::NotFound { .. }), "{e:?}");
+}
+
+/// A lista e o detalhe escolhem o mesmo ícone: título, primeiro site e tipo.
+#[tokio::test]
+async fn icone_pelo_contexto_acompanha_a_edicao() {
+    let (_s, p, vault) = phone("icones@exemplo.com").await;
+    let c = &p.client;
+    let at = |url: &str| ItemData::Login {
+        username: "ana".into(),
+        password: "x".into(),
+        urls: vec![LoginUrlRecord { url: url.into(), exact_host: false, allow_http: false }],
+        totp: None,
+        recovery_codes: vec![],
+    };
+    let icon = async |title: &str| {
+        let found = c.list_items(Some(vault.clone()), String::new(), vec![]).await.unwrap();
+        found.into_iter().find(|i| i.title == title).unwrap().icon.symbol
+    };
+    let cases = [
+        ("GitHub", "https://netflix.com", IconSymbol::Code),
+        ("Conta da Ana", "https://github.com/login", IconSymbol::Code),
+        ("Banco Exemplo", "", IconSymbol::Landmark),
+        ("Conta", "https://exemplo.com", IconSymbol::KeyRound),
+    ];
+    for (title, url, expected) in cases {
+        c.save_item(new_item(&vault, title, at(url))).await.unwrap();
+        assert_eq!(icon(title).await, expected, "{title}");
+        assert_eq!(item_icon(ItemKind::Login, title.into(), url.into()).symbol, expected, "{title}");
+    }
+    // O resumo é montado a cada leitura: mudar o título muda o ícone.
+    let mut saved = c.save_item(new_item(&vault, "Outra", at(""))).await.unwrap();
+    assert_eq!(icon("Outra").await, IconSymbol::KeyRound);
+    saved.title = "Netflix".into();
+    c.save_item(saved).await.unwrap();
+    assert_eq!(icon("Netflix").await, IconSymbol::Play);
 }

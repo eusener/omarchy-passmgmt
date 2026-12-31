@@ -28,7 +28,7 @@ T.Dialog {
         leftPadding: 24
         rightPadding: 24
         bottomPadding: 8
-        font.pixelSize: 18
+        font.pixelSize: Style.size.heading
         font.weight: Font.DemiBold
         color: Style.text
         wrapMode: Text.Wrap

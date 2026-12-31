@@ -1,5 +1,8 @@
 package app.omapasswd.android.fake
 
+import app.omapasswd.ffi.ItemIcon
+import app.omapasswd.ffi.IconSymbol
+import app.omapasswd.ffi.IconHue
 import app.omapasswd.android.data.ClientEvents
 import app.omapasswd.android.data.VaultClient
 import app.omapasswd.ffi.AccountInfo
@@ -785,6 +788,20 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
 
     override fun parseTotp(text: String): TotpInfo = TotpSpec.parse(text).info
 
+    /** Um resumo das regras do `core`, que têm os próprios testes: só as palavras usadas aqui. */
+    override fun itemIcon(kind: ItemKind, title: String, site: String): ItemIcon {
+        val byKind = when (kind) {
+            ItemKind.LOGIN, ItemKind.PASSKEY -> ItemIcon(IconSymbol.KEY_ROUND, IconHue.NEUTRAL)
+            ItemKind.SECURE_NOTE, ItemKind.DOCUMENT -> ItemIcon(IconSymbol.FILE_TEXT, IconHue.NEUTRAL)
+            ItemKind.SSH_KEY -> ItemIcon(IconSymbol.TERMINAL, IconHue.NEUTRAL)
+            ItemKind.CARD -> return ItemIcon(IconSymbol.CREDIT_CARD, IconHue.GREEN)
+            ItemKind.IDENTITY -> return ItemIcon(IconSymbol.ID_CARD, IconHue.BLUE)
+            ItemKind.WIFI_NETWORK -> return ItemIcon(IconSymbol.WIFI, IconHue.CYAN)
+        }
+        val words = { text: String -> text.lowercase().split(Regex("[^\\p{L}0-9-]+")) }
+        return (words(title) + words(site)).firstNotNullOfOrNull { ICONS[it] } ?: byKind
+    }
+
     override fun totpCode(text: String): TotpCode {
         val spec = TotpSpec.parse(text)
         val period = spec.info.periodSecs.toLong()
@@ -818,7 +835,7 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
             is ItemData.Passkey -> Triple(ItemKind.PASSKEY, d.userName, null)
         }
         val hasTotp = (r.data as? ItemData.Login)?.totp != null
-        return ItemSummary(r.vaultId, r.id, kind, r.title, detail, r.favorite, hasTotp, main, r.pending, r.updatedAt)
+        return ItemSummary(r.vaultId, r.id, kind, r.title, detail, r.favorite, hasTotp, main, r.pending, r.updatedAt, itemIcon(kind, r.title, (r.data as? ItemData.Login)?.urls?.firstOrNull()?.url.orEmpty()))
     }
 
     private fun mime(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
@@ -832,6 +849,16 @@ class FakeVaultClient(var clock: Clock = Clock.systemUTC()) : VaultClient {
     private fun normalizeKey(k: String) = k.uppercase().filterNot { it == '-' || it.isWhitespace() }
 
     companion object {
+        private val ICONS = mapOf(
+            "banco" to ItemIcon(IconSymbol.LANDMARK, IconHue.GREEN),
+            "github" to ItemIcon(IconSymbol.CODE, IconHue.PURPLE),
+            "e-mail" to ItemIcon(IconSymbol.MAIL, IconHue.RED),
+            "loja" to ItemIcon(IconSymbol.SHOPPING_BAG, IconHue.YELLOW),
+            "netflix" to ItemIcon(IconSymbol.PLAY, IconHue.RED),
+            "streaming" to ItemIcon(IconSymbol.PLAY, IconHue.RED),
+            "viagem" to ItemIcon(IconSymbol.PLANE, IconHue.CYAN),
+            "escola" to ItemIcon(IconSymbol.GRADUATION_CAP, IconHue.BLUE),
+        )
         const val KIT_PREFIX = "omapasswd-kit:1:"
         const val PAIR_PREFIX = "omapasswd-pair:1:"
         private val WORDS = listOf("abacate", "bicicleta", "caderno", "dado", "elefante", "farol", "girassol", "horta", "ilha", "janela", "kiwi", "lanterna", "montanha", "navio", "orvalho", "pipoca")

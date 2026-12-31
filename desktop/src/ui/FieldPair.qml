@@ -21,7 +21,7 @@ GridLayout {
     readonly property bool stacked: width > 0 && width < count * minItemWidth + (count - 1) * columnSpacing
 
     columns: stacked ? 1 : Math.max(1, count)
-    columnSpacing: 12
-    rowSpacing: 10
+    columnSpacing: 0 // cada campo já tem 16 px de cada lado
+    rowSpacing: 8
     Layout.fillWidth: true
 }

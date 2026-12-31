@@ -1,5 +1,6 @@
 package app.omapasswd.android.ui.item
 
+import app.omapasswd.ffi.ItemIcon
 import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,10 @@ class ItemViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
+
+    /** O mesmo ícone da lista: título, primeiro site e tipo. */
+    fun icon(item: ItemRecord): ItemIcon =
+        client.itemIcon(kindOf(item.data), item.title, (item.data as? ItemData.Login)?.urls?.firstOrNull()?.url.orEmpty())
 
     /** O título do item que sumiu deste cofre depois de aberto (apagado ou movido em outro aparelho). */
     var goneTitle by mutableStateOf<String?>(null)

@@ -12,6 +12,7 @@ use std::os::fd::FromRawFd;
 use omapasswd_core::app::items::{list_detail, migrate, vault_name};
 use omapasswd_core::app::{OpenAccount, now_ms, sharing};
 use omapasswd_core::vault::generator;
+use omapasswd_core::vault::icons;
 use omapasswd_core::vault::item as core;
 use omapasswd_core::vault::search::{self, Filters};
 use omapasswd_core::vault::ssh::KeyType;
@@ -212,6 +213,131 @@ pub struct ItemRecord {
     pub data: ItemData,
 }
 
+/// O desenho do ícone de um item (nomes do Lucide).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IconSymbol {
+    Bitcoin,
+    Landmark,
+    Scale,
+    Code,
+    Server,
+    Database,
+    Router,
+    Sparkles,
+    Briefcase,
+    Mail,
+    MessageCircle,
+    Play,
+    Music,
+    Gamepad2,
+    Camera,
+    Palette,
+    Cloud,
+    Utensils,
+    ShoppingBag,
+    Package,
+    Plane,
+    Car,
+    HeartPulse,
+    Dumbbell,
+    PawPrint,
+    GraduationCap,
+    Newspaper,
+    Ticket,
+    Zap,
+    Smartphone,
+    BellRing,
+    KeyRound,
+    CreditCard,
+    FileText,
+    IdCard,
+    Wifi,
+    Terminal,
+}
+
+impl From<icons::Symbol> for IconSymbol {
+    fn from(s: icons::Symbol) -> Self {
+        match s {
+            icons::Symbol::Bitcoin => Self::Bitcoin,
+            icons::Symbol::Landmark => Self::Landmark,
+            icons::Symbol::Scale => Self::Scale,
+            icons::Symbol::Code => Self::Code,
+            icons::Symbol::Server => Self::Server,
+            icons::Symbol::Database => Self::Database,
+            icons::Symbol::Router => Self::Router,
+            icons::Symbol::Sparkles => Self::Sparkles,
+            icons::Symbol::Briefcase => Self::Briefcase,
+            icons::Symbol::Mail => Self::Mail,
+            icons::Symbol::MessageCircle => Self::MessageCircle,
+            icons::Symbol::Play => Self::Play,
+            icons::Symbol::Music => Self::Music,
+            icons::Symbol::Gamepad2 => Self::Gamepad2,
+            icons::Symbol::Camera => Self::Camera,
+            icons::Symbol::Palette => Self::Palette,
+            icons::Symbol::Cloud => Self::Cloud,
+            icons::Symbol::Utensils => Self::Utensils,
+            icons::Symbol::ShoppingBag => Self::ShoppingBag,
+            icons::Symbol::Package => Self::Package,
+            icons::Symbol::Plane => Self::Plane,
+            icons::Symbol::Car => Self::Car,
+            icons::Symbol::HeartPulse => Self::HeartPulse,
+            icons::Symbol::Dumbbell => Self::Dumbbell,
+            icons::Symbol::PawPrint => Self::PawPrint,
+            icons::Symbol::GraduationCap => Self::GraduationCap,
+            icons::Symbol::Newspaper => Self::Newspaper,
+            icons::Symbol::Ticket => Self::Ticket,
+            icons::Symbol::Zap => Self::Zap,
+            icons::Symbol::Smartphone => Self::Smartphone,
+            icons::Symbol::BellRing => Self::BellRing,
+            icons::Symbol::KeyRound => Self::KeyRound,
+            icons::Symbol::CreditCard => Self::CreditCard,
+            icons::Symbol::FileText => Self::FileText,
+            icons::Symbol::IdCard => Self::IdCard,
+            icons::Symbol::Wifi => Self::Wifi,
+            icons::Symbol::Terminal => Self::Terminal,
+        }
+    }
+}
+
+/// O matiz do ícone; as cores são da interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IconHue {
+    Blue,
+    Green,
+    Purple,
+    Yellow,
+    Cyan,
+    Red,
+    Neutral,
+}
+
+impl From<icons::Hue> for IconHue {
+    fn from(h: icons::Hue) -> Self {
+        match h {
+            icons::Hue::Blue => Self::Blue,
+            icons::Hue::Green => Self::Green,
+            icons::Hue::Purple => Self::Purple,
+            icons::Hue::Yellow => Self::Yellow,
+            icons::Hue::Cyan => Self::Cyan,
+            icons::Hue::Red => Self::Red,
+            icons::Hue::Neutral => Self::Neutral,
+        }
+    }
+}
+
+/// O ícone de um item, escolhido pelo contexto dele, sem rede.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ItemIcon {
+    pub symbol: IconSymbol,
+    pub hue: IconHue,
+}
+
+impl From<icons::ItemIcon> for ItemIcon {
+    fn from(i: icons::ItemIcon) -> Self {
+        Self { symbol: i.symbol.into(), hue: i.hue.into() }
+    }
+}
+
 /// Uma linha da lista, sem segredos.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ItemSummary {
@@ -228,6 +354,7 @@ pub struct ItemSummary {
     pub main_field: Option<String>,
     pub pending: bool,
     pub updated_at: i64,
+    pub icon: ItemIcon,
 }
 
 /// Uma versão anterior do item.
@@ -559,6 +686,15 @@ pub(crate) fn summary(acc: &OpenAccount, vault_id: &str, item: &core::Item) -> I
         main_field: main_field(item),
         pending: acc.store.is_pending(vault_id, &item.id).unwrap_or(false),
         updated_at: item.updated_at,
+        icon: icons::for_item(item.kind(), &item.title, site(item)).into(),
+    }
+}
+
+/// O primeiro site de um login, como foi salvo.
+fn site(item: &core::Item) -> &str {
+    match &item.data {
+        core::ItemData::Login(l) => l.urls.first().map_or("", |u| u.url.as_str()),
+        _ => "",
     }
 }
 
@@ -862,6 +998,12 @@ impl Client {
         self.changed();
         Ok(out)
     }
+}
+
+/// O ícone de um item aberto, pela mesma regra da lista ([`ItemSummary::icon`]).
+#[uniffi::export]
+pub fn item_icon(kind: ItemKind, title: String, site: String) -> ItemIcon {
+    icons::for_item(kind.into(), &title, &site).into()
 }
 
 /// Lê um segredo 2FA (`otpauth://` ou base32) lido de um QR, para criar o login.

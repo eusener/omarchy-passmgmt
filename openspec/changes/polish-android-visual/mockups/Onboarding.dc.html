@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Entrar na conta</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..700&amp;family=Roboto+Mono:wght@500&amp;family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.th-claro{--layer:#ffffff;--line:#d9e3e0;--sh1:0 1px 2px rgba(0,50,45,.10),0 4px 16px rgba(0,50,45,.08);--sh2:0 2px 4px rgba(0,50,45,.12),0 16px 32px rgba(0,50,45,.16);--glow:0 8px 24px rgba(0,106,99,.30);--primary:#006a63;--on-primary:#ffffff;--primary-container:#9df2e8;--on-primary-container:#00504a;--secondary:#4a6360;--on-secondary:#ffffff;--secondary-container:#cce8e4;--on-secondary-container:#324b48;--tertiary:#47617a;--on-tertiary:#ffffff;--tertiary-container:#cee5ff;--on-tertiary-container:#2f4961;--error:#ba1a1a;--on-error:#ffffff;--error-container:#ffdad6;--on-error-container:#93000a;--surface:#f4fbf9;--on-surface:#161d1c;--on-surface-variant:#3f4947;--surface-dim:#d5dbd9;--surface-bright:#f4fbf9;--surface-container-lowest:#ffffff;--surface-container-low:#eff5f3;--surface-container:#e9efed;--surface-container-high:#e3eae7;--surface-container-highest:#dde4e2;--outline:#6f7977;--outline-variant:#bec9c6;--inverse-surface:#2b3231;--inverse-on-surface:#ecf2f0;--inverse-primary:#81d5cc;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#8b5000;--on-warn:#ffffff;--warn-container:#ffdcbe;--on-warn-container:#2d1600;--id-container:#e2dfff;--on-id-container:#140f53;color-scheme:light}
+.th-escuro{--layer:#212a29;--line:#323c3a;--sh1:0 1px 2px rgba(0,0,0,.40),0 4px 16px rgba(0,0,0,.28);--sh2:0 2px 4px rgba(0,0,0,.45),0 16px 32px rgba(0,0,0,.45);--glow:0 8px 24px rgba(129,213,204,.20);--primary:#81d5cc;--on-primary:#003733;--primary-container:#00504a;--on-primary-container:#9df2e8;--secondary:#b1ccc8;--on-secondary:#1c3532;--secondary-container:#324b48;--on-secondary-container:#cce8e4;--tertiary:#afc9e7;--on-tertiary:#17324a;--tertiary-container:#2f4961;--on-tertiary-container:#cee5ff;--error:#ffb4ab;--on-error:#690005;--error-container:#93000a;--on-error-container:#ffdad6;--surface:#0e1514;--on-surface:#dde4e2;--on-surface-variant:#bec9c6;--surface-dim:#0e1514;--surface-bright:#343a39;--surface-container-lowest:#090f0f;--surface-container-low:#161d1c;--surface-container:#1a2120;--surface-container-high:#252b2a;--surface-container-highest:#303635;--outline:#899391;--outline-variant:#3f4947;--inverse-surface:#dde4e2;--inverse-on-surface:#2b3231;--inverse-primary:#006a63;--scrim:#000000;--shadow:#000000;--primary-fixed:#9df2e8;--primary-fixed-dim:#81d5cc;--on-primary-fixed:#00201d;--on-primary-fixed-variant:#00504a;--warn:#ffb871;--on-warn:#4a2800;--warn-container:#6a3c00;--on-warn-container:#ffdcbe;--id-container:#413f80;--on-id-container:#e2dfff;color-scheme:dark}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;width:1em;height:1em;overflow:hidden;flex:none;-webkit-font-feature-settings:'liga';font-feature-settings:'liga';font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}
+.ms-fill{font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 24}
+input::placeholder,textarea::placeholder{color:var(--on-surface-variant)}
+
+a{color:var(--primary);text-decoration:none}a:hover{color:var(--on-primary-container)}
+button,input{font-family:inherit}
+button{cursor:pointer}
+.cofre{background-size:100% 100%}
+.th-claro .cofre{background-image:url(/_blob/c71d736d6566a5b924736f22fa721768)}
+.th-escuro .cofre{background-image:url(/_blob/6744b3a1d80bd8487ced16cd4b16deae)}
+.th-claro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(255,255,255,.88),rgba(255,255,255,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,106,99,.10),rgba(0,106,99,0))}
+.th-escuro .luz{background:radial-gradient(90% 56% at 8% -4%,rgba(157,242,232,.16),rgba(157,242,232,0)),radial-gradient(80% 48% at 100% 104%,rgba(0,0,0,.44),rgba(0,0,0,0))}
+</style>
+</helmet>
+<div class="th-{{theme}}" style="width: 390px; height: 844px; position: relative; overflow: hidden; isolation: isolate; background: var(--surface); font-family: 'Roboto Flex', Roboto, Arial, sans-serif; color: var(--on-surface); display: flex; flex-direction: column">
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none">
+    <div class="cofre" style="position: absolute; left: -400px; top: -400px; width: 1328px; height: 1328px; opacity: 0.7; -webkit-mask-image: linear-gradient(#000 62%, rgba(0,0,0,0.3) 88%); mask-image: linear-gradient(#000 62%, rgba(0,0,0,0.3) 88%)"></div>
+    <div class="luz" style="position: absolute; inset: 0"></div>
+  </div>
+
+  <sc-if value="{{showBack}}" hint-placeholder-val="{{false}}">
+    <div style="height: 64px; padding: 0 4px; display: flex; align-items: center; gap: 4px">
+      <button onClick="{{back}}" aria-label="Voltar" style="width: 48px; height: 48px; border: none; border-radius: 24px; background: transparent; color: var(--on-surface); display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px">arrow_back</span></button>
+    </div>
+    <h1 style="margin: 0; padding: 4px 24px 12px; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.6px">{{barTitle}}</h1>
+  </sc-if>
+
+  <sc-if value="{{isWelcome}}" hint-placeholder-val="{{true}}">
+    <div style="flex: 1; padding: 72px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+      <span style="position: relative; width: 96px; height: 96px; color: var(--on-primary-container); display: flex; align-items: center; justify-content: center"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true" style="position: absolute; inset: 0"><path d="M48.0 0.0 L50.5 0.5 L52.8 1.9 L55.0 3.9 L56.9 6.2 L58.7 8.2 L60.4 9.8 L62.4 10.6 L64.6 10.8 L67.2 10.4 L70.0 9.9 L73.0 9.6 L75.8 9.8 L78.2 10.7 L80.0 12.5 L81.1 14.9 L81.6 17.7 L81.7 20.7 L81.7 23.5 L81.9 26.0 L82.6 28.0 L84.0 29.6 L86.0 31.1 L88.5 32.5 L91.0 34.0 L93.2 35.9 L94.8 38.1 L95.4 40.5 L95.0 43.1 L93.8 45.6 L92.0 48.0 L90.1 50.2 L88.5 52.3 L87.6 54.3 L87.3 56.4 L87.8 58.7 L88.7 61.2 L89.7 64.0 L90.3 66.9 L90.4 69.6 L89.6 72.0 L87.9 73.9 L85.5 75.2 L82.7 76.1 L79.8 76.6 L77.1 77.1 L74.9 77.9 L73.2 79.1 L72.0 81.0 L71.0 83.4 L70.0 86.1 L68.8 88.8 L67.2 91.2 L65.2 92.8 L62.8 93.5 L60.1 93.2 L57.4 92.2 L54.8 90.8 L52.4 89.4 L50.1 88.4 L48.0 88.0 L45.9 88.4 L43.6 89.4 L41.2 90.8 L38.6 92.2 L35.9 93.2 L33.2 93.5 L30.8 92.8 L28.8 91.2 L27.2 88.8 L26.0 86.1 L25.0 83.4 L24.0 81.0 L22.8 79.1 L21.1 77.9 L18.9 77.1 L16.2 76.6 L13.3 76.1 L10.5 75.2 L8.1 73.9 L6.4 72.0 L5.6 69.6 L5.7 66.9 L6.3 64.0 L7.3 61.2 L8.2 58.7 L8.7 56.4 L8.4 54.3 L7.5 52.3 L5.9 50.2 L4.0 48.0 L2.2 45.6 L1.0 43.1 L0.6 40.5 L1.2 38.1 L2.8 35.9 L5.0 34.0 L7.5 32.5 L10.0 31.1 L12.0 29.6 L13.4 28.0 L14.1 26.0 L14.3 23.5 L14.3 20.7 L14.4 17.7 L14.9 14.9 L16.0 12.5 L17.8 10.7 L20.2 9.8 L23.0 9.6 L26.0 9.9 L28.8 10.4 L31.4 10.8 L33.6 10.6 L35.6 9.8 L37.3 8.2 L39.1 6.2 L41.0 3.9 L43.2 1.9 L45.5 0.5Z" style="fill: var(--primary-container)"/></svg><span class="ms" aria-hidden="true" style="font-size: 40px; position: relative">lock</span></span>
+      <h1 style="margin: 8px 0 0; font-size: 40px; font-weight: 700; line-height: 48px; letter-spacing: -0.6px">Boas-vindas ao omapasswd</h1>
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: var(--on-surface-variant)">Seus cofres cifrados neste aparelho, sincronizados com o seu servidor. Como você quer entrar?</p>
+      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 16px">
+        <button onClick="{{goQr}}" style="height: 56px; border: none; border-radius: 28px; background: var(--primary); box-shadow: var(--glow); color: var(--on-primary); font-size: 16px; line-height: 24px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px">
+          <span class="ms" aria-hidden="true" style="font-size: 24px">qr_code_scanner</span>
+          Ler o QR do computador
+        </button>
+        <button onClick="{{goKit}}" style="height: 56px; border: 1px solid var(--outline-variant); border-radius: 28px; background: transparent; color: var(--on-surface-variant); font-size: 16px; line-height: 24px; font-weight: 500">Usar o Emergency Kit</button>
+        <button onClick="{{goInvite}}" style="height: 56px; border: none; border-radius: 28px; background: transparent; color: var(--primary); font-size: 16px; line-height: 24px; font-weight: 500">Criar conta com um convite</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isQr}}" hint-placeholder-val="{{false}}">
+    <div style="flex: 1; padding: 8px 24px 32px; display: flex; flex-direction: column; gap: 24px">
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: var(--on-surface-variant)">No computador, abra o omapasswd e vá em <strong style="color: var(--on-surface)">Configurações › Dispositivos › Adicionar celular</strong>. Aponte a câmera para o QR que aparecer.</p>
+      <div style="position: relative; height: 344px; border-radius: 28px; background: #191C1C; display: flex; align-items: center; justify-content: center">
+        <div style="width: 224px; height: 224px; border: 3px solid #82D5CB; border-radius: 32px"></div>
+        <span style="position: absolute; bottom: 16px; color: #ECF2EF; font-size: 14px; line-height: 20px">Procurando o QR…</span>
+      </div>
+      <button onClick="{{scanned}}" style="height: 56px; border: 1px solid var(--outline-variant); border-radius: 28px; background: transparent; color: var(--on-surface-variant); font-size: 16px; line-height: 24px; font-weight: 500">Simular leitura do QR</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isConfirm}}" hint-placeholder-val="{{false}}">
+    <div style="flex: 1; padding: 8px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: var(--on-surface-variant)">Confira se o código abaixo é o mesmo que aparece no computador. Só confirme se for igual.</p>
+      <div style="padding: 24px; border-radius: 24px; background: var(--surface-container-highest); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; font-family: 'Roboto Mono', monospace; font-size: 24px; line-height: 32px; text-align: center">
+        <span>482</span><span>917</span><span>305</span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 20px; color: var(--on-surface-variant)">
+        <span>Conta: <strong style="color: var(--on-surface)">ana@exemplo.com</strong></span>
+        <span>Servidor: <strong style="color: var(--on-surface)">passwd.exemplo.com.br</strong></span>
+      </div>
+      <div style="margin-top: auto; display: flex; gap: 16px; justify-content: flex-end">
+        <button onClick="{{back}}" style="height: 56px; padding: 0 24px; border: none; border-radius: 28px; background: transparent; color: var(--primary); font-size: 16px; line-height: 24px; font-weight: 500">Não é igual</button>
+        <button onClick="{{goMaster}}" style="height: 56px; padding: 0 24px; border: none; border-radius: 28px; background: var(--primary); box-shadow: var(--glow); color: var(--on-primary); font-size: 16px; line-height: 24px; font-weight: 500">É igual, continuar</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isKit}}" hint-placeholder-val="{{false}}">
+    <div style="flex: 1; padding: 8px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+      <button onClick="{{scanned}}" style="height: 56px; border: none; border-radius: 28px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 16px; line-height: 24px; font-weight: 500">Ler o QR do Emergency Kit</button>
+      <span style="text-align: center; font-size: 12px; line-height: 16px; color: var(--on-surface-variant)">ou digite os dados do kit</span>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">Endereço do servidor<input value="https://passwd.exemplo.com.br" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">E-mail<input value="ana@exemplo.com" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">Secret Key<input placeholder="A3-XXXXXX-XXXXXX-XXXXX-…" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-family: 'Roboto Mono', monospace; font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <button onClick="{{goMaster}}" style="margin-top: auto; height: 56px; border: none; border-radius: 28px; background: var(--primary); box-shadow: var(--glow); color: var(--on-primary); font-size: 16px; line-height: 24px; font-weight: 500">Continuar</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isInvite}}" hint-placeholder-val="{{false}}">
+    <div style="flex: 1; padding: 8px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+      <p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--on-surface-variant)">O administrador do servidor manda o endereço e o convite.</p>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">Endereço do servidor<input value="https://passwd.exemplo.com.br" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">Convite<input placeholder="Cole o código do convite" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-family: 'Roboto Mono', monospace; font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">E-mail<input placeholder="voce@exemplo.com" style="height: 48px; padding: 0 16px; border: 2px solid transparent; border-radius: 24px; background: var(--surface-container-highest); font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <button onClick="{{goConfirm}}" style="margin-top: auto; height: 56px; border: none; border-radius: 28px; background: var(--primary); box-shadow: var(--glow); color: var(--on-primary); font-size: 16px; line-height: 24px; font-weight: 500">Conferir o servidor</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isMaster}}" hint-placeholder-val="{{false}}">
+    <div style="flex: 1; padding: 8px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: var(--on-surface-variant)">{{masterText}}</p>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant)">Senha mestra<input type="password" value="••••••••••••••" style="height: 48px; padding: 0 16px; border: 2px solid var(--primary); border-radius: 24px; background: var(--surface-container-highest); font-size: 16px; line-height: 24px; color: var(--on-surface)"></label>
+      <div style="padding: 16px; border-radius: 24px; background: var(--surface-container-highest); display: flex; align-items: center; gap: 16px">
+        <span class="ms" aria-hidden="true" style="font-size: 32px; color: var(--primary)">fingerprint</span>
+        <span style="flex: 1; font-size: 14px; line-height: 20px">Destravar com digital ou rosto depois da senha mestra</span>
+        <button onClick="{{toggleBio}}" aria-label="Digital ou rosto" aria-pressed="{{bio}}" style="flex: none; width: 56px; height: 32px; border-radius: 16px; border: 2px solid {{bioBorder}}; background: {{bioTrack}}; padding: 0; display: flex; align-items: center; justify-content: {{bioJustify}}"><span style="width: 24px; height: 24px; margin: 0 4px; border-radius: 12px; background: {{bioThumb}}"></span></button>
+      </div>
+      <a href="Main.dc.html" style="margin-top: auto; height: 56px; border-radius: 28px; background: var(--primary); box-shadow: var(--glow); color: var(--on-primary); font-size: 16px; line-height: 24px; font-weight: 500; display: flex; align-items: center; justify-content: center">Entrar</a>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["claro","escuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 'welcome', path: 'qr', bio: true };
+  }
+  renderVals() {
+    const s = this.state;
+    const go = (step, extra) => () => this.setState({ step, ...(extra || {}) });
+    const titles = { qr: 'Ler o QR', confirm: 'Conferir o código', kit: 'Emergency Kit', invite: 'Criar conta', master: 'Senha mestra' };
+    const backTo = { qr: 'welcome', kit: 'welcome', invite: 'welcome', confirm: s.path === 'qr' ? 'qr' : s.path, master: s.path === 'kit' ? 'kit' : 'confirm' };
+    return {
+      theme: this.props.theme ?? 'claro',
+      isWelcome: s.step === 'welcome', isQr: s.step === 'qr', isConfirm: s.step === 'confirm',
+      isKit: s.step === 'kit', isInvite: s.step === 'invite', isMaster: s.step === 'master',
+      showBack: s.step !== 'welcome', barTitle: titles[s.step] || '',
+      back: go(backTo[s.step] || 'welcome'),
+      goQr: go('qr', { path: 'qr' }), goKit: go('kit', { path: 'kit' }), goInvite: go('invite', { path: 'invite' }),
+      scanned: go(s.step === 'kit' ? 'master' : 'confirm'),
+      goConfirm: go('confirm'), goMaster: go('master'),
+      masterText: s.path === 'invite'
+        ? 'Escolha uma senha mestra longa, que só você saiba. Depois você guarda o Emergency Kit.'
+        : 'Digite a senha mestra da sua conta. Ela nunca sai deste aparelho.',
+      bio: s.bio,
+      toggleBio: () => this.setState({ bio: !s.bio }),
+      bioTrack: s.bio ? 'var(--primary)' : 'var(--surface-container-highest)', bioBorder: s.bio ? 'var(--primary)' : 'var(--outline)',
+      bioThumb: s.bio ? 'var(--on-primary)' : 'var(--outline)', bioJustify: s.bio ? 'flex-end' : 'flex-start'
+    };
+  }
+}
+</script>
+</body>
+</html>

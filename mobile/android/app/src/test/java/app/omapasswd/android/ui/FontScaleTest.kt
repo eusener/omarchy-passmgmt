@@ -1,5 +1,18 @@
 package app.omapasswd.android.ui
 
+import androidx.compose.foundation.layout.Box
+import app.omapasswd.android.ui.theme.OmapasswdTheme
+import androidx.compose.material3.MaterialTheme
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -75,5 +88,35 @@ class FontScaleTest {
         tab("Settings")
         reach("Sign out of this phone")
         compose.onRoot().captureRoboImage("src/test/screenshots/font200_settings_light.png")
+    }
+
+    /** Os nomes das abas param de crescer em 130% e ocupam uma linha só. */
+    private fun tabNames(vararg names: String) {
+        app.openVault()
+        for (name in names) {
+            val node = compose.onNode(hasText(name) and hasAnyAncestor(isSelectable()), useUnmergedTree = true).fetchSemanticsNode()
+            val out = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+            assertEquals(name, 1, out.single().lineCount)
+            assertEquals(name, 1.3f, out.single().layoutInput.density.fontScale)
+            assertNull(textProblem(node))
+        }
+    }
+
+    @Test
+    fun abasInteiras() = tabNames("Vault", "Generator", "Security", "Settings")
+
+    @Test
+    @Config(qualifiers = "pt-rBR-$PHONE")
+    fun abasInteirasEmPortugues() = tabNames("Cofre", "Gerador", "Segurança", "Ajustes")
+
+    /** A verificação de texto usada em todas as telas pega o defeito que a motivou. */
+    @Test
+    fun oTestePegaPalavraPartida() {
+        compose.setContent {
+            OmapasswdTheme { Box { Text("Generator", Modifier.width(80.dp), style = MaterialTheme.typography.labelMedium) } }
+        }
+        val problem = textProblem(compose.onNode(hasText("Generator")).fetchSemanticsNode())
+        assertTrue("$problem", problem!!.startsWith("partido"))
     }
 }

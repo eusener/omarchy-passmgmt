@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property var d: detail.data_
     readonly property string today: F.today()
 
-    spacing: 18
+    spacing: 16
     Layout.fillWidth: true
 
     function dateWarning(v) { return v !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? qsTr("Use DD/MM/YYYY") : "" }
@@ -78,7 +78,7 @@ ColumnLayout {
         }
         FormLine {
             FieldPair {
-                Text_ { key: "cnh_number"; label: qsTr("Driver's license (CNH)"); mono: true }
+                Text_ { key: "cnh_number"; label: qsTr("Driver's license (CNH)"); mono: true; Layout.preferredWidth: 1.2 }
                 Text_ {
                     key: "cnh_category"
                     label: qsTr("Category")

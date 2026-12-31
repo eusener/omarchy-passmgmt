@@ -1,22 +1,25 @@
 package app.omapasswd.android.ui.share
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.font.FontWeight
+import app.omapasswd.android.ui.components.SectionTitle
+import app.omapasswd.android.ui.components.SmallButton
+import app.omapasswd.android.ui.components.Segments
+import app.omapasswd.android.ui.theme.card
+import app.omapasswd.android.ui.components.cardLayer
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerRow
+import app.omapasswd.android.ui.components.LayerGroup
+import app.omapasswd.android.ui.components.LayerCard
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +34,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -174,8 +176,8 @@ fun ShareScreen(vm: ShareViewModel, onBack: () -> Unit) {
         vm.keyChanged?.let { Alert(stringResource(R.string.share_key_changed, it)) }
         ErrorText(vm.error?.let { errorText(it) })
         vm.invited.firstOrNull()?.let { Text(stringResource(R.string.share_invited_note, it), style = MaterialTheme.typography.bodySmall) }
-        Text(stringResource(R.string.share_members), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        m.members.forEach { member -> MemberRow(vm, member, m.canManage) }
+        SectionTitle(stringResource(R.string.share_members))
+        LayerGroup { m.members.forEach { member -> row { MemberRow(vm, member, m.canManage) } } }
     }
 }
 
@@ -183,52 +185,47 @@ fun ShareScreen(vm: ShareViewModel, onBack: () -> Unit) {
 private fun InviteForm(vm: ShareViewModel) {
     val c = vm.confirm
     if (c != null) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        LayerCard(hero = true) {
             Text(stringResource(R.string.share_confirm_title, c.email), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.share_confirm_body, c.email), style = MaterialTheme.typography.bodyMedium)
-            Text(c.fingerprint, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))
+            SecretText(c.fingerprint)
             PrimaryButton(stringResource(R.string.share_confirm_yes), vm::confirmed, enabled = !vm.busy)
             TextButton(onClick = vm::cancelConfirm) { Text(stringResource(R.string.action_cancel)) }
         }
         return
     }
-    Text(stringResource(R.string.share_invite_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-    TextInput(vm.email, { vm.email = it }, stringResource(R.string.field_email), keyboardType = KeyboardType.Email)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Permission.READ to R.string.perm_read, Permission.WRITE to R.string.perm_write, Permission.MANAGE to R.string.perm_manage).forEach { (p, label) ->
-            FilterChip(selected = vm.permission == p, onClick = { vm.permission = p }, label = { Text(stringResource(label)) })
-        }
+    LayerCard(hero = true) {
+        Text(stringResource(R.string.share_invite_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        TextInput(vm.email, { vm.email = it }, stringResource(R.string.field_email), keyboardType = KeyboardType.Email)
+        Segments(
+            listOf(Permission.READ to R.string.perm_read, Permission.WRITE to R.string.perm_write, Permission.MANAGE to R.string.perm_manage).map { (p, label) -> p to stringResource(label) },
+            vm.permission,
+            { vm.permission = it },
+            container = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        PrimaryButton(stringResource(R.string.share_invite), vm::invite, enabled = !vm.busy && vm.email.contains('@'))
+        Text(stringResource(R.string.share_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Text(stringResource(R.string.share_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    PrimaryButton(stringResource(R.string.share_invite), vm::invite, enabled = !vm.busy && vm.email.contains('@'))
 }
 
 @Composable
 private fun MemberRow(vm: ShareViewModel, m: Member, canManage: Boolean) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Text(m.email.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+    val title = when {
+        m.you -> stringResource(R.string.share_you, m.email)
+        m.email in vm.invited -> stringResource(R.string.share_invited, m.email)
+        else -> m.email
+    }
+    val role = if (m.creator) stringResource(R.string.share_creator) else stringResource(permLabel(m.permission))
+    LayerRow(title, sub = role, start = 12.dp, titleStyle = MaterialTheme.typography.bodyLarge, leading = {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer), contentAlignment = Alignment.Center) {
+            Text(m.email.take(1).uppercase(), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = TextUnit.Unspecified), fontWeight = FontWeight.Medium)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            val title = when {
-                m.you -> stringResource(R.string.share_you, m.email)
-                m.email in vm.invited -> stringResource(R.string.share_invited, m.email)
-                else -> m.email
-            }
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            val role = if (m.creator) stringResource(R.string.share_creator) else stringResource(permLabel(m.permission))
-            Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    }, actions = {
         if (canManage && !m.you) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 val desc = stringResource(R.string.share_change_of, m.email)
-                OutlinedButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = desc }) {
-                    Text(stringResource(R.string.share_change))
-                }
+                SmallButton(stringResource(R.string.share_change), { menu = true }, Modifier.semantics { contentDescription = desc })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     Permission.entries.forEach { p ->
                         DropdownMenuItem(text = { Text(stringResource(permLabel(p))) }, onClick = {
@@ -243,7 +240,7 @@ private fun MemberRow(vm: ShareViewModel, m: Member, canManage: Boolean) {
                 }
             }
         }
-    }
+    })
 }
 
 @Composable
@@ -251,7 +248,7 @@ fun Note(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.card).background(MaterialTheme.colorScheme.cardLayer).padding(16.dp),
     )
 }
 
@@ -261,6 +258,6 @@ fun Alert(text: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onErrorContainer,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.card).background(MaterialTheme.colorScheme.errorContainer).padding(16.dp),
     )
 }

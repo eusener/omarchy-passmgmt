@@ -50,6 +50,16 @@ QtObject {
     readonly property color detail: t.detail
     readonly property color raised: t.raised
 
+    readonly property color backdropLow: t.backdropLow
+    readonly property color backdropHigh: t.backdropHigh
+
+    // ---- camadas, da mais funda para a mais alta: o fundo (Backdrop), as
+    // folhas das colunas, os cartões (com sombra) e os popups. As folhas deixam
+    // o fundo aparecer; a da lateral é a mais fechada.
+    readonly property color sideSheet: glass ? shade(0.26) : withAlpha(side, 0.72)
+    readonly property color listSheet: glass ? shade(0.10) : withAlpha(list, 0.60)
+    readonly property color cardShadow: shade(glass ? 0.22 : 0.34)
+
     // Véu claro (tema escuro) ou escuro (tema claro) com a opacidade dada.
     function veil(a) { return Qt.rgba(ink.r, ink.g, ink.b, a) }
     // Sombra: sempre preta.
@@ -80,44 +90,39 @@ QtObject {
     // ---- tipografia
     readonly property string sans: "Outfit"
     readonly property string mono: "JetBrains Mono"
+    // Escala: 12, 14, 16, 20, 24 e 32. Um degrau por papel, para o tamanho
+    // dizer o que importa: o título do item, depois os valores, depois o resto.
     readonly property QtObject size: QtObject {
-        readonly property int caption: 11   // rótulos em caixa alta, atalhos
+        readonly property int caption: 12   // rótulos em caixa alta, atalhos
         readonly property int small: 12     // secundário
-        readonly property int body: 13      // navegação e corpo
-        readonly property int strong: 14    // títulos de linha, valores
+        readonly property int body: 14      // navegação, corpo e campos
+        readonly property int row: 14       // títulos de linha de lista, busca
+        readonly property int strong: 16    // valores do item
         readonly property int brand: 16
-        readonly property int code: 20      // código 2FA
-        readonly property int large: 22     // busca do acesso rápido, desbloqueio
-        readonly property int title: 24     // título do item
-        readonly property int page: 26      // título de página
-        readonly property int stat: 30      // números da Watchtower
+        readonly property int heading: 20   // título de seção e de diálogo
+        readonly property int code: 24      // código 2FA
+        readonly property int large: 24     // busca do acesso rápido, desbloqueio
+        readonly property int title: 32     // título do item
+        readonly property int page: 32      // título de página
+        readonly property int stat: 32      // números da Watchtower
     }
-    readonly property real captionSpacing: 0.88 // 0,08em em 11 px
+    readonly property real captionSpacing: 0.96 // 0,08em em 12 px
 
     // ---- raios
     readonly property int windowRadius: _theme ? _theme.radius : 0
     readonly property QtObject radius: QtObject {
-        readonly property int kbd: 6
-        readonly property int logo: 9
-        readonly property int control: 10   // navegação, botões
+        readonly property int kbd: 4
+        readonly property int logo: 8
+        readonly property int control: 8   // navegação, botões
         readonly property int row: 12       // linhas, busca
-        readonly property int card: 14
+        readonly property int card: 16
         readonly property int tile: 16
-        readonly property int dialog: 22
+        readonly property int dialog: 24
     }
 
-    // ---- espaçamentos
-    readonly property QtObject space: QtObject {
-        readonly property int xxs: 2
-        readonly property int xs: 4
-        readonly property int sm: 8
-        readonly property int md: 12
-        readonly property int lg: 16
-        readonly property int xl: 18
-        readonly property int xxl: 24
-    }
-
+    // ---- espaçamentos: grade de 8 px, com meio passo (4) só dentro de um
+    // componente. tests/grid_check.py confere todos os .qml.
     // ---- larguras
-    readonly property int sidebarWidth: 232
-    readonly property int listWidth: 340
+    readonly property int sidebarWidth: 240
+    readonly property int listWidth: 344
 }

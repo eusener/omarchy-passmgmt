@@ -104,7 +104,7 @@ Flickable {
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             opacity: 0.6
-            font.pixelSize: 12
+            font.pixelSize: Style.size.small
         }
         Repeater {
             model: backend.securityKeys.keys || []
@@ -144,7 +144,7 @@ Flickable {
             color: Style.warn
             wrapMode: Text.Wrap
             Layout.fillWidth: true
-            font.pixelSize: 12
+            font.pixelSize: Style.size.small
         }
 
         SectionTitle { text: qsTr("Emergency Kit") }
@@ -305,7 +305,7 @@ Flickable {
         onOpened: { failure = ""; current.text = ""; next.text = ""; repeat.text = ""; current.forceActiveFocus() }
         ColumnLayout {
             width: compromisedDialog.availableWidth
-            spacing: 10
+            spacing: 8
             Label {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
@@ -339,7 +339,7 @@ Flickable {
                 text: qsTr("Use at least 10 characters. A passphrase of four or more words is easier to remember.")
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                font.pixelSize: 12
+                font.pixelSize: Style.size.small
                 color: Style.warn
             }
             Label {
@@ -455,7 +455,7 @@ Flickable {
                 text: qsTr("Your other keys get the new account key too: type each PIN and touch each key when it blinks. Uncheck a key to remove it as well.")
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                font.pixelSize: 12
+                font.pixelSize: Style.size.small
                 opacity: 0.8
             }
             Repeater {
@@ -530,7 +530,7 @@ Flickable {
     }
 
     component SectionTitle: Text {
-        Layout.topMargin: 22
+        Layout.topMargin: 24
         Layout.bottomMargin: 2
         font.pixelSize: Style.size.caption
         font.weight: Font.Medium
@@ -555,14 +555,14 @@ Flickable {
             id: settingLine
             anchors.fill: parent
             anchors.leftMargin: 16
-            anchors.rightMargin: 14
+            anchors.rightMargin: 16
             anchors.topMargin: 12
             anchors.bottomMargin: 12
             spacing: 16
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 3
-                Text { text: settingRow.title; font.pixelSize: Style.size.strong; color: Style.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                spacing: 4
+                Text { text: settingRow.title; font.pixelSize: Style.size.row; font.weight: Font.Medium; color: Style.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 Text { text: settingRow.detail; visible: settingRow.detail !== ""; font.pixelSize: Style.size.small; color: Style.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
             }
             Item { id: holder; implicitWidth: childrenRect.width; implicitHeight: childrenRect.height }
@@ -573,7 +573,7 @@ Flickable {
         property bool ok
         property string text
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 8
         StatusDot { color: parent.ok ? Style.ok : Style.warn; Layout.alignment: Qt.AlignVCenter }
         Text { text: parent.text; font.pixelSize: Style.size.body; color: parent.ok ? Style.muted : Style.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }

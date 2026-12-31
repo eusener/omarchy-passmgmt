@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!-- A porta de cofre que os apps mostram de ponta a ponta atrás das telas.
+     Desenhada aqui por ray marching (nenhuma imagem de terceiros), em tons de
+     cinza: cada app a tinge com as cores do tema. Gerada por render.sh. -->
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script id="f" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+out vec4 o;
+uniform vec2 res;
+uniform vec2 jitter;
+uniform float fov;
+const float PI = 3.14159265;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+vec2 fold(vec2 p, float n) {
+    float a = atan(p.y, p.x), s = 2.0 * PI / n;
+    a = mod(a + s * 0.5, s) - s * 0.5;
+    return length(p) * vec2(cos(a), sin(a));
+}
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+// Disco no plano xy: raio r, meia altura h, aresta arredondada e.
+float disc(vec3 p, float r, float h, float e) {
+    vec2 d = vec2(length(p.xy) - r, abs(p.z) - h) + e;
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - e;
+}
+float ring(vec3 p, float r, float w, float h, float e) {
+    vec2 d = vec2(abs(length(p.xy) - r) - w, abs(p.z) - h) + e;
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - e;
+}
+float box(vec3 p, vec3 b, float e) { vec3 q = abs(p) - b + e; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - e; }
+float capsule(vec3 p, vec3 a, vec3 b, float r) {
+    vec3 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
+}
+
+float map(vec3 p) {
+    float d = p.z + 0.30;                                     // parede
+    d = max(d, -(length(p.xy) - 2.62));                       // vão da porta
+    d = min(d, p.z + 0.75);
+    d = min(d, ring(p + vec3(0, 0, 0.22), 2.86, 0.20, 0.16, 0.03)); // batente
+    d = min(d, disc(p + vec3(0, 0, 0.40), 2.50, 0.30, 0.05)); // folha
+    d = min(d, ring(p + vec3(0, 0, 0.06), 2.26, 0.16, 0.10, 0.03));
+    d = min(d, disc(p + vec3(0, 0, 0.12), 1.62, 0.14, 0.04));
+    d = max(d, -ring(p - vec3(0, 0, 0.02), 1.42, 0.035, 0.05, 0.01)); // sulco
+    // Parafusos do batente e pinos da folha.
+    vec3 q = vec3(fold(p.xy, 32.0), p.z);
+    d = min(d, disc(q - vec3(2.86, 0, -0.05), 0.055, 0.05, 0.02));
+    q = vec3(fold(p.xy, 12.0), p.z);
+    d = min(d, box(q - vec3(1.94, 0, -0.04), vec3(0.30, 0.085, 0.07), 0.03));   // trincos
+    d = min(d, capsule(q, vec3(1.70, 0, 0.03), vec3(2.30, 0, 0.03), 0.045));
+    // Volante: aro, cinco raios e cubo.
+    vec2 rot = mat2(cos(0.33), -sin(0.33), sin(0.33), cos(0.33)) * p.xy;
+    q = vec3(fold(rot, 5.0), p.z);
+    float w = length(vec2(length(p.xy) - 1.06, p.z - 0.42)) - 0.068;
+    w = smin(w, capsule(q, vec3(0.18, 0, 0.34), vec3(1.06, 0, 0.42), 0.046), 0.08);
+    w = min(w, length(q - vec3(1.27, 0, 0.44)) - 0.088);
+    w = smin(w, capsule(q, vec3(1.06, 0, 0.42), vec3(1.27, 0, 0.44), 0.036), 0.05);
+    d = min(d, w);
+    d = min(d, disc(p - vec3(0, 0, 0.22), 0.30, 0.20, 0.05));
+    d = min(d, disc(p - vec3(0, 0, 0.42), 0.17, 0.06, 0.03));
+    return d;
+}
+vec3 normal(vec3 p) {
+    vec2 e = vec2(0.0008, 0);
+    return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
+}
+float shadow(vec3 p, vec3 l) {
+    float s = 1.0, t = 0.02;
+    for (int i = 0; i < 64; i++) {
+        float h = map(p + l * t);
+        s = min(s, 9.0 * h / t);
+        t += clamp(h, 0.01, 0.12);
+        if (s < 0.004 || t > 4.0) break;
+    }
+    return clamp(s, 0.0, 1.0);
+}
+float occlusion(vec3 p, vec3 n) {
+    float a = 0.0, k = 1.0;
+    for (int i = 1; i <= 6; i++) { float h = 0.05 * float(i); a += (h - map(p + n * h)) * k; k *= 0.72; }
+    return clamp(1.0 - 1.6 * a, 0.0, 1.0);
+}
+void main() {
+    vec2 uv = (gl_FragCoord.xy + jitter - 0.5 * res) / res.y;
+    vec3 ro = vec3(0.0, 0.0, 6.2), rd = normalize(vec3(uv * fov, -1.0));
+    float t = 4.5;
+    for (int i = 0; i < 160; i++) { float h = map(ro + rd * t); if (h < 0.0004) break; t += h * 0.85; if (t > 9.0) break; }
+    vec3 p = ro + rd * t, n = normal(p);
+    // Metal escovado em círculos: a normal treme ao longo do raio.
+    float r = length(p.xy);
+    vec2 dir = p.xy / max(r, 1e-3);
+    float brush = noise(vec2(r * 260.0, atan(p.y, p.x) * 3.0)) - 0.5;
+    if (n.z > 0.9 && r < 3.06) n = normalize(n + vec3(dir * brush * 0.10, 0.0));
+    vec3 key = normalize(vec3(-0.62, 0.78, 0.62)), v = -rd, h = normalize(key + v);
+    float sh = shadow(p + n * 0.004, key), ao = occlusion(p, n);
+    float dif = max(dot(n, key), 0.0) * sh;
+    float spec = pow(max(dot(n, h), 0.0), 38.0) * sh;
+    // Brilho anisotrópico em leque, típico de disco escovado.
+    float fan = pow(abs(dot(dir, normalize(vec2(-0.62, 0.78)))), 10.0) * step(0.9, n.z) * step(r, 3.06);
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float c = 0.10 * ao + 0.42 * dif * ao + 0.55 * spec + 0.10 * fan * ao * (0.4 + 0.6 * sh) + 0.10 * rim * ao;
+    c *= mix(1.0, 0.92 + 0.16 * noise(p.xy * 6.0), 0.6);
+    o = vec4(vec3(pow(clamp(c, 0.0, 1.0), 1.0 / 1.9)), 1.0);
+}
+</script>
+<script>
+// ?w=&h=&fov=: o app Android usa um quadrado com a porta inteira.
+const q = new URLSearchParams(location.search);
+const W = +(q.get("w") || 1920), H = +(q.get("h") || 1200), S = 3;
+const c = document.getElementById("c"); c.width = W; c.height = H;
+const g = document.createElement("canvas"); g.width = W; g.height = H;
+const gl = g.getContext("webgl2", { preserveDrawingBuffer: true });
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s.trim()); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x };
+const pr = gl.createProgram();
+gl.attachShader(pr, sh(gl.VERTEX_SHADER, "#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}"));
+gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, document.getElementById("f").textContent));
+gl.linkProgram(pr); gl.useProgram(pr);
+gl.uniform2f(gl.getUniformLocation(pr, "res"), W, H);
+gl.uniform1f(gl.getUniformLocation(pr, "fov"), +(q.get("fov") || 0.70));
+// S×S amostras por pixel, somadas em ponto flutuante.
+const sum = new Float32Array(W * H), buf = new Uint8Array(W * H * 4);
+for (let i = 0; i < S * S; i++) {
+  gl.uniform2f(gl.getUniformLocation(pr, "jitter"), (i % S + .5) / S - .5, (Math.floor(i / S) + .5) / S - .5);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  for (let k = 0; k < W * H; k++) sum[k] += buf[k * 4];
+}
+const ctx = c.getContext("2d"), img = ctx.createImageData(W, H);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const v = sum[(H - 1 - y) * W + x] / (S * S) + (Math.random() - .5) * 1.5, k = (y * W + x) * 4;
+  img.data[k] = img.data[k + 1] = img.data[k + 2] = v; img.data[k + 3] = 255;
+}
+ctx.putImageData(img, 0, 0);
+document.title = "pronto";
+</script>

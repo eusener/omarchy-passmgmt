@@ -36,10 +36,10 @@ pub use client::{
 };
 pub use error::FfiError;
 pub use items::{
-    AttachmentInfo, CardData, CustomFieldRecord, FieldKind, IdentityData, ItemData, ItemKind, ItemRecord, ItemRevision,
-    ItemSummary, LoginUrlRecord, PassphraseOptions, PasswordOptions, RecoveryCodeRecord, TotpCode, TotpInfo,
-    TrashedItem, VaultInfo, WifiSecurity, generate_passphrase, generate_password, parse_totp, password_strength,
-    totp_code,
+    AttachmentInfo, CardData, CustomFieldRecord, FieldKind, IconHue, IconSymbol, IdentityData, ItemData, ItemIcon,
+    ItemKind, ItemRecord, ItemRevision, ItemSummary, LoginUrlRecord, PassphraseOptions, PasswordOptions,
+    RecoveryCodeRecord, TotpCode, TotpInfo, TrashedItem, VaultInfo, WifiSecurity, generate_passphrase,
+    generate_password, item_icon, parse_totp, password_strength, totp_code,
 };
 pub use qr::{QrMatrix, qr_matrix};
 pub use store::{LockReason, SecretStore, SyncListener, SyncState, SyncStatus};

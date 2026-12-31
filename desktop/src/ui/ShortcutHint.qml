@@ -6,10 +6,11 @@ import "."
 RowLayout {
     property alias keys: kbd.text
     property alias text: label.text
-    spacing: 6
+    spacing: 8
     Kbd { id: kbd }
     Text {
         id: label
+        objectName: "shortcutHintText"
         font.pixelSize: Style.size.small
         color: Style.muted
     }

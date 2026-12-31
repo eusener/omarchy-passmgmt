@@ -245,11 +245,11 @@ Item {
     // Lixeira.
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 30
-        anchors.rightMargin: 30
-        anchors.topMargin: 26
+        anchors.leftMargin: 32
+        anchors.rightMargin: 32
+        anchors.topMargin: 24
         visible: root.trashMode
-        spacing: 6
+        spacing: 8
         Text { text: qsTr("Trash"); font.pixelSize: Style.size.title; font.weight: Font.DemiBold; color: Style.text }
         Text { text: qsTr("Items stay here for 30 days."); font.pixelSize: Style.size.small; color: Style.muted; Layout.bottomMargin: 12 }
         ListView {
@@ -294,7 +294,7 @@ Item {
             objectName: "detailScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentHeight: body.implicitHeight + 26 + 24
+            contentHeight: body.implicitHeight + 24 + 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: GScrollBar {}
@@ -302,10 +302,10 @@ Item {
 
             ColumnLayout {
                 id: body
-                x: 30
-                y: 26
-                width: flick.width - 60
-                spacing: 18
+                x: 32
+                y: 24
+                width: flick.width - 64
+                spacing: 16
 
                 // Cabeçalho: avatar, título, tipo e cofre, ações. Avatar e botões
                 // se alinham pela linha do título (o campo, na edição), não pelo
@@ -314,8 +314,8 @@ Item {
                     id: header
                     readonly property Item titleLine: root.editing ? titleField : titleText
                     readonly property real titleCenter: titleColumn.Layout.topMargin + titleLine.y + titleLine.height / 2
-                    // Centro comum: o do campo de título na edição, o do avatar (54) fora dela.
-                    readonly property real lineCenter: root.editing ? Math.max(titleCenter, 27) : 27
+                    // Centro comum: o do campo de título na edição, o do avatar (56) fora dela.
+                    readonly property real lineCenter: root.editing ? Math.max(titleCenter, 28) : 28
                     spacing: 16
                     Layout.fillWidth: true
                     Avatar {
@@ -324,24 +324,24 @@ Item {
                         Layout.topMargin: header.lineCenter - height / 2
                         itemId: root.shown.id || ""
                         title: root.shown.title || ""
-                        size: 54
+                        size: 56
                         radius: 16
-                        fontSize: 22
+                        fontSize: 24
                         glow: Style.glass
                     }
                     ColumnLayout {
                         id: titleColumn
-                        spacing: 3
+                        spacing: 4
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: root.editing ? Math.max(0, 27 - titleField.height / 2) : Math.max(0, (54 - implicitHeight) / 2)
+                        Layout.topMargin: root.editing ? Math.max(0, 28 - titleField.height / 2) : Math.max(0, (56 - implicitHeight) / 2)
                         GTextField {
                             id: titleField
                             objectName: "titleField"
                             visible: root.editing
                             text: root.draft.title || ""
                             placeholderText: qsTr("Title")
-                            font.pixelSize: 20
+                            font.pixelSize: Style.size.heading
                             Layout.fillWidth: true
                             onTextEdited: root.change(["title"], text)
                             Component.onCompleted: if (root.editing && !root.draft.id) forceActiveFocus()
@@ -399,7 +399,7 @@ Item {
                         Layout.topMargin: header.lineCenter - height / 2
                         visible: !root.editing
                         iconName: "ellipsis"
-                        iconSize: 18
+                        iconSize: 16
                         text: qsTr("More actions")
                         onClicked: moreMenu.popup(this, width - moreMenu.width, height + 4)
                         GMenu {
@@ -456,6 +456,7 @@ Item {
 
                 Card {
                     id: fieldsCard
+                    elevated: true
                     // Cartão e identidade têm formulários próprios (CardFields, IdentityFields).
                     readonly property var fields: (root.ownForm ? [] : root.specs[root.data_.type] || []).filter(f => f.key !== "url"
                         && (root.editing ? !f.readOnly || f.kind === "bool" : !f.editOnly))
@@ -520,7 +521,7 @@ Item {
                     color: Style.danger
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
-                    Layout.topMargin: -10
+                    Layout.topMargin: -8
                 }
 
                 // Site, notas e etiquetas.
@@ -555,15 +556,15 @@ Item {
                             anchors.margins: 12
                             anchors.leftMargin: 16
                             anchors.rightMargin: 16
-                            spacing: 6
+                            spacing: 8
                             Text {
                                 text: qsTr("Tags")
                                 font.pixelSize: Style.size.small
                                 color: Style.faint
-                                Layout.rightMargin: 6
+                                Layout.rightMargin: 8
                             }
                             Flow {
-                                spacing: 6
+                                spacing: 8
                                 Layout.fillWidth: true
                                 Repeater {
                                     model: root.current.tags || []
@@ -639,7 +640,7 @@ Item {
                                 objectName: "recovery_" + index
                                 required property var modelData
                                 required property int index
-                                spacing: 6
+                                spacing: 8
                                 GCheckBox {
                                     id: usedBox
                                     checked: modelData.used === true
@@ -962,7 +963,7 @@ Item {
                     text: qsTr("%1s").arg(backend.totpRemaining)
                     font.pixelSize: Style.size.small
                     color: backend.totpRemaining <= 5 ? Style.danger : Style.muted
-                    Layout.preferredWidth: 22
+                    Layout.preferredWidth: 24
                 }
                 HoverHandler { id: countdownHover }
                 GToolTip { visible: countdownHover.hovered; text: qsTr("%n seconds until the next code", "", backend.totpRemaining) }

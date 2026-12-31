@@ -1,6 +1,5 @@
 package app.omapasswd.android.ui.vault
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -8,12 +7,9 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import app.omapasswd.android.AppContainer
 import app.omapasswd.android.R
-import app.omapasswd.android.ui.theme.LocalExtraColors
 import app.omapasswd.ffi.ItemKind
 import java.time.Clock
 import java.time.Instant
@@ -55,18 +51,6 @@ suspend fun SnackbarHostState.offerUndo(message: String, action: String, undo: s
     if (showSnackbar(message, action, withDismissAction = false, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
 }
 
-@DrawableRes
-fun kindIcon(kind: ItemKind): Int = when (kind) {
-    ItemKind.LOGIN -> R.drawable.ic_key
-    ItemKind.SECURE_NOTE -> R.drawable.ic_description
-    ItemKind.CARD -> R.drawable.ic_credit_card
-    ItemKind.IDENTITY -> R.drawable.ic_badge
-    ItemKind.DOCUMENT -> R.drawable.ic_attach_file
-    ItemKind.SSH_KEY -> R.drawable.ic_terminal
-    ItemKind.WIFI_NETWORK -> R.drawable.ic_wifi
-    ItemKind.PASSKEY -> R.drawable.ic_passkey
-}
-
 @StringRes
 fun kindLabel(kind: ItemKind): Int = when (kind) {
     ItemKind.LOGIN -> R.string.kind_login
@@ -77,21 +61,6 @@ fun kindLabel(kind: ItemKind): Int = when (kind) {
     ItemKind.SSH_KEY -> R.string.kind_ssh
     ItemKind.WIFI_NETWORK -> R.string.kind_wifi
     ItemKind.PASSKEY -> R.string.kind_passkey
-}
-
-/** Fundo e cor do avatar de cada tipo, como no mockup. */
-@Composable
-fun kindColors(kind: ItemKind): Pair<Color, Color> {
-    val c = MaterialTheme.colorScheme
-    val x = LocalExtraColors.current
-    return when (kind) {
-        ItemKind.LOGIN -> c.secondaryContainer to c.onSecondaryContainer
-        ItemKind.CARD, ItemKind.WIFI_NETWORK -> c.tertiaryContainer to c.onTertiaryContainer
-        ItemKind.SECURE_NOTE -> x.warnContainer to x.onWarnContainer
-        ItemKind.IDENTITY, ItemKind.DOCUMENT -> x.idContainer to x.onIdContainer
-        ItemKind.SSH_KEY -> c.surfaceContainerHighest to c.onSurface
-        ItemKind.PASSKEY -> c.primaryContainer to c.onPrimaryContainer
-    }
 }
 
 /** O nome do campo principal copiado pela lista. */

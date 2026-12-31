@@ -5,14 +5,14 @@ import "."
 
 // Botão. Variantes: "primary" (degradê do destaque, com brilho), "secondary"
 // (vidro claro com contorno), "ghost" (só texto) e "danger" (texto vermelho).
-// `large` é o tamanho do desbloqueio (44 px, raio 14). `shortcut` aparece ao
+// `large` é o tamanho do desbloqueio (48 px, raio 16). `shortcut` aparece ao
 // lado do texto, apagado.
 T.Button {
     id: control
     property string variant: highlighted ? "primary" : flat ? "ghost" : "secondary"
     property string iconName
     property bool large: false
-    // Pequeno: 30 px e texto 12, para ações em linhas de lista.
+    // Pequeno: 32 px e texto 12, para ações em linhas de lista.
     property bool small: false
     property string shortcut: ""
 
@@ -21,9 +21,9 @@ T.Button {
                                 : variant === "danger" ? Style.danger
                                 : variant === "ghost" && !hovered ? Style.muted : Style.text
 
-    implicitHeight: large ? 44 : small ? 30 : 34
+    implicitHeight: large ? 48 : small ? 32 : 40
     implicitWidth: Math.max(implicitBackgroundWidth, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: variant === "ghost" || variant === "danger" ? 10 : small ? 12 : 14
+    leftPadding: variant === "ghost" || variant === "danger" ? 8 : small ? 12 : 16
     rightPadding: leftPadding
     topPadding: 0
     bottomPadding: 0
@@ -41,7 +41,7 @@ T.Button {
         Icon {
             visible: control.iconName !== ""
             name: control.iconName
-            size: 15
+            size: 16
             color: control._fg
         }
         Text {

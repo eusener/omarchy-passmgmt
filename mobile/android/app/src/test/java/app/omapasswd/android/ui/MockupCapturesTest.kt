@@ -1,6 +1,11 @@
 package app.omapasswd.android.ui
 
+import androidx.test.runner.lifecycle.Stage
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.graphics.Insets
 import android.content.Context
+import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -58,7 +63,16 @@ class MockupCapturesTest(private val theme: String, private val lang: String) {
 
     private fun s(@StringRes id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
 
+    /** A barra de status de um aparelho: sem ela, tudo sairia mais alto que no mockup. */
+    private fun statusBar() {
+        val content = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single().findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val top = (24 * content.resources.displayMetrics.density).toInt()
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0)).build()
+        compose.runOnUiThread { content.dispatchApplyWindowInsets(insets.toWindowInsets()) }
+    }
+
     private fun capture(screen: String) {
+        statusBar()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/screenshots/mockup/${screen}_${theme}_$lang.png")
     }
@@ -70,21 +84,9 @@ class MockupCapturesTest(private val theme: String, private val lang: String) {
 
     private fun clickIcon(@StringRes id: Int) = app.clickIcon(s(id))
 
-    /** O cofre dos mockups: Pessoal com alguns logins e um Wi-Fi, e Família compartilhado. */
     private fun seed(): String {
         app.dark = theme == "dark"
-        fake.random = java.util.Random(7)
-        fake.seedAccount()
-        val p = fake.vaultId("Pessoal")
-        fake.login(p, "Banco Exemplo", "ana.silva", "Mesma-Senha-Forte-123", totp = "otpauth://totp/Banco:ana?secret=JBSWY3DPEHPK3PXP&issuer=Banco", url = "https://banco.exemplo")
-        fake.login(p, "E-mail pessoal", "ana@exemplo.com", "outra-senha-longa-e-boa")
-        fake.login(p, "Portal da prefeitura", "ana.silva", "Mesma-Senha-Forte-123")
-        fake.login(p, "Loja Online", "ana@exemplo.com", "loja123")
-        fake.put(FakeVaultClient.blank(p, "Wi-Fi Casa", ItemData.WifiNetwork("CasaNet", WifiSecurity.WPA_PSK, "senha-do-wifi", false)))
-        val f = fake.addVault("Família", shared = true)
-        fake.addMember(f, "joao@exemplo.com", Permission.WRITE)
-        fake.login(f, "Streaming da família", "familia@exemplo.com", "senha-da-familia")
-        return p
+        return app.seed()
     }
 
     @Test
@@ -97,6 +99,8 @@ class MockupCapturesTest(private val theme: String, private val lang: String) {
     @Test
     fun destravar() {
         seed()
+        app.enableBiometric()
+        app.bio.cancel = true
         app.show()
         capture("destravar")
     }
@@ -198,4 +202,21 @@ class MockupCapturesTest(private val theme: String, private val lang: String) {
         app.click("Banco Exemplo")
         capture("tablet_item")
     }
+
+    private fun tablet(screen: String, @StringRes id: Int) {
+        RuntimeEnvironment.setQualifiers((if (lang == "pt") "pt-rBR-" else "en-rUS-") + TABLET)
+        seed()
+        app.openVault()
+        tab(id)
+        capture(screen)
+    }
+
+    @Test
+    fun tabletAjustes() = tablet("tablet_ajustes", R.string.nav_settings)
+
+    @Test
+    fun tabletSeguranca() = tablet("tablet_seguranca", R.string.nav_security)
+
+    @Test
+    fun tabletGerador() = tablet("tablet_gerador", R.string.nav_generator)
 }

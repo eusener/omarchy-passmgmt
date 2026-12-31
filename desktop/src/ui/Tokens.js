@@ -97,6 +97,29 @@ function glassAlpha(tint, text, dark, wallpaperLuminance) {
     return 1;
 }
 
+// ---- luz ambiente ----------------------------------------------------------
+
+// As duas cores do fundo de ponta a ponta. Uma ponta é uma camada do tema; a
+// outra vai até onde o texto secundário mantém 4,5:1 e os rótulos 3:1, mesmo
+// com um cartão (véu de 6%) por cima. No escuro quem cede é a luz; no claro,
+// a sombra. As duas levam um toque do destaque, a cor da luz ambiente.
+function ambient(p, dark, ink, muted, faint) {
+    var still = dark ? p.darker_background : mix(p.lighter_background, "#ffffff", 0.5);
+    var far = dark ? mix(p.lighter_background, p.accent, 0.30) : mix(p.darker_background, p.accent, 0.20);
+    var moving = still;
+    for (var s = 1; s > 0; s -= 0.05) {
+        var c = mix(still, far, s);
+        var ok = [c, mix(c, ink, 0.06)].every(function (bg) {
+            return contrast(muted, bg) >= 4.5 && contrast(faint, bg) >= 3.0;
+        });
+        if (ok) {
+            moving = c;
+            break;
+        }
+    }
+    return dark ? { low: still, high: moving } : { low: moving, high: still };
+}
+
 // ---- avatares ---------------------------------------------------------------
 
 // FNV-1a de 32 bits sobre as unidades UTF-16 do id: estável entre telas e aberturas.
@@ -149,6 +172,8 @@ function compute(palette, dark, wallpaperLuminance) {
     var muted = readable(mix(p.foreground, p.dark_foreground, 0.5), text, layers, 4.5);
     var faint = readable(p.dark_foreground, text, layers, 3.0);
 
+    var backdrop = ambient(p, dark, ink, muted, faint);
+
     return {
         dark: dark,
         tint: tint,
@@ -176,6 +201,9 @@ function compute(palette, dark, wallpaperLuminance) {
         list: p.dark_background,
         detail: p.background,
         raised: p.lighter_background,
+        // O fundo de ponta a ponta, da sombra à luz.
+        backdropLow: backdrop.low,
+        backdropHigh: backdrop.high,
         glassAlpha: glassAlpha(tint, muted, dark, wallpaperLuminance)
     };
 }

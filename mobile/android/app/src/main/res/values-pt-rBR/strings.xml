@@ -102,6 +102,7 @@
     <string name="newkit_body">Sem a Secret Key e a senha mestra, ninguém abre o cofre, nem você. Anote a Secret Key ou imprima o Kit pelo computador e guarde em lugar seguro.</string>
     <string name="newkit_done">Já guardei</string>
     <string name="locked_title">Cofre travado</string>
+    <string name="unlock_password_hint">Digite a senha mestra</string>
     <string name="locked_screen_off">Travou quando a tela apagou.</string>
     <string name="locked_left">Travou quando você saiu do app.</string>
     <string name="locked_inactivity">Travou depois de um tempo sem uso.</string>
@@ -113,7 +114,8 @@
     <string name="unlock_biometric_note">A cada 14 dias, e depois de o aparelho reiniciar, a senha mestra é pedida de novo.</string>
     <string name="biometric_prompt_title">Destravar o omapasswd</string>
     <string name="biometric_prompt_subtitle">Use sua digital ou rosto</string>
-    <string name="biometric_use_password">Usar senha mestra</string>
+    <string name="biometric_close_hint">ou toque no X para usar a senha</string>
+    <string name="biometric_use_password">Usar senha</string>
     <string name="biometric_restarted">O aparelho reiniciou: digite a senha mestra.</string>
     <string name="biometric_expired">Faz 14 dias sem a senha mestra: digite-a para voltar a usar a digital.</string>
     <string name="biometric_invalidated">Uma biometria nova foi cadastrada no aparelho. Digite a senha mestra e reative a digital em Ajustes.</string>
@@ -255,8 +257,8 @@
     <string name="gen_phrase">Frase</string>
     <string name="gen_again">Gerar outra</string>
     <string name="gen_copy">Copiar</string>
-    <string name="gen_length">Tamanho: %1$d</string>
-    <string name="gen_words">Palavras: %1$d</string>
+    <string name="gen_length">Tamanho</string>
+    <string name="gen_words">Palavras</string>
     <string name="gen_upper">Letras maiúsculas</string>
     <string name="gen_digits">Números</string>
     <string name="gen_symbols">Símbolos</string>

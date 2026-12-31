@@ -10,8 +10,8 @@ Rectangle {
     property int currentIndex: 0
     signal activated(int index)
 
-    implicitWidth: row.implicitWidth + 6
-    implicitHeight: 34
+    implicitWidth: row.implicitWidth + 8
+    implicitHeight: 32
     radius: Style.radius.control
     color: Style.veil(0.06)
     border.width: 1
@@ -20,7 +20,7 @@ Rectangle {
     RowLayout {
         id: row
         anchors.fill: parent
-        anchors.margins: 3
+        anchors.margins: 4
         spacing: 2
         Repeater {
             model: root.options

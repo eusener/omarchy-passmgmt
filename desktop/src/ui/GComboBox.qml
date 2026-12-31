@@ -12,7 +12,7 @@ T.ComboBox {
     rightPadding: 12 + 16 + 8
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
-    font.pixelSize: Style.size.strong
+    font.pixelSize: Style.size.body
     Accessible.name: displayText
 
     delegate: GMenuItem {
@@ -46,7 +46,7 @@ T.ComboBox {
         y: control.height + 4
         width: control.width
         implicitHeight: Math.min(contentItem.implicitHeight + 12, 320)
-        padding: 6
+        padding: 8
         contentItem: ListView {
             id: popupList
             clip: true

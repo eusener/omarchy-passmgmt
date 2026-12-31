@@ -33,6 +33,9 @@ class VaultViewModel(private val container: AppContainer) : ViewModel() {
     var invites by mutableStateOf(0)
         private set
 
+    /** Há onde criar um item. */
+    val canCreate get() = vaults.any { !it.readOnly }
+
     val vault: VaultInfo? get() = vaults.firstOrNull { it.vaultId == vaultId }
 
     init {

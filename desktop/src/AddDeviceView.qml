@@ -35,7 +35,7 @@ Popup {
     ColumnLayout {
         anchors.fill: parent
         spacing: 12
-        Text { text: qsTr("Add a device"); font.pixelSize: 18; font.weight: Font.DemiBold; color: Style.text }
+        Text { text: qsTr("Add a device"); font.pixelSize: Style.size.heading; font.weight: Font.DemiBold; color: Style.text }
         Label {
             text: qsTr("On the new device, choose “Use another device” and scan this code. It works once, for 5 minutes, and only carries your Secret Key and server: the new device still needs your master password.")
             wrapMode: Text.Wrap

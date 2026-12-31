@@ -71,7 +71,7 @@ Flickable {
             GTextField {
                 id: nameField
                 visible: false
-                font.pixelSize: 20
+                font.pixelSize: Style.size.heading
                 Layout.fillWidth: true
                 onAccepted: { backend.renameVault(root.vaultId, text); visible = false }
                 Keys.onEscapePressed: visible = false
@@ -89,13 +89,13 @@ Flickable {
             model: (root.m.promotions || []).filter(p => !p.dismissed)
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: promo.implicitHeight + 20
+                implicitHeight: promo.implicitHeight + 16
                 radius: Style.radius.row
                 color: Style.withAlpha(Style.warn, 0.14)
                 Label {
                     id: promo
                     anchors.fill: parent
-                    anchors.margins: 10
+                    anchors.margins: 8
                     wrapMode: Text.Wrap
                     color: Style.warn
                     text: modelData.you
@@ -125,7 +125,7 @@ Flickable {
                         text: modelData.creator ? qsTr("Owner") : ""
                         visible: text !== ""
                         opacity: 0.6
-                        font.pixelSize: 12
+                        font.pixelSize: Style.size.small
                     }
                 }
                 GComboBox {
@@ -206,7 +206,7 @@ Flickable {
                 Label {
                     text: root.confirmFingerprint
                     font.family: Style.mono
-                    font.pixelSize: 15
+                    font.pixelSize: Style.size.strong
                     color: Style.accent
                     wrapMode: Text.WrapAnywhere
                     Layout.fillWidth: true
@@ -263,7 +263,7 @@ Flickable {
     }
 
     component SectionTitle: Text {
-        Layout.topMargin: 22
+        Layout.topMargin: 24
         Layout.bottomMargin: 2
         font.pixelSize: Style.size.caption
         font.weight: Font.Medium

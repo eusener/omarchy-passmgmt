@@ -11,7 +11,7 @@ T.TextArea {
     implicitHeight: Math.max(88, contentHeight + topPadding + bottomPadding)
     padding: 12
     font.family: mono ? Style.mono : Style.sans
-    font.pixelSize: Style.size.strong
+    font.pixelSize: Style.size.body
     color: Style.text
     selectionColor: Style.accent
     selectedTextColor: Style.accentFg

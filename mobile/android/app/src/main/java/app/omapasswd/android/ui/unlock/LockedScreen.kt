@@ -1,17 +1,22 @@
 package app.omapasswd.android.ui.unlock
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.Spacer
+import app.omapasswd.android.ui.components.SecondaryButton
+import app.omapasswd.android.ui.components.SealBadge
+import app.omapasswd.android.ui.components.EntryPage
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -34,7 +38,6 @@ import app.omapasswd.android.platform.BiometricBlock
 import app.omapasswd.android.ui.components.ErrorText
 import app.omapasswd.android.ui.components.PasswordInput
 import app.omapasswd.android.ui.components.PrimaryButton
-import app.omapasswd.android.ui.components.StepScreen
 import app.omapasswd.android.ui.enter.errorText
 import kotlinx.coroutines.delay
 
@@ -61,21 +64,42 @@ fun LockedScreen(vm: LockedViewModel) {
         null -> null
     }
     val body = listOfNotNull(why?.let { stringResource(it) }, vm.email).joinToString(" ")
-    StepScreen(stringResource(R.string.locked_title), onBack = null, body = body.ifEmpty { null }) {
-        Box(
-            Modifier.padding(vertical = 8.dp).size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).align(Alignment.CenterHorizontally),
-            contentAlignment = Alignment.Center,
-        ) {
+    EntryPage {
+        SealBadge(Modifier.padding(top = 72.dp).align(Alignment.CenterHorizontally)) {
             if (vm.opening) {
                 val label = stringResource(R.string.unlock_opening)
-                CircularProgressIndicator(Modifier.size(40.dp).semantics { contentDescription = label }, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                CircularProgressIndicator(Modifier.size(40.dp).semantics { contentDescription = label }, color = LocalContentColor.current)
             } else {
-                Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(40.dp).testTag("lock"))
+                Icon(painterResource(R.drawable.ic_lock), contentDescription = null, modifier = Modifier.size(40.dp).testTag("lock"))
             }
         }
+        Text(
+            stringResource(R.string.locked_title),
+            style = MaterialTheme.typography.headlineLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp).fillMaxWidth().semantics { heading() },
+        )
+        if (body.isNotEmpty()) {
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            )
+        }
         // O painel da biometria é do sistema e cobre a parte de baixo.
-        if (vm.prompting) return@StepScreen
-        PasswordInput(vm.password, { vm.password = it }, stringResource(R.string.password_field), onDone = vm::unlock, isError = vm.error != null)
+        if (vm.prompting) return@EntryPage
+        val field = remember { FocusRequester() }
+        PasswordInput(
+            vm.password,
+            { vm.password = it },
+            stringResource(R.string.password_field),
+            Modifier.focusRequester(field),
+            onDone = vm::unlock,
+            isError = vm.error != null,
+            placeholder = stringResource(R.string.unlock_password_hint),
+        )
         ErrorText(vm.error?.let { errorText(it) })
         if (vm.waitMs > 0) {
             Text(
@@ -84,34 +108,36 @@ fun LockedScreen(vm: LockedViewModel) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        PrimaryButton(stringResource(R.string.unlock_action), vm::unlock, busy = vm.busy, enabled = vm.waitMs == 0L && vm.password.isNotEmpty())
-        when (vm.biometricBlock) {
+        // Sem senha, o botão leva ao campo em vez de ficar apagado.
+        PrimaryButton(
+            stringResource(R.string.unlock_action),
+            { if (vm.password.isEmpty()) field.requestFocus() else vm.unlock() },
+            busy = vm.busy,
+            enabled = vm.waitMs == 0L,
+        )
+        val biometric = stringResource(R.string.unlock_biometric)
+        val note = when (vm.biometricBlock) {
             null -> {
-                OutlinedButton(
-                    onClick = { activity?.let(vm::unlockWithBiometric) },
-                    enabled = !vm.busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_fingerprint), contentDescription = null)
-                    Text(stringResource(R.string.unlock_biometric), modifier = Modifier.padding(start = 8.dp))
-                }
-                Note(stringResource(R.string.unlock_biometric_note))
+                SecondaryButton(biometric, { activity?.let(vm::unlockWithBiometric) }, enabled = !vm.busy, icon = R.drawable.ic_fingerprint)
+                R.string.unlock_biometric_note
             }
             BiometricBlock.Unavailable -> {
-                OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Icon(painterResource(R.drawable.ic_fingerprint), contentDescription = null)
-                    Text(stringResource(R.string.unlock_biometric), modifier = Modifier.padding(start = 8.dp))
-                }
-                Note(stringResource(R.string.biometric_unavailable))
+                SecondaryButton(biometric, {}, enabled = false, icon = R.drawable.ic_fingerprint)
+                R.string.biometric_unavailable
             }
-            BiometricBlock.Restarted -> Note(stringResource(R.string.biometric_restarted))
-            BiometricBlock.PasswordExpired -> Note(stringResource(R.string.biometric_expired))
-            BiometricBlock.NotEnabled -> Unit
+            BiometricBlock.Restarted -> R.string.biometric_restarted
+            BiometricBlock.PasswordExpired -> R.string.biometric_expired
+            BiometricBlock.NotEnabled -> null
+        }
+        if (note != null) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                stringResource(note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
-}
-
-@Composable
-private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

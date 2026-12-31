@@ -4,7 +4,7 @@ import "."
 // Atalho de teclado, como "Ctrl C": mono 11, contorno fino.
 Rectangle {
     property alias text: label.text
-    implicitWidth: label.implicitWidth + 14
+    implicitWidth: label.implicitWidth + 12
     implicitHeight: label.implicitHeight + 4
     radius: Style.radius.kbd
     color: Style.veil(0.04)

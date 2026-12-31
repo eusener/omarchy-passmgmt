@@ -119,23 +119,23 @@ Item {
             id: sidebar
             Layout.preferredWidth: Style.sidebarWidth
             Layout.fillHeight: true
-            color: Style.glass ? Style.shade(0.16) : Style.side
+            color: Style.sideSheet
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.line }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.topMargin: 14
-                anchors.bottomMargin: 10
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 18
+                anchors.topMargin: 16
+                anchors.bottomMargin: 8
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 16
 
                 RowLayout {
-                    spacing: 10
-                    Layout.leftMargin: 6
+                    spacing: 8
+                    Layout.leftMargin: 8
                     Layout.rightMargin: 4
                     Layout.preferredHeight: 36
-                    Icon { name: "key-round"; size: 18; color: Style.accent }
+                    Icon { name: "key-round"; size: 16; color: Style.accent }
                     Text {
                         text: "omapasswd"
                         font.pixelSize: Style.size.brand
@@ -146,7 +146,7 @@ Item {
                     IconButton {
                         objectName: "newButton"
                         iconName: "plus"
-                        iconSize: 18
+                        iconSize: 16
                         text: qsTr("New item (Ctrl+N)")
                         onClicked: newMenu.popup(this, 0, height + 4)
                         GMenu {
@@ -177,10 +177,10 @@ Item {
                     ColumnLayout {
                         id: groups
                         width: navScroll.width
-                        spacing: 18
+                        spacing: 16
 
                         ColumnLayout {
-                            spacing: 2
+                            spacing: 0
                             Layout.fillWidth: true
                             NavEntry {
                                 objectName: "navAll"
@@ -201,7 +201,7 @@ Item {
                         }
 
                         ColumnLayout {
-                            spacing: 2
+                            spacing: 0
                             Layout.fillWidth: true
                             SidebarCaption { text: qsTr("Vaults") }
                             Repeater {
@@ -219,10 +219,10 @@ Item {
                                     // Compartilhado: ícone de pessoas, sempre. Em qualquer cofre, ele abre os membros.
                                     IconButton {
                                         objectName: "members_" + modelData.name
-                                        implicitWidth: 22
-                                        implicitHeight: 22
+                                        implicitWidth: 24
+                                        implicitHeight: 24
                                         iconName: "users"
-                                        iconSize: 14
+                                        iconSize: 16
                                         visible: modelData.shared === true || entry.hovered || entry.active
                                         opacity: modelData.shared === true ? 1 : 0.6
                                         text: modelData.shared === true ? qsTr("Shared vault: members") : qsTr("Share this vault")
@@ -233,7 +233,7 @@ Item {
                         }
 
                         ColumnLayout {
-                            spacing: 2
+                            spacing: 0
                             Layout.fillWidth: true
                             SidebarCaption { text: qsTr("Categories") }
                             Repeater {
@@ -250,7 +250,7 @@ Item {
                         }
 
                         ColumnLayout {
-                            spacing: 2
+                            spacing: 0
                             Layout.fillWidth: true
                             SidebarCaption { text: qsTr("Security") }
                             NavEntry {
@@ -272,7 +272,7 @@ Item {
                         }
 
                         ColumnLayout {
-                            spacing: 2
+                            spacing: 0
                             Layout.fillWidth: true
                             SidebarCaption { text: qsTr("Tools") }
                             NavEntry {
@@ -301,8 +301,8 @@ Item {
 
                 RowLayout {
                     spacing: 8
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 6
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
                     StatusDot {
                         color: backend.syncState === "idle" || backend.syncState === "syncing" ? Style.ok : Style.danger
                     }
@@ -400,7 +400,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: Style.listWidth
                         Layout.fillHeight: true
-                        color: Style.glass ? "transparent" : Style.list
+                        color: Style.listSheet
                         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.line }
                         ColumnLayout {
                             anchors.fill: parent
@@ -415,8 +415,8 @@ Item {
                                 shortcut: "Ctrl F"
                                 Layout.fillWidth: true
                                 Layout.margins: 12
-                                Layout.topMargin: 14
-                                Layout.bottomMargin: 10
+                                Layout.topMargin: 16
+                                Layout.bottomMargin: 8
                                 onTextChanged: backend.query = text
                                 Keys.onDownPressed: { list.forceActiveFocus(); list.currentIndex = 0 }
                                 Keys.onReturnPressed: { list.forceActiveFocus(); list.currentIndex = 0; list.open() }
@@ -430,7 +430,7 @@ Item {
                                 text: root.listCaption
                                 topPadding: 4
                                 Layout.leftMargin: 12
-                                Layout.bottomMargin: 6
+                                Layout.bottomMargin: 8
                             }
                             ListView {
                                 id: list
@@ -440,7 +440,7 @@ Item {
                                 Layout.leftMargin: 8
                                 Layout.rightMargin: 8
                                 clip: true
-                                spacing: 2
+                                spacing: 0
                                 model: backend.items
                                 SmoothWheel { flickable: list }
                                 keyNavigationEnabled: true
@@ -574,7 +574,7 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 opacity: 0.7
-                font.pixelSize: 12
+                font.pixelSize: Style.size.small
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -675,7 +675,7 @@ Item {
             Label {
                 text: acceptDialog.share.fingerprint || ""
                 font.family: Style.mono
-                font.pixelSize: 15
+                font.pixelSize: Style.size.strong
                 color: Style.accent
                 wrapMode: Text.WrapAnywhere
                 Layout.fillWidth: true
@@ -696,11 +696,11 @@ Item {
 
     component SidebarCaption: Text {
         font.pixelSize: Style.size.caption
-        font.weight: Font.Medium
+        font.weight: Font.DemiBold
         font.letterSpacing: Style.captionSpacing
         font.capitalization: Font.AllUppercase
         color: Style.faint
-        leftPadding: 10
+        leftPadding: 8
         Layout.bottomMargin: 4
         elide: Text.ElideRight
         Layout.fillWidth: true

@@ -4,7 +4,7 @@ import "."
 
 T.MenuSeparator {
     implicitWidth: 180
-    implicitHeight: 9
+    implicitHeight: 8
     padding: 4
     contentItem: Rectangle {
         implicitHeight: 1

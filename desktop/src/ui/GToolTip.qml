@@ -8,10 +8,10 @@ T.ToolTip {
     x: parent ? (parent.width - implicitWidth) / 2 : 0
     y: -implicitHeight - 6
     delay: 400
-    margins: 6
-    padding: 6
-    leftPadding: 10
-    rightPadding: 10
+    margins: 8
+    padding: 8
+    leftPadding: 8
+    rightPadding: 8
     implicitWidth: Math.min(320, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent

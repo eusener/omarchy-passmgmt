@@ -1,6 +1,28 @@
 package app.omapasswd.android.ui.generator
 
+import androidx.compose.runtime.remember
+import androidx.compose.material3.SliderState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import app.omapasswd.android.ui.components.SecondaryButton
+import app.omapasswd.android.ui.components.SmallButton
+import app.omapasswd.android.ui.components.HeroShadow
+import app.omapasswd.android.ui.components.StrengthBar
+import app.omapasswd.android.ui.components.Segments
+import app.omapasswd.android.ui.components.LockButton
+import app.omapasswd.android.ui.components.readingWidth
+import app.omapasswd.android.ui.components.SecretText
+import app.omapasswd.android.ui.components.LayerRow
+import app.omapasswd.android.ui.components.LayerGroup
+import app.omapasswd.android.ui.components.LayerCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,18 +34,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,15 +46,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import app.omapasswd.android.AppContainer
@@ -132,89 +142,105 @@ class GeneratorViewModel(private val container: AppContainer) : ViewModel() {
 fun GeneratorScreen(container: AppContainer, vm: GeneratorViewModel, onSaveAsLogin: (String) -> Unit, onLock: () -> Unit) {
     val copy = rememberCopy(container)
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp).readingWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.nav_generator),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            IconButton(onClick = onLock) {
-                Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.action_lock))
-            }
+            LockButton(onLock)
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(false to R.string.gen_password, true to R.string.gen_phrase).forEachIndexed { i, (p, label) ->
-                SegmentedButton(
-                    selected = vm.phrase == p,
-                    onClick = { vm.mode(p) },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                ) { Text(stringResource(label)) }
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
+        Segments(listOf(false to stringResource(R.string.gen_password), true to stringResource(R.string.gen_phrase)), vm.phrase, vm::mode)
+        LayerCard(hero = true, elevation = HeroShadow) {
+            SecretText(
                 vm.value,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.headlineSmall,
+                // Duas linhas sempre: os botões não pulam a cada senha.
+                modifier = Modifier.heightIn(min = 64.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
-            val names = listOf(R.string.strength_0, R.string.strength_1, R.string.strength_2, R.string.strength_3, R.string.strength_4)
-            LinearProgressIndicator(progress = { (vm.strength + 1) / 5f }, modifier = Modifier.fillMaxWidth())
-            Text(stringResource(R.string.strength_label, stringResource(names[vm.strength.coerceIn(0, 4)])), style = MaterialTheme.typography.bodySmall)
+            StrengthBar(vm.strength)
             // Com fonte grande os dois botões não cabem lado a lado: o segundo desce.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = vm::generate, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(painterResource(R.drawable.ic_sync), contentDescription = null)
-                    Text(stringResource(R.string.gen_again), Modifier.padding(start = 8.dp))
-                }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                SmallButton(stringResource(R.string.gen_again), vm::generate)
                 val what = stringResource(if (vm.phrase) R.string.gen_phrase else R.string.gen_password)
-                Button(
-                    onClick = { copy(what, vm.value) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_content_copy), contentDescription = null)
-                    Text(stringResource(R.string.gen_copy), Modifier.padding(start = 8.dp))
-                }
+                Button(onClick = { copy(what, vm.value) }) { Text(stringResource(R.string.gen_copy)) }
             }
         }
-        if (vm.phrase) {
-            Text(stringResource(R.string.gen_words, vm.words), style = MaterialTheme.typography.labelLarge)
-            Slider(value = vm.words.toFloat(), onValueChange = { vm.words(it.roundToInt()) }, valueRange = 3f..10f, steps = 6)
-            Text(stringResource(R.string.gen_separator), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("-" to R.string.gen_sep_dash, " " to R.string.gen_sep_space, "." to R.string.gen_sep_dot).forEach { (sep, label) ->
-                    FilterChip(selected = vm.separator == sep, onClick = { vm.separator(sep) }, label = { Text(stringResource(label)) })
+        LayerGroup {
+            if (vm.phrase) {
+                row {
+                    NumberRow(R.string.gen_words, vm.words, 3..10, vm::words)
                 }
+                row {
+                    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.gen_separator), style = MaterialTheme.typography.bodyLarge)
+                        Segments(
+                            listOf("-" to R.string.gen_sep_dash, " " to R.string.gen_sep_space, "." to R.string.gen_sep_dot).map { (sep, label) -> sep to stringResource(label) },
+                            vm.separator,
+                            vm::separator,
+                            container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                    }
+                }
+                row { Toggle(R.string.gen_capitalize, vm.capitalize, vm::capitalize) }
+                row { Toggle(R.string.gen_digit_end, vm.digitEnd, vm::digitEnd) }
+            } else {
+                row {
+                    NumberRow(R.string.gen_length, vm.length, 8..64, vm::length)
+                }
+                row { Toggle(R.string.gen_upper, vm.upper, vm::upper) }
+                row { Toggle(R.string.gen_digits, vm.digits, vm::digits) }
+                row { Toggle(R.string.gen_symbols, vm.symbols, vm::symbols) }
+                row { Toggle(R.string.gen_avoid, vm.avoid, vm::avoid) }
             }
-            Toggle(R.string.gen_capitalize, vm.capitalize, vm::capitalize)
-            Toggle(R.string.gen_digit_end, vm.digitEnd, vm::digitEnd)
-        } else {
-            Text(stringResource(R.string.gen_length, vm.length), style = MaterialTheme.typography.labelLarge)
-            Slider(value = vm.length.toFloat(), onValueChange = { vm.length(it.roundToInt()) }, valueRange = 8f..64f, steps = 55)
-            Toggle(R.string.gen_upper, vm.upper, vm::upper)
-            Toggle(R.string.gen_digits, vm.digits, vm::digits)
-            Toggle(R.string.gen_symbols, vm.symbols, vm::symbols)
-            Toggle(R.string.gen_avoid, vm.avoid, vm::avoid)
         }
-        OutlinedButton(onClick = { onSaveAsLogin(vm.value) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = null)
-            Text(stringResource(R.string.gen_save_login), Modifier.padding(start = 8.dp))
+        SecondaryButton(stringResource(R.string.gen_save_login), { onSaveAsLogin(vm.value) }, icon = R.drawable.ic_add)
+    }
+}
+
+/** Um número de [range]: o nome, o valor à direita e a barra embaixo. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NumberRow(label: Int, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    val name = stringResource(label)
+    val state = remember(range.first, range.last) { SliderState(value.toFloat(), 0, range.first.toFloat()..range.last.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp)) {
+        Row {
+            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("$value", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         }
+        Slider(
+            state = state,
+            onValueChange = { v: Float ->
+                state.value = v
+                v.roundToInt().let { if (it != value) onChange(it) }
+            },
+            modifier = Modifier.semantics {
+                contentDescription = name
+                stateDescription = "$value"
+            },
+            thumb = { Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+            track = {
+                SliderDefaults.Track(
+                    it,
+                    Modifier.height(8.dp),
+                    drawStopIndicator = null,
+                    colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    thumbTrackGapSize = 0.dp,
+                )
+            },
+        )
     }
 }
 
 @Composable
-private fun Toggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(label), Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
+private fun Toggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) = LayerRow(
+    stringResource(label),
+    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    trailing = { Switch(checked = checked, onCheckedChange = null) },
+    titleStyle = MaterialTheme.typography.bodyLarge,
+    end = 24.dp,
+)

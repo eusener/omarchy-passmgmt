@@ -1,5 +1,13 @@
 package app.omapasswd.android.ui
 
+import app.omapasswd.android.ui.components.Relief
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import app.omapasswd.android.fake.FakeDeviceSecurity
+import androidx.test.core.app.ApplicationProvider
+import androidx.annotation.StringRes
+import android.content.Context
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -85,7 +93,19 @@ class AppHarness(val compose: ComposeContentTestRule) {
         Button(onClick = { onText(qr) }) { Text("Simulate QR") }
     }
 
-    fun newContainer() = testContainer(fake, biometric = bio, bootCount = boot, prefs = prefs, clipboard = clip)
+    /** Com bloqueio de tela no aparelho. */
+    var secure = true
+
+    /** A força pedida para o fundo pela tela atual; só com [onlyTabs]. */
+    var relief: Relief? = null
+
+    /** Mostra só as abas, sem o portão, para ler [relief]. */
+    var onlyTabs = false
+
+    /** Um texto do app no idioma do teste. */
+    fun s(@StringRes id: Int, vararg args: Any) = ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
+
+    fun newContainer() = testContainer(fake, FakeDeviceSecurity(secure), biometric = bio, bootCount = boot, prefs = prefs, clipboard = clip)
 
     /** Tema escuro nas capturas. */
     var dark = false
@@ -117,7 +137,9 @@ class AppHarness(val compose: ComposeContentTestRule) {
                     LocalFilePicker provides picker,
                     LocalWindowInfo provides info,
                 ) {
-                    OmapasswdTheme(darkTheme = dark, dynamicColor = dynamic) { AppRoot(container) }
+                    OmapasswdTheme(darkTheme = dark, dynamicColor = dynamic) {
+                        if (onlyTabs) MainScaffold(container, onRelief = { relief = it }) else AppRoot(container)
+                    }
                 }
             }
         }
@@ -159,6 +181,24 @@ class AppHarness(val compose: ComposeContentTestRule) {
     /** Clica num item que pode estar fora da tela, rolando até ele. */
     fun scrollClick(text: String) {
         compose.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    /** Clica em algo que pode estar fora da tela, inclusive numa lista que só compõe o visível. */
+    fun reach(text: String) {
+        val target = hasText(text) and hasClickAction()
+        if (compose.onAllNodes(target).fetchSemanticsNodes().isEmpty()) {
+            val lists = compose.onAllNodes(hasScrollToNodeAction() and hasAnyDescendant(hasClickAction()))
+            repeat(lists.fetchSemanticsNodes().size) { i -> runCatching { lists[i].performScrollToNode(target) } }
+        } else {
+            runCatching { compose.onNode(target).performScrollTo() }
+        }
+        compose.onNode(target).performClick()
+        compose.waitForIdle()
+    }
+
+    fun tab(@StringRes id: Int) {
+        compose.onNode(hasText(s(id)) and isSelectable()).performClick()
         compose.waitForIdle()
     }
 

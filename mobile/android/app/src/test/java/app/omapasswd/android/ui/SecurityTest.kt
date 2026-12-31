@@ -1,5 +1,8 @@
 package app.omapasswd.android.ui
 
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -55,6 +58,30 @@ class SecurityTest {
         app.shows("Edit")
     }
 
+    private fun width(label: String) = compose.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode().boundsInRoot.width
+
+    @Test
+    fun vazadasOcupaALarguraTodaEFicaSelecionada() {
+        app.openVault()
+        security()
+        assertTrue(width("Breached") > 3 * width("Reused"))
+        assertEquals(width("Reused"), width("Weak"), 2f)
+        card("Breached")
+        compose.onNode(hasText("Breached") and hasClickAction()).assertIsSelected()
+        card("Weak")
+        compose.onNode(hasText("Weak") and hasClickAction()).assertIsSelected()
+        compose.onNode(hasText("Breached") and hasClickAction()).assertIsNotSelected()
+    }
+
+    @Test
+    fun semBuscaPorVazamentosNaoHaVazadas() {
+        app.prefs.putBoolean("watchtower.breach_check", false)
+        app.openVault()
+        security()
+        compose.onNode(hasText("Breached")).assertDoesNotExist()
+        app.listed("Reused")
+    }
+
     @Test
     fun senhaVazadaAoSalvar() {
         fake.breaches["123456"] = 42
@@ -65,7 +92,8 @@ class SecurityTest {
         app.type("Password", "123456")
         app.click("Save")
         // O aviso logo depois de salvar e o do próprio item.
-        assertEquals(2, compose.onAllNodesWithText("This password appears in 42 known leaks.").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText("This password appears in 42 known leaks.", substring = true).fetchSemanticsNodes().size)
+        app.clickIcon("Back")
         security()
         card("Breached")
         app.shows("Fórum de receitas")

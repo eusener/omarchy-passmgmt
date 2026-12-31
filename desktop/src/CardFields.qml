@@ -18,7 +18,7 @@ ColumnLayout {
         : editing ? F.brand(digits) : (backend.selected.card || {}).brand || ""
     readonly property bool expired: F.expiryExpired(d.expiry || "", F.today())
 
-    spacing: 18
+    spacing: 16
     Layout.fillWidth: true
 
     CardPreview {

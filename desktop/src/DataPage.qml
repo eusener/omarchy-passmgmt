@@ -87,15 +87,15 @@ Flickable {
             objectName: "dataMessage"
             visible: root.message !== ""
             Layout.fillWidth: true
-            implicitHeight: messageLabel.implicitHeight + 20
+            implicitHeight: messageLabel.implicitHeight + 16
             radius: Style.radius.row
             color: root.messageIsError ? Style.withAlpha(Style.danger, 0.14) : Style.withAlpha(Style.ok, 0.14)
             border.color: root.messageIsError ? Style.danger : Style.ok
-            Label { id: messageLabel; anchors.fill: parent; anchors.margins: 10; text: root.message; wrapMode: Text.Wrap }
+            Label { id: messageLabel; anchors.fill: parent; anchors.margins: 8; text: root.message; wrapMode: Text.Wrap }
         }
 
         Card {
-            Label { text: qsTr("Import"); font.bold: true; font.pixelSize: 16 }
+            Label { text: qsTr("Import"); font.bold: true; font.pixelSize: Style.size.heading }
             Label {
                 text: qsTr("Bring your items from 1Password (.1pux), Apple Passwords (CSV), Bitwarden (unencrypted JSON) or any CSV. You see a preview before anything is saved.")
                 wrapMode: Text.Wrap; opacity: 0.8; Layout.fillWidth: true
@@ -104,7 +104,7 @@ Flickable {
         }
 
         Card {
-            Label { text: qsTr("Export"); font.bold: true; font.pixelSize: 16 }
+            Label { text: qsTr("Export"); font.bold: true; font.pixelSize: Style.size.heading }
             Label {
                 text: qsTr("An encrypted backup you can restore in omapasswd, or a plain JSON file to take your data anywhere.")
                 wrapMode: Text.Wrap; opacity: 0.8; Layout.fillWidth: true
@@ -114,7 +114,7 @@ Flickable {
 
         Card {
             objectName: "backupsCard"
-            Label { text: qsTr("Automatic backups"); font.bold: true; font.pixelSize: 16 }
+            Label { text: qsTr("Automatic backups"); font.bold: true; font.pixelSize: Style.size.heading }
             Label {
                 text: qsTr("Every week, an encrypted copy of each account is saved on this computer, keeping the last %1. It opens with your master password and Secret Key alone, even without the server.").arg(root.b.keep || 8)
                 wrapMode: Text.Wrap; opacity: 0.8; Layout.fillWidth: true
@@ -146,7 +146,7 @@ Flickable {
                     text: qsTr("%1: last backup %2 · %n copy(ies) · last verified %3", "", modelData.copies)
                           .arg(modelData.email).arg(root.when(modelData.last_backup)).arg(root.when(modelData.last_verified))
                     wrapMode: Text.Wrap
-                    font.pixelSize: 13
+                    font.pixelSize: Style.size.body
                     Layout.fillWidth: true
                 }
             }
@@ -211,7 +211,7 @@ Flickable {
 
         ColumnLayout {
             anchors.fill: parent
-            spacing: 10
+            spacing: 8
 
             // Mapeamento.
             Label {
@@ -231,7 +231,7 @@ Flickable {
                         Label { text: modelData; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
                         Label {
                             text: ((importDialog.preview.sample || [])[0] || [])[index] || ""
-                            opacity: 0.6; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true
+                            opacity: 0.6; font.pixelSize: Style.size.small; elide: Text.ElideRight; Layout.fillWidth: true
                         }
                     }
                     GComboBox {
@@ -253,7 +253,7 @@ Flickable {
             ColumnLayout {
                 visible: importDialog.step === "preview"
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
                 Label {
                     objectName: "importTotal"
                     text: qsTr("%n item(s) will be imported:", "", (importDialog.preview.counts || {}).total || 0)

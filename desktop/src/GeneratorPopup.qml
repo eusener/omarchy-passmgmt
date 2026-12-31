@@ -33,10 +33,10 @@ Popup {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 14
+        spacing: 16
         Text {
             text: qsTr("Generate password")
-            font.pixelSize: 18
+            font.pixelSize: Style.size.heading
             font.weight: Font.DemiBold
             color: Style.text
         }
@@ -57,7 +57,7 @@ Popup {
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
                 font.family: Style.mono
-                font.pixelSize: 16
+                font.pixelSize: Style.size.heading
                 color: Style.text
                 selectionColor: Style.accent
                 selectedTextColor: Style.accentFg
@@ -72,14 +72,14 @@ Popup {
         RowLayout {
             visible: kind.currentIndex === 0
             spacing: 12
-            Text { text: qsTr("Length: %1").arg(Math.round(length.value)); font.pixelSize: Style.size.body; color: Style.muted; Layout.preferredWidth: 110 }
+            Text { text: qsTr("Length: %1").arg(Math.round(length.value)); font.pixelSize: Style.size.body; color: Style.muted; Layout.preferredWidth: 112 }
             GSlider { id: length; from: 8; to: 64; value: 20; stepSize: 1; Layout.fillWidth: true; onMoved: popup.regenerate() }
         }
         GCheckBox { id: symbols; visible: kind.currentIndex === 0; text: qsTr("Symbols"); checked: true; onToggled: popup.regenerate() }
         RowLayout {
             visible: kind.currentIndex === 1
             spacing: 12
-            Text { text: qsTr("Words: %1").arg(Math.round(words.value)); font.pixelSize: Style.size.body; color: Style.muted; Layout.preferredWidth: 110 }
+            Text { text: qsTr("Words: %1").arg(Math.round(words.value)); font.pixelSize: Style.size.body; color: Style.muted; Layout.preferredWidth: 112 }
             GSlider { id: words; from: 3; to: 10; value: 5; stepSize: 1; Layout.fillWidth: true; onMoved: popup.regenerate() }
         }
         RowLayout {

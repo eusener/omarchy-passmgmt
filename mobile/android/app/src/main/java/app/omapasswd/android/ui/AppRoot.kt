@@ -1,10 +1,11 @@
 package app.omapasswd.android.ui
 
+import androidx.compose.runtime.mutableStateOf
+import app.omapasswd.android.ui.components.Relief
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omapasswd.android.AppContainer
+import app.omapasswd.android.ui.components.Backdrop
 import app.omapasswd.android.ui.enter.EnterFlow
 import app.omapasswd.android.ui.enter.EnterViewModel
 import app.omapasswd.android.ui.settings.RevokedScreen
@@ -45,7 +47,16 @@ fun AppRoot(container: AppContainer) {
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(touches)) {
+    // A força do fundo com o cofre aberto: a tela atual decide.
+    var inside by remember { mutableStateOf(Relief.REST) }
+    Box(Modifier.fillMaxSize().then(touches)) {
+        Backdrop(
+            when (gate) {
+                Gate.Unlocked -> inside
+                Gate.Locked -> Relief.LOCKED
+                else -> Relief.ENTRY
+            },
+        )
         when (val g = gate) {
             null -> Unit
             Gate.NoScreenLock -> NoScreenLockScreen(onOpenSettings = {
@@ -61,7 +72,7 @@ fun AppRoot(container: AppContainer) {
             }
             Gate.Unlocked -> GateScope(vm.store(g)) {
                 SecureWindow()
-                MainScaffold(container, onSignedOut = vm::refresh)
+                MainScaffold(container, onSignedOut = vm::refresh, onRelief = { inside = it })
             }
         }
     }

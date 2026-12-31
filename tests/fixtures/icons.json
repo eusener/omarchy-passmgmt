@@ -1,0 +1,24 @@
+{
+  "_doc": "Vetores do ícone por contexto. Lidos pelo teste do core (crates/core/src/vault/icons.rs), e para o app gpui usar a mesma lista. Cada caso é [tipo, título, site, desenho].",
+  "items": [
+    ["secure_note", "Alarme do escritório", "", "bell-ring"],
+    ["login", "Conta da Ana", "github.com", "code"],
+    ["login", "ITAÚ", "", "landmark"],
+    ["login", "ITAU\u0301", "", "landmark"],
+    ["login", "Conta da Ana", "exemplo.com", "key-round"],
+    ["login", "Clube de golfe", "", "key-round"],
+    ["login", "GitHub", "netflix.com", "code"],
+    ["login", "E-mail pessoal", "", "mail"],
+    ["login", "Banco Exemplo", "", "landmark"],
+    ["login", "Conta", "https://github.com/login?x=1", "code"],
+    ["login", "Conta", "isto não é uma url", "key-round"],
+    ["login", "", "", "key-round"],
+    ["ssh_key", "Homelab", "", "server"],
+    ["passkey", "Loja Online", "", "shopping-bag"],
+    ["card", "Banco Nubank", "", "credit-card"],
+    ["identity", "Trabalho", "", "id-card"],
+    ["wifi_network", "Academia", "", "wifi"],
+    ["document", "Contrato do hospital", "", "heart-pulse"],
+    ["document", "Contrato", "", "file-text"]
+  ]
+}

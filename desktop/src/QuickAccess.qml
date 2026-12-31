@@ -86,9 +86,9 @@ Item {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                implicitHeight: 52
-                topPadding: 9
-                bottomPadding: 9
+                implicitHeight: 56
+                topPadding: 8
+                bottomPadding: 8
                 leftPadding: 12
                 rightPadding: 12
                 itemId: modelData.id
@@ -110,7 +110,7 @@ Item {
 
         FooterBar {
             objectName: "quickFooter"
-            horizontalPadding: 18
+            horizontalPadding: 16
             Layout.fillWidth: true
             ShortcutHint { keys: "Ctrl C"; text: qsTr("password") }
             ShortcutHint { keys: "Ctrl ⇧ C"; text: qsTr("username") }

@@ -1,5 +1,25 @@
 package app.omapasswd.android.ui
 
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ShortNavigationBarDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import app.omapasswd.android.ui.components.DetailPanel
+import app.omapasswd.android.ui.components.Relief
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHost
@@ -29,13 +49,10 @@ import app.omapasswd.android.ui.vault.VaultViewModel
 import app.omapasswd.ffi.ItemKind
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -43,10 +60,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -104,66 +120,153 @@ enum class Tab(val route: String, @StringRes val label: Int, @DrawableRes val ic
  * D1). Cada aba guarda sua pilha ao trocar.
  */
 @Composable
-fun MainScaffold(container: AppContainer, onSignedOut: () -> Unit = {}) {
+fun MainScaffold(container: AppContainer, onSignedOut: () -> Unit = {}, onRelief: (Relief) -> Unit = {}) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = Tab.entries.firstOrNull { tab -> entry?.destination?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Vault
+    // O item sozinho na tela não tem rota própria: o painel avisa.
+    var itemAlone by remember { mutableStateOf(false) }
+    var twoPanes by remember { mutableStateOf(false) }
+    val relief = reliefOf(entry?.destination?.route, itemAlone, twoPanes)
+    LaunchedEffect(relief) { onRelief(relief) }
     // A verificação completa de vazamentos ao destravar, se a última tem mais de 7 dias (D10).
     LaunchedEffect(container) { container.watchtower.checkIfDue() }
-    NavigationSuiteScaffold(
-        navigationSuiteItems = {
-            Tab.entries.forEach { tab ->
-                val selected = tab == current
-                item(
-                    selected = selected,
-                    onClick = { nav.tab(tab) },
-                    icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
-                    label = { Text(stringResource(tab.label)) },
-                )
-            }
-        },
-    ) {
-        val snack = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
-        val res = LocalContext.current.resources
-        val handoff = remember { Handoff() }
-        val saved: (Saved) -> Unit = { s ->
-            scope.launch {
-                s.broughtBack?.let { snack.tell(res.getString(R.string.item_brought_back, it), SnackbarDuration.Long) }
-                if (s.leaks > 0) snack.tell(res.getString(R.string.warn_breached, s.leaks.toInt()), SnackbarDuration.Long)
-            }
+    val suite = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfo())
+    val rail = suite != NavigationSuiteType.ShortNavigationBarCompact && suite != NavigationSuiteType.ShortNavigationBarMedium
+    var newItem by rememberSaveable { mutableStateOf(false) }
+    var canCreate by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    // Como nos mockups: no celular, uma tela aberta a partir de outra ocupa a janela toda.
+    val route = entry?.destination?.route
+    val top = route == null || (if (route == VAULT_LIST) !itemAlone else Tab.entries.any { it.route == route } || route == SETTINGS_HOME)
+    val layout = if (rail || top) suite else NavigationSuiteType.None
+    val items: @Composable () -> Unit = {
+        Tab.entries.forEach { tab ->
+            val selected = tab == current
+            NavigationSuiteItem(
+                selected = selected,
+                onClick = { nav.tab(tab) },
+                icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
+                label = { TabLabel(stringResource(tab.label), selected) },
+                navigationSuiteType = suite,
+            )
         }
-        CompositionLocalProvider(LocalSnackbar provides snack) {
-            Box(Modifier.fillMaxSize()) {
-                NavHost(nav, startDestination = Tab.Vault.route) {
-                    vaultGraph(container, nav, handoff, saved)
-                    composable(Tab.Generator.route) {
-                        GeneratorScreen(
-                            container,
-                            viewModel { GeneratorViewModel(container) },
-                            onSaveAsLogin = { pw ->
-                                handoff.prefill = LoginPrefill(password = pw)
-                                nav.tab(Tab.Vault)
-                                nav.navigate(editRoute(null, null, ItemKind.LOGIN, handoff = true))
-                            },
-                            onLock = container.autoLock::button,
-                        )
-                    }
-                    composable(Tab.Security.route) {
-                        SecurityScreen(
-                            container,
-                            viewModel { SecurityViewModel(container) },
-                            onChange = { nav.navigate(editRoute(it.vaultId, it.id, null)) },
-                            onAdd2fa = { nav.navigate(VAULT_SCAN2FA) },
-                            onOpenSettings = { nav.tab(Tab.Settings) },
-                            onLock = container.autoLock::button,
-                        )
-                    }
-                    settingsGraph(container, nav, onSignedOut)
+    }
+    // Na barra lateral, como no mockup Tablet. O NavigationSuiteScaffold comporia este botão duas vezes.
+    val newButton: @Composable () -> Unit = {
+        if (rail && canCreate) {
+            FloatingActionButton(
+                onClick = {
+                    nav.tab(Tab.Vault)
+                    nav.popBackStack(VAULT_LIST, inclusive = false)
+                    newItem = true
+                },
+                modifier = Modifier.padding(start = 20.dp),
+                containerColor = scheme.primary,
+                contentColor = scheme.onPrimary,
+            ) { Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.new_item)) }
+        }
+    }
+    val covered = when {
+        rail -> WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)
+        layout == NavigationSuiteType.None -> WindowInsets(0)
+        else -> ShortNavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom)
+    }
+    CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
+        NavigationSuiteScaffoldLayout(
+            navigationSuite = {
+                if (layout != NavigationSuiteType.None) {
+                    NavigationSuite(
+                        navigationSuiteType = layout,
+                        // O fundo do AppRoot aparece por trás das abas e da barra lateral.
+                        colors = NavigationSuiteDefaults.colors(
+                            shortNavigationBarContainerColor = scheme.surfaceContainer,
+                            wideNavigationRailColors = WideNavigationRailDefaults.colors(containerColor = Color.Transparent),
+                        ),
+                        primaryActionContent = newButton,
+                        content = items,
+                    )
                 }
-                SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 72.dp))
+            },
+            navigationSuiteType = layout,
+        ) {
+            val snack = remember { SnackbarHostState() }
+            val scope = rememberCoroutineScope()
+            val res = LocalContext.current.resources
+            val handoff = remember { Handoff() }
+            val saved: (Saved) -> Unit = { s ->
+                scope.launch {
+                    s.broughtBack?.let { snack.tell(res.getString(R.string.item_brought_back, it), SnackbarDuration.Long) }
+                    if (s.leaks > 0) snack.tell(res.getString(R.string.warn_breached, s.leaks.toInt()), SnackbarDuration.Long)
+                }
+            }
+            CompositionLocalProvider(LocalSnackbar provides snack) {
+                Box(Modifier.fillMaxSize()) {
+                    NavHost(nav, startDestination = Tab.Vault.route) {
+                        vaultGraph(
+                            container,
+                            nav,
+                            handoff,
+                            saved,
+                            VaultHost(
+                                panes = { alone, two ->
+                                    itemAlone = alone
+                                    twoPanes = two
+                                },
+                                newButton = !rail,
+                                sheet = { newItem },
+                                onSheet = { newItem = it },
+                                onCanCreate = { canCreate = it },
+                            ),
+                        )
+                        composable(Tab.Generator.route) {
+                            GeneratorScreen(
+                                container,
+                                viewModel { GeneratorViewModel(container) },
+                                onSaveAsLogin = { pw ->
+                                    handoff.prefill = LoginPrefill(password = pw)
+                                    nav.tab(Tab.Vault)
+                                    nav.navigate(editRoute(null, null, ItemKind.LOGIN, handoff = true))
+                                },
+                                onLock = container.autoLock::button,
+                            )
+                        }
+                        composable(Tab.Security.route) {
+                            SecurityScreen(
+                                container,
+                                viewModel { SecurityViewModel(container) },
+                                onChange = { nav.navigate(editRoute(it.vaultId, it.id, null)) },
+                                onAdd2fa = { nav.navigate(VAULT_SCAN2FA) },
+                                onOpenSettings = { nav.tab(Tab.Settings) },
+                                onLock = container.autoLock::button,
+                            )
+                        }
+                        settingsGraph(container, nav, onSignedOut)
+                    }
+                    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = if (rail || !top) 16.dp else 72.dp))
+                }
             }
         }
+    }
+}
+
+/** A força do fundo em cada rota (D4). */
+internal fun reliefOf(route: String?, itemAlone: Boolean, twoPanes: Boolean): Relief = when (route) {
+    Tab.Generator.route, Tab.Security.route -> Relief.FOCUS
+    VAULT_LIST -> when {
+        twoPanes -> Relief.WIDE
+        itemAlone -> Relief.FOCUS
+        else -> Relief.REST
+    }
+    else -> Relief.REST
+}
+
+/** O nome de uma aba: uma linha só, crescendo com a fonte do sistema até 130%, como nas barras do Android. */
+@Composable
+private fun TabLabel(text: String, selected: Boolean) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.3f))) {
+        Text(text, maxLines = 1, softWrap = false, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 
@@ -181,6 +284,15 @@ private class Handoff {
     fun take(): LoginPrefill? = prefill.also { prefill = null }
 }
 
+/** O que o cofre e a moldura das abas combinam: o fundo e o "Novo item", que muda de lugar no tablet. */
+private class VaultHost(
+    val panes: (itemAlone: Boolean, twoPanes: Boolean) -> Unit,
+    val newButton: Boolean,
+    val sheet: () -> Boolean,
+    val onSheet: (Boolean) -> Unit,
+    val onCanCreate: (Boolean) -> Unit,
+)
+
 /** A chave de um item no painel de detalhe: cofre e item. */
 private fun itemKey(vaultId: String, itemId: String) = vaultId + "\n" + itemId
 
@@ -197,19 +309,21 @@ private fun NavHostController.openItem(handoff: Handoff, vaultId: String, itemId
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff: Handoff) {
+private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff: Handoff, host: VaultHost) {
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val scope = rememberCoroutineScope()
     val open = handoff.open
     LaunchedEffect(open) {
         if (open != null) {
             handoff.open = null
-            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, open)
+            // Fora do efeito: zerar o pedido o reinicia, e cancelaria a navegação no meio.
+            scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, open) }
         }
     }
     val twoPanes = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
     val key = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
+    LaunchedEffect(key != null, twoPanes) { host.panes(key != null && !twoPanes, twoPanes) }
     val back: () -> Unit = { scope.launch { navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange) } }
     // O item sumiu: esvazia o painel, em vez de voltar ao item visto antes dele.
     val close: () -> Unit = {
@@ -224,9 +338,11 @@ private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff:
         defaultBackBehavior = BackNavigationBehavior.PopUntilContentChange,
         listPane = {
             AnimatedPane {
+                val vm = viewModel { VaultViewModel(container) }
+                LaunchedEffect(vm.canCreate) { host.onCanCreate(vm.canCreate) }
                 VaultScreen(
                     container,
-                    viewModel { VaultViewModel(container) },
+                    vm,
                     onOpen = { s -> scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, itemKey(s.vaultId, s.id)) } },
                     onNew = { kind, vaultId ->
                         when (kind) {
@@ -239,31 +355,38 @@ private fun VaultPanes(container: AppContainer, nav: NavHostController, handoff:
                     onShare = { nav.navigate("vault/share/" + Uri.encode(it)) },
                     onInvites = { nav.navigate(VAULT_INVITES) },
                     selected = { twoPanes && key == itemKey(vaultId, id) },
+                    wide = twoPanes,
+                    newButton = host.newButton,
+                    sheet = host.sheet(),
+                    onSheet = host.onSheet,
                 )
             }
         },
         detailPane = {
             AnimatedPane {
-                if (key == null) {
-                    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(R.string.vault_pick_item),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val detail: @Composable () -> Unit = {
+                    if (key == null) {
+                        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(R.string.vault_pick_item),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        val (v, i) = key.split("\n", limit = 2)
+                        ItemScreen(
+                            container,
+                            viewModel(key = "item:$key") { ItemViewModel(container, v, i) },
+                            onBack = back,
+                            onGone = close,
+                            onEdit = { nav.navigate(editRoute(v, i, null)) },
+                            onOpenSecurity = { nav.tab(Tab.Security) },
+                            showBack = !twoPanes,
                         )
                     }
-                } else {
-                    val (v, i) = key.split("\n", limit = 2)
-                    ItemScreen(
-                        container,
-                        viewModel(key = "item:$key") { ItemViewModel(container, v, i) },
-                        onBack = back,
-                        onGone = close,
-                        onEdit = { nav.navigate(editRoute(v, i, null)) },
-                        onOpenSecurity = { nav.tab(Tab.Security) },
-                        showBack = !twoPanes,
-                    )
                 }
+                if (twoPanes) DetailPanel(detail) else detail()
             }
         },
     )
@@ -296,9 +419,9 @@ private fun NavHostController.tab(tab: Tab) = navigate(tab.route) {
     restoreState = true
 }
 
-private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, saved: (Saved) -> Unit) {
+private fun NavGraphBuilder.vaultGraph(container: AppContainer, nav: NavHostController, handoff: Handoff, saved: (Saved) -> Unit, host: VaultHost) {
     navigation(startDestination = VAULT_LIST, route = Tab.Vault.route) {
-        composable(VAULT_LIST) { VaultPanes(container, nav, handoff) }
+        composable(VAULT_LIST) { VaultPanes(container, nav, handoff, host) }
         composable(
             "vault/edit?v={v}&i={i}&kind={kind}&handoff={handoff}",
             arguments = listOf("v", "i", "kind", "handoff").map { name ->

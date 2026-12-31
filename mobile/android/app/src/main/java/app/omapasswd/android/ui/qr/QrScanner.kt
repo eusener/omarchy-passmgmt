@@ -1,5 +1,7 @@
 package app.omapasswd.android.ui.qr
 
+import app.omapasswd.android.ui.components.PlainButton
+import app.omapasswd.android.ui.components.FilledField
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -11,15 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,13 +83,13 @@ fun QrScanner(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(
-            Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF191C1C)),
+            Modifier.fillMaxWidth().height(384.dp).clip(MaterialTheme.shapes.extraLarge).background(Color(0xFF191C1C)),
             contentAlignment = Alignment.Center,
         ) {
             when {
                 permission.granted -> {
                     camera { accept(it, false) }
-                    Box(Modifier.size(220.dp).border(3.dp, Color(0xFF82D5CB), RoundedCornerShape(32.dp)))
+                    Box(Modifier.size(224.dp).border(3.dp, Color(0xFF82D5CB), MaterialTheme.shapes.extraLarge)) // fora da grade: o quadro do mockup
                     Text(
                         if (wrongKind) wrongKindText ?: stringResource(R.string.qr_wrong_kind) else stringResource(R.string.qr_searching),
                         color = Color(0xFFECF2EF),
@@ -113,10 +111,7 @@ fun QrScanner(
                 },
             )
         } else {
-            OutlinedButton(onClick = { typing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Icon(painterResource(R.drawable.ic_keyboard), contentDescription = null)
-                Text(stringResource(R.string.qr_type_instead), modifier = Modifier.padding(start = 8.dp))
-            }
+            PlainButton(stringResource(R.string.qr_type_instead), { typing = true }, icon = R.drawable.ic_keyboard)
         }
         if (wrongKind && !permission.granted) {
             Text(wrongKindText ?: stringResource(R.string.qr_wrong_kind), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -127,7 +122,7 @@ fun QrScanner(
 @Composable
 private fun CameraDenied() {
     val context = LocalContext.current
-    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(painterResource(R.drawable.ic_no_photography), contentDescription = null, tint = Color(0xFFECF2EF), modifier = Modifier.size(40.dp))
         Text(stringResource(R.string.qr_camera_denied), color = Color(0xFFECF2EF), style = MaterialTheme.typography.bodyMedium)
         Button(onClick = {
@@ -144,13 +139,7 @@ private fun CameraDenied() {
 private fun TypedCode(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = { Text(stringResource(R.string.qr_type_label)) },
-            minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        FilledField(value = text, onValueChange = { text = it }, label = stringResource(R.string.qr_type_label), minLines = 3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             TextButton(onClick = { onDone(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.action_continue)) }

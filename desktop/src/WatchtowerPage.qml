@@ -35,16 +35,16 @@ Flickable {
 
     ColumnLayout {
         id: column
-        x: 36
-        y: 28
-        width: Math.min(root.width - 72, 908)
+        x: 32
+        y: 24
+        width: Math.min(root.width - 64, 912)
         spacing: 20
 
         RowLayout {
             spacing: 16
             Layout.fillWidth: true
             ColumnLayout {
-                spacing: 6
+                spacing: 8
                 Layout.fillWidth: true
                 Text {
                     text: qsTr("Watchtower")
@@ -170,7 +170,7 @@ Flickable {
                         font.capitalization: Font.AllUppercase
                         color: Style.faint
                         leftPadding: 16
-                        topPadding: 10
+                        topPadding: 8
                         bottomPadding: 4
                     }
                     Repeater {
@@ -272,7 +272,7 @@ Flickable {
         hoverEnabled: true
         Accessible.name: label + ": " + count
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: 8
             RowLayout {
                 spacing: 8
                 StatusDot { color: tile.tone }
@@ -315,12 +315,12 @@ Flickable {
         cardRadius: Style.radius.tile
         Layout.fillWidth: true
         RowLayout {
-            spacing: 10
+            spacing: 8
             Layout.fillWidth: true
-            Layout.margins: 14
+            Layout.margins: 16
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            Icon { name: card.iconName; size: 18; color: card.tone }
+            Icon { name: card.iconName; size: 16; color: card.tone }
             Text {
                 objectName: card.titleName
                 text: card.title
