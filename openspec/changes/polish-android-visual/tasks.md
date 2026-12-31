@@ -50,7 +50,8 @@ Tudo na branch `feat/visual-em-camadas`. Os comandos do Gradle rodam em `mobile/
   Situação em 2026-12-30: tudo passa. O `lintDebug` foi conferido no GitHub (PR #7), porque nesta máquina ele acusa um erro na `MainActivity` que também aparece na `main`.
 - [x] 7.3 Percorrer o app no emulador com dados de teste, em celular e tablet, claro e escuro. Verificar: a imagem aparece sob a barra de status e a de gestos, o conteúdo fica fora delas, e os ícones da barra de status são legíveis; trocar o papel de parede muda as cores do fundo; e, rolando 500 logins criados por um teste instrumentado com o cliente falso, o percentil 95 do tempo de quadro em `dumpsys gfxinfo` passa no máximo 20% do medido na `main`, no mesmo emulador.
   Medido em 2026-12-30 (mediana de 6 rodadas): 85 ms contra 73 na `main`, 16% a mais. O teste é o `ScrollFramesTest`.
-- [ ] 7.4 **(usuário, com o agente)** Comparar as capturas com o mockup em `docs/mockups.md`. Verificar: toda linha tem "confere" ou a diferença aceita.
+- [x] 7.4 **(usuário, com o agente)** Comparar as capturas com o mockup em `docs/mockups.md`. Verificar: toda linha tem "confere" ou a diferença aceita.
+  Em 2026-12-30 o usuário confirmou que a aprovação vale para todas as telas, com as diferenças anotadas.
 - [ ] 7.5 **(usuário)** Usar o APK novo no Galaxy S20 FE, com as cores do aparelho. Verificar: resultado anotado em `docs/mockups.md`: leitura no claro e no escuro, rolagem e ícones.
 
 ## Workflow follow-up
